@@ -36,7 +36,7 @@
     "auth_providers": 1,
     "engines": 3,
     "modes": 4,
-    "nodes": 370,
+    "nodes": 376,
     "profiles": 3,
     "seed_skills": 1,
     "settings": 51,
@@ -1069,6 +1069,26 @@
       "parent_class_path": "identity",
       "tier": "system",
       "title": "Cache"
+    },
+    {
+      "allowed_surfaces": [],
+      "class_path": "identity.invite",
+      "data": {
+        "category": "oidc",
+        "storage": "data_records"
+      },
+      "description": "Single-use invite links for Enterprise OIDC onboarding (SHA-256 hash stored in public.data_records).",
+      "domain": "identity",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": true,
+      "kind": "class",
+      "node_id": "cls_identity_invite",
+      "output_schema": {},
+      "owner_principal_id": "system",
+      "parent_class_path": "identity",
+      "tier": "system",
+      "title": "OIDC Invites"
     },
     {
       "allowed_surfaces": [],
@@ -2740,7 +2760,7 @@
           "engine": "PostgreSQL 16",
           "graph_kinds": {
             "artifact": 10,
-            "class": 107,
+            "class": 108,
             "cognitive_engine": 7,
             "cognitive_profile": 8,
             "context_anchor": 42,
@@ -2758,10 +2778,10 @@
             "skill": 9,
             "substrate": 6,
             "surface": 7,
-            "ui_module": 39,
+            "ui_module": 40,
             "user": 7,
             "worker": 8,
-            "workflow": 247,
+            "workflow": 251,
             "workpool": 3
           },
           "graph_schema_hint": "catalog_nodes stores declarative objects as virtual schemas keyed by kind. Call introspect(target='kind:<kind>') for one kind's data keys/types, or run workflow system.database.schema for all virtual schemas and catalog_edges rel_type counts.",
@@ -4886,6 +4906,108 @@
               }
             }
           },
+          "oidc_create_invite": {
+            "arguments": [
+              "role_id",
+              "expires_in_hours",
+              "allowed_email",
+              "room_ids",
+              "note",
+              "_t1_authorized",
+              "_caller_principal"
+            ],
+            "description": "Create a single-use OIDC invite link storing only SHA-256 hash (T1-gated to identity.invite.create).",
+            "doc": "T1 helper creating a single-use OIDC invite (stores SHA-256 hash only).",
+            "parameters": {
+              "_caller_principal": {
+                "default": null,
+                "required": false,
+                "type": "Optional[dict[str, Any]]"
+              },
+              "_t1_authorized": {
+                "default": false,
+                "required": false,
+                "type": "bool"
+              },
+              "allowed_email": {
+                "default": "",
+                "required": false,
+                "type": "Any"
+              },
+              "expires_in_hours": {
+                "default": null,
+                "required": true,
+                "type": "Any"
+              },
+              "note": {
+                "default": "",
+                "required": false,
+                "type": "Any"
+              },
+              "role_id": {
+                "default": null,
+                "required": true,
+                "type": "Any"
+              },
+              "room_ids": {
+                "default": null,
+                "required": false,
+                "type": "Any"
+              }
+            }
+          },
+          "oidc_list_invites": {
+            "arguments": [
+              "limit",
+              "_t1_authorized",
+              "_caller_principal"
+            ],
+            "description": "List OIDC invites without tokens or hashes (T1-gated to identity.invite.list).",
+            "doc": "T1 helper listing OIDC invites (never exposing raw tokens or hashes).",
+            "parameters": {
+              "_caller_principal": {
+                "default": null,
+                "required": false,
+                "type": "Optional[dict[str, Any]]"
+              },
+              "_t1_authorized": {
+                "default": false,
+                "required": false,
+                "type": "bool"
+              },
+              "limit": {
+                "default": 100,
+                "required": false,
+                "type": "Any"
+              }
+            }
+          },
+          "oidc_revoke_invite": {
+            "arguments": [
+              "invite_id",
+              "_t1_authorized",
+              "_caller_principal"
+            ],
+            "description": "Atomically revoke a pending OIDC invite (T1-gated to identity.invite.revoke).",
+            "doc": "T1 helper atomically revoking a pending OIDC invite.",
+            "parameters": {
+              "_caller_principal": {
+                "default": null,
+                "required": false,
+                "type": "Optional[dict[str, Any]]"
+              },
+              "_t1_authorized": {
+                "default": false,
+                "required": false,
+                "type": "bool"
+              },
+              "invite_id": {
+                "default": null,
+                "required": true,
+                "type": "Any"
+              }
+            }
+          },
           "resume_run": {
             "arguments": [
               "run_id",
@@ -4967,6 +5089,44 @@
                 "default": null,
                 "required": false,
                 "type": "Optional[str]"
+              }
+            }
+          },
+          "uninstall_package_domain": {
+            "arguments": [
+              "domain",
+              "confirm_domain",
+              "purge_data_records",
+              "_t1_authorized",
+              "_caller_principal"
+            ],
+            "description": "Atomically uninstall an unsealed non-Core domain via fn_package_uninstall_domain (T1-gated to system.package.uninstall_domain).",
+            "doc": "T1-gated atomic uninstaller for unsealed non-Core domains (single Postgres transaction via fn_package_uninstall_domain).",
+            "parameters": {
+              "_caller_principal": {
+                "default": null,
+                "required": false,
+                "type": "Optional[dict[str, Any]]"
+              },
+              "_t1_authorized": {
+                "default": false,
+                "required": false,
+                "type": "bool"
+              },
+              "confirm_domain": {
+                "default": null,
+                "required": true,
+                "type": "Any"
+              },
+              "domain": {
+                "default": null,
+                "required": true,
+                "type": "Any"
+              },
+              "purge_data_records": {
+                "default": null,
+                "required": true,
+                "type": "Any"
               }
             }
           },
@@ -5293,6 +5453,108 @@
                 }
               }
             },
+            "oidc_create_invite": {
+              "arguments": [
+                "role_id",
+                "expires_in_hours",
+                "allowed_email",
+                "room_ids",
+                "note",
+                "_t1_authorized",
+                "_caller_principal"
+              ],
+              "description": "Create a single-use OIDC invite link storing only SHA-256 hash (T1-gated to identity.invite.create).",
+              "doc": "T1 helper creating a single-use OIDC invite (stores SHA-256 hash only).",
+              "parameters": {
+                "_caller_principal": {
+                  "default": null,
+                  "required": false,
+                  "type": "Optional[dict[str, Any]]"
+                },
+                "_t1_authorized": {
+                  "default": false,
+                  "required": false,
+                  "type": "bool"
+                },
+                "allowed_email": {
+                  "default": "",
+                  "required": false,
+                  "type": "Any"
+                },
+                "expires_in_hours": {
+                  "default": null,
+                  "required": true,
+                  "type": "Any"
+                },
+                "note": {
+                  "default": "",
+                  "required": false,
+                  "type": "Any"
+                },
+                "role_id": {
+                  "default": null,
+                  "required": true,
+                  "type": "Any"
+                },
+                "room_ids": {
+                  "default": null,
+                  "required": false,
+                  "type": "Any"
+                }
+              }
+            },
+            "oidc_list_invites": {
+              "arguments": [
+                "limit",
+                "_t1_authorized",
+                "_caller_principal"
+              ],
+              "description": "List OIDC invites without tokens or hashes (T1-gated to identity.invite.list).",
+              "doc": "T1 helper listing OIDC invites (never exposing raw tokens or hashes).",
+              "parameters": {
+                "_caller_principal": {
+                  "default": null,
+                  "required": false,
+                  "type": "Optional[dict[str, Any]]"
+                },
+                "_t1_authorized": {
+                  "default": false,
+                  "required": false,
+                  "type": "bool"
+                },
+                "limit": {
+                  "default": 100,
+                  "required": false,
+                  "type": "Any"
+                }
+              }
+            },
+            "oidc_revoke_invite": {
+              "arguments": [
+                "invite_id",
+                "_t1_authorized",
+                "_caller_principal"
+              ],
+              "description": "Atomically revoke a pending OIDC invite (T1-gated to identity.invite.revoke).",
+              "doc": "T1 helper atomically revoking a pending OIDC invite.",
+              "parameters": {
+                "_caller_principal": {
+                  "default": null,
+                  "required": false,
+                  "type": "Optional[dict[str, Any]]"
+                },
+                "_t1_authorized": {
+                  "default": false,
+                  "required": false,
+                  "type": "bool"
+                },
+                "invite_id": {
+                  "default": null,
+                  "required": true,
+                  "type": "Any"
+                }
+              }
+            },
             "resume_run": {
               "arguments": [
                 "run_id",
@@ -5374,6 +5636,44 @@
                   "default": null,
                   "required": false,
                   "type": "Optional[str]"
+                }
+              }
+            },
+            "uninstall_package_domain": {
+              "arguments": [
+                "domain",
+                "confirm_domain",
+                "purge_data_records",
+                "_t1_authorized",
+                "_caller_principal"
+              ],
+              "description": "Atomically uninstall an unsealed non-Core domain via fn_package_uninstall_domain (T1-gated to system.package.uninstall_domain).",
+              "doc": "T1-gated atomic uninstaller for unsealed non-Core domains (single Postgres transaction via fn_package_uninstall_domain).",
+              "parameters": {
+                "_caller_principal": {
+                  "default": null,
+                  "required": false,
+                  "type": "Optional[dict[str, Any]]"
+                },
+                "_t1_authorized": {
+                  "default": false,
+                  "required": false,
+                  "type": "bool"
+                },
+                "confirm_domain": {
+                  "default": null,
+                  "required": true,
+                  "type": "Any"
+                },
+                "domain": {
+                  "default": null,
+                  "required": true,
+                  "type": "Any"
+                },
+                "purge_data_records": {
+                  "default": null,
+                  "required": true,
+                  "type": "Any"
                 }
               }
             },
@@ -6283,6 +6583,46 @@
               "tag": "identity.create_pairing_code"
             },
             {
+              "description": "Create a single-use OIDC invite link (stores only SHA-256 hash in data_records; returns one-time invite_url).",
+              "input_schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "allowed_email": {
+                    "type": "string"
+                  },
+                  "expires_in_hours": {
+                    "maximum": 168,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "note": {
+                    "maxLength": 240,
+                    "type": "string"
+                  },
+                  "role_id": {
+                    "enum": [
+                      "member",
+                      "guest"
+                    ],
+                    "type": "string"
+                  },
+                  "room_ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "role_id",
+                  "expires_in_hours"
+                ],
+                "type": "object"
+              },
+              "name": "Create OIDC Invite",
+              "tag": "identity.create_invite"
+            },
+            {
               "description": "Deletes a non-system role, reassigns affected identities to member, and hydrates EKV.",
               "input_schema": {},
               "name": "Delete Custom Role",
@@ -6342,6 +6682,22 @@
               "tag": "identity.link_user"
             },
             {
+              "description": "List OIDC invite metadata and effective statuses (never exposing raw tokens or SHA-256 hashes).",
+              "input_schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "limit": {
+                    "maximum": 500,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              "name": "List OIDC Invites",
+              "tag": "identity.list_invites"
+            },
+            {
               "description": "Fetches all RBAC/CBAC roles along with workflow domains, UI module stems, and identity role counts.",
               "input_schema": {},
               "name": "List Roles & Capability Stems",
@@ -6352,6 +6708,23 @@
               "input_schema": {},
               "name": "QuickLaunch-7DTD",
               "tag": "identity.7dtd_up"
+            },
+            {
+              "description": "Atomically revoke a pending non-expired OIDC invite link.",
+              "input_schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "invite_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "invite_id"
+                ],
+                "type": "object"
+              },
+              "name": "Revoke OIDC Invite",
+              "tag": "identity.revoke_invite"
             },
             {
               "description": "Immediately revoke all active ML-DSA-87 session cookies and WebSockets for a user principal (admin-only).",
@@ -9472,6 +9845,31 @@
               "tag": "uninstall_pack"
             },
             {
+              "description": "Atomically uninstall an unsealed non-Core domain from catalog_nodes (optional explicit data_records purge; Core-14 and sealed domains blocked).",
+              "input_schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm_domain": {
+                    "type": "string"
+                  },
+                  "domain": {
+                    "type": "string"
+                  },
+                  "purge_data_records": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "domain",
+                  "confirm_domain",
+                  "purge_data_records"
+                ],
+                "type": "object"
+              },
+              "name": "Uninstall Unsealed Domain",
+              "tag": "uninstall_domain"
+            },
+            {
               "description": "Validates and updates the typed value of an existing unlocked kind='setting' node with strict domain/owner write isolation.",
               "input_schema": {
                 "properties": {
@@ -10136,14 +10534,17 @@
             "identity.7dtd_down": "7dtd_down",
             "identity.7dtd_up": "test",
             "identity.claim_pairing_code": "Reads and consumes a valid 6-char pairing PIN from EKV, binds the secondary device npub to the target principal in PostgreSQL, and hydrates EKV.",
+            "identity.create_invite": "Create a single-use OIDC invite link (stores only SHA-256 hash in data_records; returns one-time invite_url).",
             "identity.create_pairing_code": "Generates a 1-time 6-char pairing PIN in EKV (identity:link_pin:<pin>, 300s TTL) for linking a new device npub to the caller principal.",
             "identity.delete_identity": "Admin primitive to delete an identity and re-hydrate EKV auth cache.",
             "identity.delete_role": "Deletes a non-system role, reassigns affected identities to member, and hydrates EKV.",
             "identity.hydrate": "Extracts authorized platform handles (Steam, EOS) and public keys (npubs) from durable storage into hot EKV lookup hashes.",
             "identity.link_user": "Explicitly bind a verified OIDC (issuer, subject) pair to an existing local user principal (admin-only, anti-takeover).",
             "identity.list_directory": "Tier 1 primitive returning public identity directory entries (principal_id, display_name, type).",
+            "identity.list_invites": "List OIDC invite metadata and effective statuses (never exposing raw tokens or SHA-256 hashes).",
             "identity.list_roles": "Fetches all RBAC/CBAC roles along with workflow domains, UI module stems, and identity role counts.",
             "identity.register_edge_guest": "Tier 1 identity primitive that registers a Schnorr-verified npub as a restricted guest identity and warms auth:platform_to_user in EKV.",
+            "identity.revoke_invite": "Atomically revoke a pending non-expired OIDC invite link.",
             "identity.revoke_sessions": "Immediately revoke all active ML-DSA-87 session cookies and WebSockets for a user principal (admin-only).",
             "identity.save_identity": "Admin primitive to create or update an identity record (display_name, type, role, metadata) and hydrate EKV auth caches.",
             "identity.save_preferences": "Persist caller-owned Enterprise Portal UI preferences (theme, sidebar_collapsed) on the authenticated identity node.",
@@ -10271,6 +10672,7 @@
             "tracker.plan_feat": "Runs read-only AI architectural planning on a FEAT ticket and persists structured Markdown enhancement_plan.",
             "tracker.search": "Hybrid semantic + lexical tracker ticket search with Option 1A context_snapshot redaction.",
             "tracker.update": "Appends reporter/admin comments or performs admin-only triage updates on a tracker ticket.",
+            "uninstall_domain": "Atomically uninstall an unsealed non-Core domain from catalog_nodes (optional explicit data_records purge; Core-14 and sealed domains blocked).",
             "uninstall_pack": "Atomically uninstalls all nodes belonging to an installed sealed pack (preserving customer identity.user.* workflows).",
             "upsert": "Validates payload against a catalog_nodes entity schema contract, optionally embeds via inference.embed (fail-closed), and performs idempotent upsert into public.data_records under strict domain/user isolation.",
             "web.fetch": "Fetches ONE public http(s) URL (SSRF-hardened, pinned DNS, global IPs only, TTL-cached as web.page), answers a specific question grounded strictly in the page text, and returns a compact 8k-safe brief.",
@@ -17731,6 +18133,361 @@
         "http",
         "edge"
       ],
+      "class_path": "identity.invite.create",
+      "data": {
+        "ai_invokable": false,
+        "category": "oidc",
+        "cron_expression": "",
+        "default_role": "admin",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "expression": "{{ run.principal.role_id == 'admin' or run.principal.principal_id == 'system' }}",
+            "id": "guard_admin",
+            "on_false": "fail_forbidden",
+            "on_true": "guard_inputs",
+            "type": "condition"
+          },
+          {
+            "depends_on": [
+              "guard_admin"
+            ],
+            "error_code": 1003,
+            "error_message": "[1003] Forbidden: only admin principals can create OIDC invites.",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "depends_on": [
+              "guard_admin"
+            ],
+            "expression": "{{ run.context.role_id is defined and run.context.role_id is string and run.context.expires_in_hours is defined and run.context.expires_in_hours is integer and not (run.context.expires_in_hours is boolean) }}",
+            "id": "guard_inputs",
+            "on_false": "fail_invalid",
+            "on_true": "create_invite_call",
+            "type": "condition"
+          },
+          {
+            "depends_on": [
+              "guard_inputs"
+            ],
+            "error_code": 1004,
+            "error_message": "[1004] role_id ('member' or 'guest') and integer expires_in_hours (1..168) are required.",
+            "id": "fail_invalid",
+            "type": "fail"
+          },
+          {
+            "action": "oidc_create_invite",
+            "depends_on": [
+              "guard_inputs"
+            ],
+            "id": "create_invite_call",
+            "output_key": "created",
+            "params": {
+              "allowed_email": "{{ run.context.allowed_email if (run.context.allowed_email is defined and run.context.allowed_email is not none) else '' }}",
+              "expires_in_hours": "{{ run.context.expires_in_hours }}",
+              "note": "{{ run.context.note if (run.context.note is defined and run.context.note is not none) else '' }}",
+              "role_id": "{{ run.context.role_id }}",
+              "room_ids": "{{ run.context.room_ids if (run.context.room_ids is defined and run.context.room_ids is not none) else [] }}"
+            },
+            "substrate": "workflow",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "create_invite_call"
+            ],
+            "id": "format_result",
+            "mapping": {
+              "allowed_email": "{{ steps.create_invite_call.output.allowed_email }}",
+              "created_at": "{{ steps.create_invite_call.output.created_at }}",
+              "created_by_principal": "{{ steps.create_invite_call.output.created_by_principal }}",
+              "expires_at": "{{ steps.create_invite_call.output.expires_at }}",
+              "invite_id": "{{ steps.create_invite_call.output.invite_id }}",
+              "invite_status": "{{ steps.create_invite_call.output.invite_status }}",
+              "invite_url": "{{ steps.create_invite_call.output.invite_url }}",
+              "note": "{{ steps.create_invite_call.output.note }}",
+              "role_id": "{{ steps.create_invite_call.output.role_id }}",
+              "room_ids": "{{ steps.create_invite_call.output.room_ids }}",
+              "status": "{{ steps.create_invite_call.output.status }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "create_invite",
+        "tags": [
+          "system",
+          "identity",
+          "oidc",
+          "invite"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_identity_invite_create"
+      },
+      "description": "Create a single-use OIDC invite link (stores only SHA-256 hash in data_records; returns one-time invite_url).",
+      "domain": "identity",
+      "enabled": true,
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_email": {
+            "type": "string"
+          },
+          "expires_in_hours": {
+            "maximum": 168,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "note": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "role_id": {
+            "enum": [
+              "member",
+              "guest"
+            ],
+            "type": "string"
+          },
+          "room_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "role_id",
+          "expires_in_hours"
+        ],
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_identity_invite_create",
+      "output_schema": {},
+      "owner_principal_id": "system",
+      "parent_class_path": "identity.invite",
+      "tier": "primitive",
+      "title": "Create OIDC Invite"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
+      "class_path": "identity.invite.list",
+      "data": {
+        "ai_invokable": false,
+        "category": "oidc",
+        "cron_expression": "",
+        "default_role": "admin",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "expression": "{{ run.principal.role_id == 'admin' or run.principal.principal_id == 'system' }}",
+            "id": "guard_admin",
+            "on_false": "fail_forbidden",
+            "on_true": "list_invites_call",
+            "type": "condition"
+          },
+          {
+            "depends_on": [
+              "guard_admin"
+            ],
+            "error_code": 1003,
+            "error_message": "[1003] Forbidden: only admin principals can list OIDC invites.",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "action": "oidc_list_invites",
+            "depends_on": [
+              "guard_admin"
+            ],
+            "id": "list_invites_call",
+            "output_key": "listed",
+            "params": {
+              "limit": "{{ run.context.limit if (run.context.limit is defined and run.context.limit is not none) else 100 }}"
+            },
+            "substrate": "workflow",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "list_invites_call"
+            ],
+            "id": "format_result",
+            "mapping": {
+              "count": "{{ steps.list_invites_call.output.count }}",
+              "invites": "{{ steps.list_invites_call.output.invites }}",
+              "status": "{{ steps.list_invites_call.output.status }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "list_invites",
+        "tags": [
+          "system",
+          "identity",
+          "oidc",
+          "invite"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_identity_invite_list"
+      },
+      "description": "List OIDC invite metadata and effective statuses (never exposing raw tokens or SHA-256 hashes).",
+      "domain": "identity",
+      "enabled": true,
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_identity_invite_list",
+      "output_schema": {},
+      "owner_principal_id": "system",
+      "parent_class_path": "identity.invite",
+      "tier": "primitive",
+      "title": "List OIDC Invites"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
+      "class_path": "identity.invite.revoke",
+      "data": {
+        "ai_invokable": false,
+        "category": "oidc",
+        "cron_expression": "",
+        "default_role": "admin",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "expression": "{{ run.principal.role_id == 'admin' or run.principal.principal_id == 'system' }}",
+            "id": "guard_admin",
+            "on_false": "fail_forbidden",
+            "on_true": "guard_id",
+            "type": "condition"
+          },
+          {
+            "depends_on": [
+              "guard_admin"
+            ],
+            "error_code": 1003,
+            "error_message": "[1003] Forbidden: only admin principals can revoke OIDC invites.",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "depends_on": [
+              "guard_admin"
+            ],
+            "expression": "{{ run.context.invite_id is defined and run.context.invite_id is string and (run.context.invite_id | trim | length) > 0 }}",
+            "id": "guard_id",
+            "on_false": "fail_invalid",
+            "on_true": "revoke_invite_call",
+            "type": "condition"
+          },
+          {
+            "depends_on": [
+              "guard_id"
+            ],
+            "error_code": 1004,
+            "error_message": "[1004] invite_id is required.",
+            "id": "fail_invalid",
+            "type": "fail"
+          },
+          {
+            "action": "oidc_revoke_invite",
+            "depends_on": [
+              "guard_id"
+            ],
+            "id": "revoke_invite_call",
+            "output_key": "revoked",
+            "params": {
+              "invite_id": "{{ run.context.invite_id | trim }}"
+            },
+            "substrate": "workflow",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "revoke_invite_call"
+            ],
+            "id": "format_result",
+            "mapping": {
+              "invite_id": "{{ steps.revoke_invite_call.output.invite_id }}",
+              "invite_status": "{{ steps.revoke_invite_call.output.invite_status }}",
+              "revoked_at": "{{ steps.revoke_invite_call.output.revoked_at }}",
+              "status": "{{ steps.revoke_invite_call.output.status }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "revoke_invite",
+        "tags": [
+          "system",
+          "identity",
+          "oidc",
+          "invite"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_identity_invite_revoke"
+      },
+      "description": "Atomically revoke a pending non-expired OIDC invite link.",
+      "domain": "identity",
+      "enabled": true,
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "invite_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "invite_id"
+        ],
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_identity_invite_revoke",
+      "output_schema": {},
+      "owner_principal_id": "system",
+      "parent_class_path": "identity.invite",
+      "tier": "primitive",
+      "title": "Revoke OIDC Invite"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
       "class_path": "identity.oidc.link_user",
       "data": {
         "ai_invokable": false,
@@ -18822,7 +19579,7 @@
                 "{{ run.context.npub if (run.context.npub is defined and run.context.npub is not none) else '' }}",
                 "{{ run.context.metadata_raw if (run.context.metadata_raw is defined and run.context.metadata_raw is not none) else ('JSON:' ~ (run.context.metadata | tojson) if (run.context.metadata is defined and run.context.metadata is mapping) else '{}') }}"
               ],
-              "query": "WITH raw_in AS (\n    SELECT\n        trim($1::text) AS pid,\n        trim($2::text) AS caller_pid,\n        trim($3::text) AS caller_role,\n        trim($4::text) AS req_role,\n        trim($5::text) AS req_npub,\n        (CASE\n            WHEN trim($6::text) = '' THEN '{}'::jsonb\n            WHEN left(trim($6::text), 5) = 'JSON:' THEN substr(trim($6::text), 6)::jsonb\n            ELSE trim($6::text)::jsonb\n        END) AS raw_meta\n),\nexisting AS (\n    SELECT node_id, data\n    FROM catalog_nodes\n    WHERE kind IN ('user', 'persona') AND node_id = (SELECT pid FROM raw_in LIMIT 1)\n    LIMIT 1\n),\nnon_admin_violation AS (\n    SELECT (\n        r.caller_role != 'admin'\n        AND r.caller_pid != 'system'\n        AND (\n            NOT EXISTS (SELECT 1 FROM existing)\n            OR (r.req_npub != '' AND r.req_npub IS DISTINCT FROM COALESCE(e.data->>'npub', ''))\n            OR (r.req_role != '' AND r.req_role IS DISTINCT FROM COALESCE(e.data->>'role', ''))\n            OR (jsonb_exists(r.raw_meta, 'npub') AND COALESCE(r.raw_meta->>'npub', '') != COALESCE(e.data->>'npub', ''))\n            OR (jsonb_exists(r.raw_meta, 'npubs') AND COALESCE(r.raw_meta->'npubs', '[]'::jsonb) IS DISTINCT FROM COALESCE(e.data->'npubs', '[]'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'authorized_pubkeys') AND COALESCE(r.raw_meta->'authorized_pubkeys', '[]'::jsonb) IS DISTINCT FROM COALESCE(e.data->'authorized_pubkeys', '[]'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'platforms') AND COALESCE(r.raw_meta->'platforms', '{}'::jsonb) IS DISTINCT FROM COALESCE(e.data->'platforms', '{}'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'external_ids') AND COALESCE(r.raw_meta->'external_ids', '{}'::jsonb) IS DISTINCT FROM COALESCE(e.data->'external_ids', '{}'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'platform_ids') AND COALESCE(r.raw_meta->'platform_ids', '[]'::jsonb) IS DISTINCT FROM COALESCE(e.data->'platform_ids', '[]'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'role') AND COALESCE(r.raw_meta->>'role', '') != COALESCE(e.data->>'role', ''))\n            OR (jsonb_exists(r.raw_meta, 'quota_bytes') AND COALESCE(r.raw_meta->>'quota_bytes', '') IS DISTINCT FROM COALESCE(e.data->>'quota_bytes', ''))\n            OR (jsonb_exists(r.raw_meta, 'storage_quota_bytes') AND COALESCE(r.raw_meta->>'storage_quota_bytes', '') IS DISTINCT FROM COALESCE(e.data->>'storage_quota_bytes', ''))\n            OR (jsonb_exists(r.raw_meta, 'token_quota_local') AND COALESCE(r.raw_meta->'token_quota_local', 'null'::jsonb) IS DISTINCT FROM COALESCE(e.data->'token_quota_local', 'null'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'token_quota_cloud') AND COALESCE(r.raw_meta->'token_quota_cloud', 'null'::jsonb) IS DISTINCT FROM COALESCE(e.data->'token_quota_cloud', 'null'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'token_quota_exempt') AND COALESCE(r.raw_meta->'token_quota_exempt', 'false'::jsonb) IS DISTINCT FROM COALESCE(e.data->'token_quota_exempt', 'false'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'oidc') AND COALESCE(r.raw_meta->'oidc', 'null'::jsonb) IS DISTINCT FROM COALESCE(e.data->'oidc', 'null'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'oidc_role_sync') AND COALESCE(r.raw_meta->'oidc_role_sync', 'null'::jsonb) IS DISTINCT FROM COALESCE(e.data->'oidc_role_sync', 'null'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'ui_prefs') AND COALESCE(r.raw_meta->'ui_prefs', 'null'::jsonb) IS DISTINCT FROM COALESCE(e.data->'ui_prefs', 'null'::jsonb))\n        )\n    ) AS blocked\n    FROM raw_in r\n    LEFT JOIN existing e ON true\n),\noidc_npub_violation AS (\n    SELECT (\n        (SELECT lower(btrim(COALESCE((public.fn_resolve_setting('identity.auth_mode'))->>'value', '')))) = 'oidc'\n        AND (\n            EXISTS (SELECT 1 FROM existing e WHERE jsonb_typeof(e.data->'oidc') = 'object')\n            OR jsonb_typeof(r.raw_meta->'oidc') = 'object'\n        )\n        AND (\n            r.req_npub != ''\n            OR (jsonb_exists(r.raw_meta, 'npub') AND btrim(COALESCE(r.raw_meta->>'npub', '')) != '')\n            OR (jsonb_exists(r.raw_meta, 'npubs') AND jsonb_typeof(r.raw_meta->'npubs') = 'array' AND jsonb_array_length(r.raw_meta->'npubs') > 0)\n            OR (jsonb_exists(r.raw_meta, 'authorized_pubkeys') AND jsonb_typeof(r.raw_meta->'authorized_pubkeys') = 'array' AND jsonb_array_length(r.raw_meta->'authorized_pubkeys') > 0)\n        )\n    ) AS blocked\n    FROM raw_in r\n),\nquota_valid AS (\n    SELECT (\n        (\n            NOT jsonb_exists(r.raw_meta, 'token_quota_local')\n            OR jsonb_typeof(r.raw_meta->'token_quota_local') = 'null'\n            OR (\n                jsonb_typeof(r.raw_meta->'token_quota_local') = 'number'\n                AND (r.raw_meta->>'token_quota_local') ~ '^[0-9]{1,15}$'\n            )\n        )\n        AND (\n            NOT jsonb_exists(r.raw_meta, 'token_quota_cloud')\n            OR jsonb_typeof(r.raw_meta->'token_quota_cloud') = 'null'\n            OR (\n                jsonb_typeof(r.raw_meta->'token_quota_cloud') = 'number'\n                AND (r.raw_meta->>'token_quota_cloud') ~ '^[0-9]{1,15}$'\n            )\n        )\n        AND (\n            NOT jsonb_exists(r.raw_meta, 'token_quota_exempt')\n            OR jsonb_typeof(r.raw_meta->'token_quota_exempt') = 'null'\n            OR jsonb_typeof(r.raw_meta->'token_quota_exempt') = 'boolean'\n        )\n    ) AS is_valid\n    FROM raw_in r\n),\next_ids_valid AS (\n    SELECT (\n        NOT jsonb_exists(r.raw_meta, 'external_ids')\n        OR jsonb_typeof(r.raw_meta->'external_ids') = 'null'\n        OR (\n            jsonb_typeof(r.raw_meta->'external_ids') = 'object'\n            AND NOT EXISTS (\n                SELECT 1\n                FROM jsonb_each(r.raw_meta->'external_ids') kv\n                WHERE kv.key !~ '^[a-z0-9_.-]{1,40}$'\n                   OR jsonb_typeof(kv.value) != 'string'\n            )\n        )\n    ) AS is_valid\n    FROM raw_in r\n),\ncand_keys AS (\n    SELECT btrim(p.value) AS k FROM raw_in, jsonb_each_text(CASE WHEN jsonb_typeof(raw_meta->'platforms') = 'object' THEN raw_meta->'platforms' ELSE '{}'::jsonb END) AS p WHERE btrim(p.value) != ''\n    UNION ALL\n    SELECT btrim(ex.value) AS k FROM raw_in, jsonb_each_text(CASE WHEN jsonb_typeof(raw_meta->'external_ids') = 'object' THEN raw_meta->'external_ids' ELSE '{}'::jsonb END) AS ex WHERE btrim(ex.value) != ''\n    UNION ALL\n    SELECT NULLIF(r.req_npub, '') AS k FROM raw_in r\n    UNION ALL\n    SELECT NULLIF(trim(COALESCE(raw_meta->>'npub', '')), '') AS k FROM raw_in\n    UNION ALL\n    SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(raw_meta->'npubs') = 'array' THEN raw_meta->'npubs' ELSE '[]'::jsonb END) AS k FROM raw_in\n),\ndup_conflict AS (\n    SELECT EXISTS (\n        SELECT 1\n        FROM catalog_nodes other, raw_in r\n        WHERE other.kind IN ('user', 'persona')\n          AND other.node_id != r.pid\n          AND EXISTS (\n              SELECT 1 FROM cand_keys ck\n              WHERE ck.k IS NOT NULL AND ck.k != ''\n                AND (\n                    other.data->>'npub' = ck.k\n                    OR COALESCE(other.data->'npubs', '[]'::jsonb) @> to_jsonb(ck.k::text)\n                    OR EXISTS (\n                        SELECT 1 FROM jsonb_each_text(CASE WHEN jsonb_typeof(other.data->'platforms') = 'object' THEN other.data->'platforms' ELSE '{}'::jsonb END) op\n                        WHERE btrim(op.value) != '' AND btrim(op.value) = ck.k\n                    )\n                    OR EXISTS (\n                        SELECT 1 FROM jsonb_each_text(CASE WHEN jsonb_typeof(other.data->'external_ids') = 'object' THEN other.data->'external_ids' ELSE '{}'::jsonb END) oe\n                        WHERE btrim(oe.value) != '' AND btrim(oe.value) = ck.k\n                    )\n                )\n          )\n    ) AS has_dup\n)\nSELECT\n    (NOT COALESCE((SELECT blocked FROM non_admin_violation), false) AND NOT COALESCE((SELECT blocked FROM oidc_npub_violation), false)) AS allowed,\n    (NOT COALESCE((SELECT has_dup FROM dup_conflict), false)) AS unique_ok,\n    (COALESCE((SELECT is_valid FROM quota_valid), false) AND COALESCE((SELECT is_valid FROM ext_ids_valid), false)) AS quota_valid;"
+              "query": "WITH raw_in AS (\n    SELECT\n        trim($1::text) AS pid,\n        trim($2::text) AS caller_pid,\n        trim($3::text) AS caller_role,\n        trim($4::text) AS req_role,\n        trim($5::text) AS req_npub,\n        (CASE\n            WHEN trim($6::text) = '' THEN '{}'::jsonb\n            WHEN left(trim($6::text), 5) = 'JSON:' THEN substr(trim($6::text), 6)::jsonb\n            ELSE trim($6::text)::jsonb\n        END) AS raw_meta\n),\nexisting AS (\n    SELECT node_id, data\n    FROM catalog_nodes\n    WHERE kind IN ('user', 'persona') AND node_id = (SELECT pid FROM raw_in LIMIT 1)\n    LIMIT 1\n),\nnon_admin_violation AS (\n    SELECT (\n        r.caller_role != 'admin'\n        AND r.caller_pid != 'system'\n        AND (\n            NOT EXISTS (SELECT 1 FROM existing)\n            OR (r.req_npub != '' AND r.req_npub IS DISTINCT FROM COALESCE(e.data->>'npub', ''))\n            OR (r.req_role != '' AND r.req_role IS DISTINCT FROM COALESCE(e.data->>'role', ''))\n            OR (jsonb_exists(r.raw_meta, 'npub') AND COALESCE(r.raw_meta->>'npub', '') != COALESCE(e.data->>'npub', ''))\n            OR (jsonb_exists(r.raw_meta, 'npubs') AND COALESCE(r.raw_meta->'npubs', '[]'::jsonb) IS DISTINCT FROM COALESCE(e.data->'npubs', '[]'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'authorized_pubkeys') AND COALESCE(r.raw_meta->'authorized_pubkeys', '[]'::jsonb) IS DISTINCT FROM COALESCE(e.data->'authorized_pubkeys', '[]'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'platforms') AND COALESCE(r.raw_meta->'platforms', '{}'::jsonb) IS DISTINCT FROM COALESCE(e.data->'platforms', '{}'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'external_ids') AND COALESCE(r.raw_meta->'external_ids', '{}'::jsonb) IS DISTINCT FROM COALESCE(e.data->'external_ids', '{}'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'platform_ids') AND COALESCE(r.raw_meta->'platform_ids', '[]'::jsonb) IS DISTINCT FROM COALESCE(e.data->'platform_ids', '[]'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'role') AND COALESCE(r.raw_meta->>'role', '') != COALESCE(e.data->>'role', ''))\n            OR (jsonb_exists(r.raw_meta, 'quota_bytes') AND COALESCE(r.raw_meta->>'quota_bytes', '') IS DISTINCT FROM COALESCE(e.data->>'quota_bytes', ''))\n            OR (jsonb_exists(r.raw_meta, 'storage_quota_bytes') AND COALESCE(r.raw_meta->>'storage_quota_bytes', '') IS DISTINCT FROM COALESCE(e.data->>'storage_quota_bytes', ''))\n            OR (jsonb_exists(r.raw_meta, 'token_quota_local') AND COALESCE(r.raw_meta->'token_quota_local', 'null'::jsonb) IS DISTINCT FROM COALESCE(e.data->'token_quota_local', 'null'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'token_quota_cloud') AND COALESCE(r.raw_meta->'token_quota_cloud', 'null'::jsonb) IS DISTINCT FROM COALESCE(e.data->'token_quota_cloud', 'null'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'token_quota_exempt') AND COALESCE(r.raw_meta->'token_quota_exempt', 'false'::jsonb) IS DISTINCT FROM COALESCE(e.data->'token_quota_exempt', 'false'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'oidc') AND COALESCE(r.raw_meta->'oidc', 'null'::jsonb) IS DISTINCT FROM COALESCE(e.data->'oidc', 'null'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'oidc_role_sync') AND COALESCE(r.raw_meta->'oidc_role_sync', 'null'::jsonb) IS DISTINCT FROM COALESCE(e.data->'oidc_role_sync', 'null'::jsonb))\n            OR (jsonb_exists(r.raw_meta, 'ui_prefs') AND COALESCE(r.raw_meta->'ui_prefs', 'null'::jsonb) IS DISTINCT FROM COALESCE(e.data->'ui_prefs', 'null'::jsonb))\n        )\n    ) AS blocked\n    FROM raw_in r\n    LEFT JOIN existing e ON true\n),\noidc_npub_violation AS (\n    SELECT (\n        (SELECT lower(btrim(COALESCE((public.fn_resolve_setting('identity.auth_mode'))->>'value', '')))) = 'oidc'\n        AND (\n            EXISTS (SELECT 1 FROM existing e WHERE jsonb_typeof(e.data->'oidc') = 'object')\n            OR jsonb_typeof(r.raw_meta->'oidc') = 'object'\n        )\n        AND (\n            r.req_npub != ''\n            OR (jsonb_exists(r.raw_meta, 'npub') AND btrim(COALESCE(r.raw_meta->>'npub', '')) != '')\n            OR (jsonb_exists(r.raw_meta, 'npubs') AND jsonb_typeof(r.raw_meta->'npubs') = 'array' AND jsonb_array_length(r.raw_meta->'npubs') > 0)\n            OR (jsonb_exists(r.raw_meta, 'authorized_pubkeys') AND jsonb_typeof(r.raw_meta->'authorized_pubkeys') = 'array' AND jsonb_array_length(r.raw_meta->'authorized_pubkeys') > 0)\n        )\n    ) AS blocked\n    FROM raw_in r\n),\nquota_valid AS (\n    SELECT (\n        (\n            NOT jsonb_exists(r.raw_meta, 'token_quota_local')\n            OR jsonb_typeof(r.raw_meta->'token_quota_local') = 'null'\n            OR (\n                jsonb_typeof(r.raw_meta->'token_quota_local') = 'number'\n                AND (r.raw_meta->>'token_quota_local') ~ '^[0-9]{1,15}$'\n            )\n        )\n        AND (\n            NOT jsonb_exists(r.raw_meta, 'token_quota_cloud')\n            OR jsonb_typeof(r.raw_meta->'token_quota_cloud') = 'null'\n            OR (\n                jsonb_typeof(r.raw_meta->'token_quota_cloud') = 'number'\n                AND (r.raw_meta->>'token_quota_cloud') ~ '^[0-9]{1,15}$'\n            )\n        )\n        AND (\n            NOT jsonb_exists(r.raw_meta, 'token_quota_exempt')\n            OR jsonb_typeof(r.raw_meta->'token_quota_exempt') = 'null'\n            OR jsonb_typeof(r.raw_meta->'token_quota_exempt') = 'boolean'\n        )\n        AND (\n            NOT jsonb_exists(r.raw_meta, 'oidc_role_sync')\n            OR jsonb_typeof(r.raw_meta->'oidc_role_sync') = 'null'\n            OR jsonb_typeof(r.raw_meta->'oidc_role_sync') = 'boolean'\n        )\n    ) AS is_valid\n    FROM raw_in r\n),\next_ids_valid AS (\n    SELECT (\n        NOT jsonb_exists(r.raw_meta, 'external_ids')\n        OR jsonb_typeof(r.raw_meta->'external_ids') = 'null'\n        OR (\n            jsonb_typeof(r.raw_meta->'external_ids') = 'object'\n            AND NOT EXISTS (\n                SELECT 1\n                FROM jsonb_each(r.raw_meta->'external_ids') kv\n                WHERE kv.key !~ '^[a-z0-9_.-]{1,40}$'\n                   OR jsonb_typeof(kv.value) != 'string'\n            )\n        )\n    ) AS is_valid\n    FROM raw_in r\n),\ncand_keys AS (\n    SELECT btrim(p.value) AS k FROM raw_in, jsonb_each_text(CASE WHEN jsonb_typeof(raw_meta->'platforms') = 'object' THEN raw_meta->'platforms' ELSE '{}'::jsonb END) AS p WHERE btrim(p.value) != ''\n    UNION ALL\n    SELECT btrim(ex.value) AS k FROM raw_in, jsonb_each_text(CASE WHEN jsonb_typeof(raw_meta->'external_ids') = 'object' THEN raw_meta->'external_ids' ELSE '{}'::jsonb END) AS ex WHERE btrim(ex.value) != ''\n    UNION ALL\n    SELECT NULLIF(r.req_npub, '') AS k FROM raw_in r\n    UNION ALL\n    SELECT NULLIF(trim(COALESCE(raw_meta->>'npub', '')), '') AS k FROM raw_in\n    UNION ALL\n    SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(raw_meta->'npubs') = 'array' THEN raw_meta->'npubs' ELSE '[]'::jsonb END) AS k FROM raw_in\n),\ndup_conflict AS (\n    SELECT EXISTS (\n        SELECT 1\n        FROM catalog_nodes other, raw_in r\n        WHERE other.kind IN ('user', 'persona')\n          AND other.node_id != r.pid\n          AND EXISTS (\n              SELECT 1 FROM cand_keys ck\n              WHERE ck.k IS NOT NULL AND ck.k != ''\n                AND (\n                    other.data->>'npub' = ck.k\n                    OR COALESCE(other.data->'npubs', '[]'::jsonb) @> to_jsonb(ck.k::text)\n                    OR EXISTS (\n                        SELECT 1 FROM jsonb_each_text(CASE WHEN jsonb_typeof(other.data->'platforms') = 'object' THEN other.data->'platforms' ELSE '{}'::jsonb END) op\n                        WHERE btrim(op.value) != '' AND btrim(op.value) = ck.k\n                    )\n                    OR EXISTS (\n                        SELECT 1 FROM jsonb_each_text(CASE WHEN jsonb_typeof(other.data->'external_ids') = 'object' THEN other.data->'external_ids' ELSE '{}'::jsonb END) oe\n                        WHERE btrim(oe.value) != '' AND btrim(oe.value) = ck.k\n                    )\n                )\n          )\n    ) AS has_dup\n)\nSELECT\n    (NOT COALESCE((SELECT blocked FROM non_admin_violation), false) AND NOT COALESCE((SELECT blocked FROM oidc_npub_violation), false)) AS allowed,\n    (NOT COALESCE((SELECT has_dup FROM dup_conflict), false)) AS unique_ok,\n    (COALESCE((SELECT is_valid FROM quota_valid), false) AND COALESCE((SELECT is_valid FROM ext_ids_valid), false)) AS quota_valid;"
             },
             "substrate": "database",
             "type": "service_dispatch"
@@ -18862,7 +19619,7 @@
               "guard_identity_quota_valid"
             ],
             "error_code": 1004,
-            "error_message": "[1004] Invalid token quota or external_ids value (external_ids must be an object mapping [a-z0-9_.-]{1,40} keys to strings).",
+            "error_message": "[1004] Invalid token quota, external_ids, or oidc_role_sync value (external_ids must be an object mapping [a-z0-9_.-]{1,40} keys to strings; oidc_role_sync must be a boolean).",
             "id": "fail_invalid_identity_quota",
             "type": "fail"
           },
@@ -18900,9 +19657,10 @@
                 "{{ run.context.target_role if (run.context.target_role is defined and run.context.target_role is not none) else 'member' }}",
                 "{{ run.context.metadata_raw if (run.context.metadata_raw is defined and run.context.metadata_raw is not none) else ('JSON:' ~ (run.context.metadata | tojson) if (run.context.metadata is defined and run.context.metadata is mapping) else '{}') }}",
                 "{{ run.principal.principal_id }}",
-                "{{ run.principal.role_id }}"
+                "{{ run.principal.role_id }}",
+                "{{ 'true' if (run.context.oidc_role_sync_explicit is defined and run.context.oidc_role_sync_explicit is sameas true) else 'false' }}"
               ],
-              "query": "\n        WITH raw_in AS (\n            SELECT\n                trim($1::text) AS pid,\n                trim($2::text) AS dname,\n                CASE WHEN $7::text = 'admin' AND trim($3::text) IN ('persona', 'user') THEN trim($3::text) ELSE 'user' END AS eff_type,\n                CASE WHEN trim($1::text) = 'principal_operator' THEN 'admin' WHEN $7::text = 'admin' THEN trim($4::text) ELSE $7::text END AS eff_role,\n                (CASE WHEN left($5::text, 5) = 'JSON:' THEN substr($5::text, 6) ELSE $5::text END)::jsonb AS raw_meta\n        ),\n        inp AS (\n            SELECT\n                pid,\n                dname,\n                eff_type,\n                eff_role,\n                raw_meta,\n                CASE\n                    WHEN jsonb_typeof(raw_meta->'avatar') = 'object' THEN COALESCE(raw_meta->'avatar'->>'value', '')\n                    WHEN jsonb_typeof(raw_meta->'avatar') = 'string' THEN COALESCE(raw_meta->>'avatar', '')\n                    WHEN jsonb_typeof(raw_meta->'avatar_icon') = 'object' THEN COALESCE(raw_meta->'avatar_icon'->>'value', '')\n                    WHEN jsonb_typeof(raw_meta->'avatar_icon') = 'string' THEN COALESCE(raw_meta->>'avatar_icon', '')\n                    ELSE NULL\n                END AS av_icon\n            FROM raw_in\n        )\n        INSERT INTO catalog_nodes (\n            class_path, parent_class_path, node_id, kind, domain, tier,\n            title, description, owner_principal_id, version_num, enabled,\n            is_locked, allowed_surfaces, input_schema, output_schema, data,\n            created_at, updated_at\n        )\n        SELECT\n            'identity.' || inp.eff_type || '.' || lower(replace(inp.pid, ':', '_')),\n            'identity.' || inp.eff_type,\n            inp.pid,\n            inp.eff_type,\n            'identity',\n            CASE WHEN inp.eff_type = 'persona' OR inp.eff_role = 'admin' THEN 'system' ELSE 'user' END,\n            inp.dname,\n            COALESCE(inp.raw_meta->>'biography', inp.dname),\n            CASE WHEN inp.eff_type = 'persona' THEN 'principal_operator' ELSE inp.pid END,\n            1,\n            true,\n            (inp.pid = 'principal_operator'),\n            ARRAY['uds', 'http', 'edge']::text[],\n            '{}'::jsonb,\n            '{}'::jsonb,\n            inp.raw_meta || jsonb_build_object(\n                'principal_id', inp.pid,\n                'display_name', inp.dname,\n                'type', inp.eff_type,\n                'role', inp.eff_role,\n                'npub', COALESCE(inp.raw_meta->>'npub', ''),\n                'pubkey_hex', '',\n                'biography', COALESCE(inp.raw_meta->>'biography', ''),\n                'cadence', COALESCE(inp.raw_meta->'cadence', '{\"tone\":\"helpful\"}'::jsonb),\n                'npubs', COALESCE(inp.raw_meta->'npubs', '[]'::jsonb),\n                'platforms', COALESCE(inp.raw_meta->'platforms', '{}'::jsonb),\n                'external_ids', COALESCE(inp.raw_meta->'external_ids', '{}'::jsonb),\n                'aliases', COALESCE(inp.raw_meta->'aliases', '[]'::jsonb),\n                'cognitive_profile_id', COALESCE(inp.raw_meta->>'cognitive_profile_id', 'default'),\n                'avatar', jsonb_build_object('type', 'emoji', 'value', COALESCE(inp.av_icon, '')),\n                'avatar_icon', COALESCE(inp.av_icon, ''),\n                'quota_bytes', COALESCE((inp.raw_meta->>'quota_bytes')::bigint, 52428800),\n                'storage_quota_bytes', COALESCE((inp.raw_meta->>'quota_bytes')::bigint, 52428800)\n            ),\n            EXTRACT(EPOCH FROM clock_timestamp()),\n            EXTRACT(EPOCH FROM clock_timestamp())\n        FROM inp\n        ON CONFLICT (node_id) DO UPDATE SET\n            title = EXCLUDED.title,\n            kind = CASE WHEN $7::text = 'admin' THEN EXCLUDED.kind ELSE catalog_nodes.kind END,\n            data = (\n                CASE\n                    WHEN $7::text = 'admin' AND catalog_nodes.node_id != trim($6::text) THEN catalog_nodes.data || (EXCLUDED.data - 'ui_prefs')\n                    WHEN $7::text = 'admin' THEN catalog_nodes.data || EXCLUDED.data\n                    ELSE catalog_nodes.data || ((SELECT raw_meta FROM inp) - ARRAY['principal_id','pubkey_hex','quota_bytes','storage_quota_bytes','token_quota_local','token_quota_cloud','token_quota_exempt','role','type','npub','npubs','authorized_pubkeys','platforms','external_ids','platform_ids','oidc','oidc_role_sync','ui_prefs'])\n                END\n            ) || jsonb_build_object(\n                'display_name', EXCLUDED.title,\n                'type', CASE WHEN $7::text = 'admin' THEN EXCLUDED.kind ELSE catalog_nodes.data->>'type' END,\n                'role', CASE\n                    WHEN catalog_nodes.node_id = 'principal_operator' OR (catalog_nodes.node_id = trim($6::text) AND catalog_nodes.data->>'role' = 'admin') THEN 'admin'\n                    WHEN $7::text = 'admin' THEN EXCLUDED.data->>'role'\n                    ELSE catalog_nodes.data->>'role'\n                END,\n                'avatar_icon', CASE\n                    WHEN (SELECT av_icon FROM inp) IS NOT NULL THEN (SELECT av_icon FROM inp)\n                    ELSE COALESCE(catalog_nodes.data->>'avatar_icon', '')\n                END,\n                'avatar', jsonb_build_object(\n                    'type', 'emoji',\n                    'value', CASE\n                        WHEN (SELECT av_icon FROM inp) IS NOT NULL THEN (SELECT av_icon FROM inp)\n                        ELSE COALESCE(catalog_nodes.data->>'avatar_icon', '')\n                    END\n                )\n            ),\n            updated_at = EXTRACT(EPOCH FROM clock_timestamp())\n        RETURNING\n            node_id AS principal_id,\n            title AS display_name,\n            data->>'type' AS type,\n            data->>'role' AS role,\n            data AS metadata;\n    "
+              "query": "\n        WITH raw_in AS (\n            SELECT\n                trim($1::text) AS pid,\n                trim($2::text) AS dname,\n                CASE WHEN $7::text = 'admin' AND trim($3::text) IN ('persona', 'user') THEN trim($3::text) ELSE 'user' END AS eff_type,\n                CASE WHEN trim($1::text) = 'principal_operator' THEN 'admin' WHEN $7::text = 'admin' THEN trim($4::text) ELSE $7::text END AS eff_role,\n                (CASE WHEN left($5::text, 5) = 'JSON:' THEN substr($5::text, 6) ELSE $5::text END)::jsonb AS raw_meta\n        ),\n        inp AS (\n            SELECT\n                pid,\n                dname,\n                eff_type,\n                eff_role,\n                raw_meta,\n                CASE\n                    WHEN jsonb_typeof(raw_meta->'avatar') = 'object' THEN COALESCE(raw_meta->'avatar'->>'value', '')\n                    WHEN jsonb_typeof(raw_meta->'avatar') = 'string' THEN COALESCE(raw_meta->>'avatar', '')\n                    WHEN jsonb_typeof(raw_meta->'avatar_icon') = 'object' THEN COALESCE(raw_meta->'avatar_icon'->>'value', '')\n                    WHEN jsonb_typeof(raw_meta->'avatar_icon') = 'string' THEN COALESCE(raw_meta->>'avatar_icon', '')\n                    ELSE NULL\n                END AS av_icon\n            FROM raw_in\n        )\n        INSERT INTO catalog_nodes (\n            class_path, parent_class_path, node_id, kind, domain, tier,\n            title, description, owner_principal_id, version_num, enabled,\n            is_locked, allowed_surfaces, input_schema, output_schema, data,\n            created_at, updated_at\n        )\n        SELECT\n            'identity.' || inp.eff_type || '.' || lower(replace(inp.pid, ':', '_')),\n            'identity.' || inp.eff_type,\n            inp.pid,\n            inp.eff_type,\n            'identity',\n            CASE WHEN inp.eff_type = 'persona' OR inp.eff_role = 'admin' THEN 'system' ELSE 'user' END,\n            inp.dname,\n            COALESCE(inp.raw_meta->>'biography', inp.dname),\n            CASE WHEN inp.eff_type = 'persona' THEN 'principal_operator' ELSE inp.pid END,\n            1,\n            true,\n            (inp.pid = 'principal_operator'),\n            ARRAY['uds', 'http', 'edge']::text[],\n            '{}'::jsonb,\n            '{}'::jsonb,\n            inp.raw_meta || jsonb_build_object(\n                'principal_id', inp.pid,\n                'display_name', inp.dname,\n                'type', inp.eff_type,\n                'role', inp.eff_role,\n                'npub', COALESCE(inp.raw_meta->>'npub', ''),\n                'pubkey_hex', '',\n                'biography', COALESCE(inp.raw_meta->>'biography', ''),\n                'cadence', COALESCE(inp.raw_meta->'cadence', '{\"tone\":\"helpful\"}'::jsonb),\n                'npubs', COALESCE(inp.raw_meta->'npubs', '[]'::jsonb),\n                'platforms', COALESCE(inp.raw_meta->'platforms', '{}'::jsonb),\n                'external_ids', COALESCE(inp.raw_meta->'external_ids', '{}'::jsonb),\n                'aliases', COALESCE(inp.raw_meta->'aliases', '[]'::jsonb),\n                'cognitive_profile_id', COALESCE(inp.raw_meta->>'cognitive_profile_id', 'default'),\n                'avatar', jsonb_build_object('type', 'emoji', 'value', COALESCE(inp.av_icon, '')),\n                'avatar_icon', COALESCE(inp.av_icon, ''),\n                'quota_bytes', COALESCE((inp.raw_meta->>'quota_bytes')::bigint, 52428800),\n                'storage_quota_bytes', COALESCE((inp.raw_meta->>'quota_bytes')::bigint, 52428800)\n            ),\n            EXTRACT(EPOCH FROM clock_timestamp()),\n            EXTRACT(EPOCH FROM clock_timestamp())\n        FROM inp\n        ON CONFLICT (node_id) DO UPDATE SET\n            title = EXCLUDED.title,\n            kind = CASE WHEN $7::text = 'admin' THEN EXCLUDED.kind ELSE catalog_nodes.kind END,\n            data = (\n                CASE\n                    WHEN $7::text = 'admin' AND catalog_nodes.node_id != trim($6::text) THEN catalog_nodes.data || (EXCLUDED.data - 'ui_prefs')\n                    WHEN $7::text = 'admin' THEN catalog_nodes.data || EXCLUDED.data\n                    ELSE catalog_nodes.data || ((SELECT raw_meta FROM inp) - ARRAY['principal_id','pubkey_hex','quota_bytes','storage_quota_bytes','token_quota_local','token_quota_cloud','token_quota_exempt','role','type','npub','npubs','authorized_pubkeys','platforms','external_ids','platform_ids','oidc','oidc_role_sync','ui_prefs'])\n                END\n            ) || jsonb_build_object(\n                'display_name', EXCLUDED.title,\n                'type', CASE WHEN $7::text = 'admin' THEN EXCLUDED.kind ELSE catalog_nodes.data->>'type' END,\n                'role', CASE\n                    WHEN catalog_nodes.node_id = 'principal_operator' OR (catalog_nodes.node_id = trim($6::text) AND catalog_nodes.data->>'role' = 'admin') THEN 'admin'\n                    WHEN $7::text = 'admin' THEN EXCLUDED.data->>'role'\n                    ELSE catalog_nodes.data->>'role'\n                END,\n                'avatar_icon', CASE\n                    WHEN (SELECT av_icon FROM inp) IS NOT NULL THEN (SELECT av_icon FROM inp)\n                    ELSE COALESCE(catalog_nodes.data->>'avatar_icon', '')\n                END,\n                'avatar', jsonb_build_object(\n                    'type', 'emoji',\n                    'value', CASE\n                        WHEN (SELECT av_icon FROM inp) IS NOT NULL THEN (SELECT av_icon FROM inp)\n                        ELSE COALESCE(catalog_nodes.data->>'avatar_icon', '')\n                    END\n                )\n            )\n            || (\n                CASE\n                    WHEN catalog_nodes.node_id = 'principal_operator'\n                         AND jsonb_typeof(catalog_nodes.data->'oidc') = 'object'\n                        THEN jsonb_build_object('oidc_role_sync', false)\n                    WHEN $7::text = 'admin'\n                         AND jsonb_typeof(catalog_nodes.data->'oidc') = 'object'\n                         AND COALESCE(catalog_nodes.data->'oidc'->>'sub', '') != ''\n                         AND (EXCLUDED.data->>'role' IS DISTINCT FROM COALESCE(catalog_nodes.data->>'role', ''))\n                        THEN CASE\n                            WHEN ($8::text = 'true' AND (SELECT raw_meta->'oidc_role_sync' FROM inp) = 'true'::jsonb)\n                                 OR (COALESCE((catalog_nodes.data->>'oidc_role_sync')::boolean, true) = false AND (SELECT raw_meta->'oidc_role_sync' FROM inp) = 'true'::jsonb)\n                                THEN jsonb_build_object('oidc_role_sync', true)\n                            ELSE jsonb_build_object('oidc_role_sync', false)\n                        END\n                    WHEN $7::text = 'admin'\n                         AND jsonb_typeof(catalog_nodes.data->'oidc') = 'object'\n                         AND COALESCE(catalog_nodes.data->'oidc'->>'sub', '') != ''\n                         AND jsonb_exists((SELECT raw_meta FROM inp), 'oidc_role_sync')\n                         AND jsonb_typeof((SELECT raw_meta->'oidc_role_sync' FROM inp)) = 'boolean'\n                        THEN jsonb_build_object('oidc_role_sync', (SELECT raw_meta->'oidc_role_sync' FROM inp))\n                    WHEN $7::text = 'admin'\n                         AND jsonb_typeof(catalog_nodes.data->'oidc') = 'object'\n                         AND COALESCE(catalog_nodes.data->'oidc'->>'sub', '') != ''\n                         AND jsonb_typeof((SELECT raw_meta->'oidc_role_sync' FROM inp)) = 'null'\n                         AND jsonb_exists(catalog_nodes.data, 'oidc_role_sync')\n                        THEN jsonb_build_object('oidc_role_sync', catalog_nodes.data->'oidc_role_sync')\n                    ELSE '{}'::jsonb\n                END\n            ),\n            updated_at = EXTRACT(EPOCH FROM clock_timestamp())\n        RETURNING\n            node_id AS principal_id,\n            title AS display_name,\n            data->>'type' AS type,\n            data->>'role' AS role,\n            data AS metadata;\n    "
             },
             "substrate": "database",
             "type": "service_dispatch"
@@ -34826,7 +35584,7 @@
             "id": "query_installed_inventory",
             "params": {
               "params": [],
-              "query": "WITH core_doms AS MATERIALIZED (\n    SELECT ARRAY['cognition','database','docs','ekv','http','hypervisor','identity','inference','room','sdlc','system','tracker','web','workflow']::text[] AS domains\n),\nsealed_rows AS (\n    SELECT\n        pi.pack_id,\n        pi.pack_version,\n        pi.pack_seq,\n        pi.publisher_id,\n        pi.key_id,\n        pi.manifest_digest,\n        pi.extension_hooks,\n        pi.installed_at,\n        jsonb_array_length(pi.node_list)::int AS expected_node_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.pack_seal->>'pack_id' = pi.pack_id\n        ), 0) AS live_sealed_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), 0) AS live_owned_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.kind = 'setting' AND cn.pack_seal IS NULL\n              AND cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), 0) AS live_setting_count,\n        COALESCE((\n            SELECT jsonb_agg(DISTINCT cn.domain ORDER BY cn.domain)\n            FROM public.catalog_nodes cn\n            WHERE cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), '[]'::jsonb) AS domains\n    FROM public.pack_installs pi\n),\nsealed_domains AS (\n    SELECT DISTINCT cn.domain\n    FROM public.catalog_nodes cn\n    WHERE cn.pack_seal IS NOT NULL\n       OR EXISTS (\n           SELECT 1 FROM public.pack_installs pi\n           WHERE jsonb_exists(pi.node_list, cn.class_path)\n       )\n),\nunsealed_rows AS (\n    SELECT\n        cn.domain,\n        COUNT(*)::int AS node_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'workflow')::int AS workflow_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'setting')::int AS setting_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'ui_module')::int AS ui_module_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'entity')::int AS entity_count\n    FROM public.catalog_nodes cn\n    CROSS JOIN core_doms cd\n    WHERE cn.domain <> ALL(cd.domains)\n      AND cn.domain NOT IN (SELECT domain FROM sealed_domains)\n    GROUP BY cn.domain\n)\nSELECT\n    COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n            'pack_id', sr.pack_id,\n            'pack_version', sr.pack_version,\n            'pack_seq', sr.pack_seq,\n            'publisher_id', sr.publisher_id,\n            'key_id', sr.key_id,\n            'manifest_digest', sr.manifest_digest,\n            'extension_hooks', sr.extension_hooks,\n            'installed_at', sr.installed_at,\n            'expected_node_count', sr.expected_node_count,\n            'live_sealed_count', sr.live_sealed_count,\n            'live_owned_count', sr.live_owned_count,\n            'live_setting_count', sr.live_setting_count,\n            'integrity_ok', (sr.live_owned_count = sr.expected_node_count),\n            'domains', sr.domains\n        ) ORDER BY sr.pack_id ASC) FROM sealed_rows sr\n    ), '[]'::jsonb) AS sealed_packs,\n    COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n            'domain', ur.domain,\n            'node_count', ur.node_count,\n            'workflow_count', ur.workflow_count,\n            'setting_count', ur.setting_count,\n            'ui_module_count', ur.ui_module_count,\n            'entity_count', ur.entity_count\n        ) ORDER BY ur.domain ASC) FROM unsealed_rows ur\n    ), '[]'::jsonb) AS unsealed_domains,\n    COALESCE((public.fn_resolve_setting('system.pack_registry_url'))->>'value', '') AS registry_url;"
+              "query": "WITH core_doms AS MATERIALIZED (\n    SELECT ARRAY['cognition','database','docs','ekv','http','hypervisor','identity','inference','room','sdlc','system','tracker','web','workflow']::text[] AS domains\n),\nsealed_rows AS (\n    SELECT\n        pi.pack_id,\n        pi.pack_version,\n        pi.pack_seq,\n        pi.publisher_id,\n        pi.key_id,\n        pi.manifest_digest,\n        pi.extension_hooks,\n        pi.installed_at,\n        jsonb_array_length(pi.node_list)::int AS expected_node_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.pack_seal->>'pack_id' = pi.pack_id\n        ), 0) AS live_sealed_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), 0) AS live_owned_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.kind = 'setting' AND cn.pack_seal IS NULL\n              AND cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), 0) AS live_setting_count,\n        COALESCE((\n            SELECT jsonb_agg(DISTINCT cn.domain ORDER BY cn.domain)\n            FROM public.catalog_nodes cn\n            WHERE cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), '[]'::jsonb) AS domains\n    FROM public.pack_installs pi\n),\nsealed_domains AS (\n    SELECT DISTINCT cn.domain\n    FROM public.catalog_nodes cn\n    WHERE cn.pack_seal IS NOT NULL\n       OR EXISTS (\n           SELECT 1 FROM public.pack_installs pi\n           WHERE jsonb_exists(pi.node_list, cn.class_path)\n       )\n),\nunsealed_rows AS (\n    SELECT\n        cn.domain,\n        COUNT(*)::int AS node_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'workflow')::int AS workflow_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'setting')::int AS setting_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'ui_module')::int AS ui_module_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'entity')::int AS entity_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'worker')::int AS worker_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.data_records dr\n            WHERE dr.domain = cn.domain\n               OR dr.class_path IN (SELECT cn2.class_path FROM public.catalog_nodes cn2 WHERE cn2.domain = cn.domain)\n        ), 0) AS data_record_count\n    FROM public.catalog_nodes cn\n    CROSS JOIN core_doms cd\n    WHERE cn.domain <> ALL(cd.domains)\n      AND cn.domain NOT IN (SELECT domain FROM sealed_domains)\n    GROUP BY cn.domain\n)\nSELECT\n    COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n            'pack_id', sr.pack_id,\n            'pack_version', sr.pack_version,\n            'pack_seq', sr.pack_seq,\n            'publisher_id', sr.publisher_id,\n            'key_id', sr.key_id,\n            'manifest_digest', sr.manifest_digest,\n            'extension_hooks', sr.extension_hooks,\n            'installed_at', sr.installed_at,\n            'expected_node_count', sr.expected_node_count,\n            'live_sealed_count', sr.live_sealed_count,\n            'live_owned_count', sr.live_owned_count,\n            'live_setting_count', sr.live_setting_count,\n            'integrity_ok', (sr.live_owned_count = sr.expected_node_count),\n            'domains', sr.domains\n        ) ORDER BY sr.pack_id ASC) FROM sealed_rows sr\n    ), '[]'::jsonb) AS sealed_packs,\n    COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n            'domain', ur.domain,\n            'node_count', ur.node_count,\n            'workflow_count', ur.workflow_count,\n            'setting_count', ur.setting_count,\n            'ui_module_count', ur.ui_module_count,\n            'entity_count', ur.entity_count,\n            'worker_count', ur.worker_count,\n            'data_record_count', ur.data_record_count\n        ) ORDER BY ur.domain ASC) FROM unsealed_rows ur\n    ), '[]'::jsonb) AS unsealed_domains,\n    COALESCE((public.fn_resolve_setting('system.pack_registry_url'))->>'value', '') AS registry_url;"
             },
             "substrate": "database",
             "type": "service_dispatch"
@@ -35037,7 +35795,7 @@
                 "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else '') | string | trim }}",
                 "{{ ((run.principal.role_id if (run.principal.role_id is defined and run.principal.role_id is not none and (run.principal.role_id | string | trim) != '') else (run.principal.role if (run.principal.role is defined and run.principal.role is not none) else '')) | string | trim) }}"
               ],
-              "query": "WITH inp AS MATERIALIZED (\n    SELECT btrim($1::text) AS caller_pid, lower(btrim($2::text)) AS caller_role,\n           btrim(COALESCE((public.fn_resolve_setting('system.pack_registry_url'))->>'value', '')) AS registry_url\n),\ncore_doms AS MATERIALIZED (SELECT ARRAY['cognition','database','docs','ekv','http','hypervisor','identity','inference','room','sdlc','system','tracker','web','workflow']::text[] AS domains),\nsealed_domains AS (\n    SELECT DISTINCT cn.domain FROM public.catalog_nodes cn\n    WHERE cn.pack_seal IS NOT NULL OR EXISTS (SELECT 1 FROM public.pack_installs pi WHERE jsonb_exists(pi.node_list, cn.class_path))\n)\nSELECT\n    CASE\n        WHEN NOT (inp.caller_role = 'admin' OR inp.caller_pid = 'system') THEN 1003\n        WHEN inp.registry_url <> '' AND lower(inp.registry_url) NOT LIKE 'https://%' THEN 1004\n        ELSE 0\n    END AS error_code,\n    CASE\n        WHEN NOT (inp.caller_role = 'admin' OR inp.caller_pid = 'system') THEN '[1003] Forbidden: only admin principals can browse the pack registry.'\n        WHEN inp.registry_url <> '' AND lower(inp.registry_url) NOT LIKE 'https://%' THEN '[2000] system.pack_registry_url must use https:// (or be empty for air-gapped operation).'\n        ELSE ''\n    END AS error_msg,\n    (inp.registry_url <> '') AS is_configured,\n    inp.registry_url,\n    COALESCE((\n        SELECT jsonb_object_agg(pi.pack_id, jsonb_build_object('pack_version', pi.pack_version, 'pack_seq', pi.pack_seq))\n        FROM public.pack_installs pi\n    ), '{}'::jsonb) AS installed_sealed,\n    COALESCE((\n        SELECT jsonb_agg(DISTINCT cn.domain ORDER BY cn.domain)\n        FROM public.catalog_nodes cn CROSS JOIN core_doms cd\n        WHERE cn.domain <> ALL(cd.domains)\n          AND cn.domain NOT IN (SELECT domain FROM sealed_domains)\n    ), '[]'::jsonb) AS installed_unsealed_domains\nFROM inp;"
+              "query": "WITH inp AS MATERIALIZED (\n    SELECT btrim($1::text) AS caller_pid, lower(btrim($2::text)) AS caller_role,\n           btrim(COALESCE((public.fn_resolve_setting('system.pack_registry_url'))->>'value', '')) AS registry_url\n),\ncore_doms AS MATERIALIZED (SELECT ARRAY['cognition','database','docs','ekv','http','hypervisor','identity','inference','room','sdlc','system','tracker','web','workflow']::text[] AS domains),\nsealed_domains AS (\n    SELECT DISTINCT cn.domain FROM public.catalog_nodes cn\n    WHERE cn.pack_seal IS NOT NULL OR EXISTS (SELECT 1 FROM public.pack_installs pi WHERE jsonb_exists(pi.node_list, cn.class_path))\n),\nunsealed_stats AS (\n    SELECT\n        cn.domain,\n        COUNT(*)::int AS node_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'worker')::int AS worker_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.data_records dr\n            WHERE dr.domain = cn.domain\n               OR dr.class_path IN (SELECT cn2.class_path FROM public.catalog_nodes cn2 WHERE cn2.domain = cn.domain)\n        ), 0) AS data_record_count\n    FROM public.catalog_nodes cn\n    CROSS JOIN core_doms cd\n    WHERE cn.domain <> ALL(cd.domains)\n      AND cn.domain NOT IN (SELECT domain FROM sealed_domains)\n    GROUP BY cn.domain\n)\nSELECT\n    CASE\n        WHEN NOT (inp.caller_role = 'admin' OR inp.caller_pid = 'system') THEN 1003\n        WHEN inp.registry_url <> '' AND lower(inp.registry_url) NOT LIKE 'https://%' THEN 1004\n        ELSE 0\n    END AS error_code,\n    CASE\n        WHEN NOT (inp.caller_role = 'admin' OR inp.caller_pid = 'system') THEN '[1003] Forbidden: only admin principals can browse the pack registry.'\n        WHEN inp.registry_url <> '' AND lower(inp.registry_url) NOT LIKE 'https://%' THEN '[2000] system.pack_registry_url must use https:// (or be empty for air-gapped operation).'\n        ELSE ''\n    END AS error_msg,\n    (inp.registry_url <> '') AS is_configured,\n    inp.registry_url,\n    COALESCE((\n        SELECT jsonb_object_agg(pi.pack_id, jsonb_build_object('pack_version', pi.pack_version, 'pack_seq', pi.pack_seq))\n        FROM public.pack_installs pi\n    ), '{}'::jsonb) AS installed_sealed,\n    COALESCE((\n        SELECT jsonb_agg(us.domain ORDER BY us.domain) FROM unsealed_stats us\n    ), '[]'::jsonb) AS installed_unsealed_domains,\n    COALESCE((\n        SELECT jsonb_object_agg(us.domain, jsonb_build_object(\n            'domain', us.domain,\n            'node_count', us.node_count,\n            'worker_count', us.worker_count,\n            'data_record_count', us.data_record_count\n        ))\n        FROM unsealed_stats us\n    ), '{}'::jsonb) AS installed_unsealed_meta\nFROM inp;"
             },
             "substrate": "database",
             "type": "service_dispatch"
@@ -35096,6 +35854,7 @@
               "index_sha256": "",
               "installed_sealed": "{{ steps.check_config.output[0].installed_sealed }}",
               "installed_unsealed_domains": "{{ steps.check_config.output[0].installed_unsealed_domains }}",
+              "installed_unsealed_meta": "{{ steps.check_config.output[0].installed_unsealed_meta }}",
               "packs": [],
               "registry_url": ""
             },
@@ -35128,6 +35887,7 @@
               "index_sha256": "{{ steps.fetch_index.output.index_sha256 }}",
               "installed_sealed": "{{ steps.check_config.output[0].installed_sealed }}",
               "installed_unsealed_domains": "{{ steps.check_config.output[0].installed_unsealed_domains }}",
+              "installed_unsealed_meta": "{{ steps.check_config.output[0].installed_unsealed_meta }}",
               "packs": "{{ steps.fetch_index.output.packs }}",
               "registry_url": "{{ steps.fetch_index.output.registry_url }}"
             },
@@ -35160,6 +35920,132 @@
       "parent_class_path": "system.package",
       "tier": "primitive",
       "title": "Load Pack Registry Index"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
+      "class_path": "system.package.uninstall_domain",
+      "data": {
+        "ai_invokable": false,
+        "category": "package",
+        "cron_expression": "",
+        "default_role": "admin",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "expression": "{{ run.principal.role_id == 'admin' or run.principal.principal_id == 'system' }}",
+            "id": "guard_admin",
+            "on_false": "fail_forbidden",
+            "on_true": "guard_inputs",
+            "type": "condition"
+          },
+          {
+            "depends_on": [
+              "guard_admin"
+            ],
+            "error_code": 1003,
+            "error_message": "[1003] Forbidden: only admin principals can uninstall unsealed domains.",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "depends_on": [
+              "guard_admin"
+            ],
+            "expression": "{{ run.context.domain is defined and run.context.domain is string and (run.context.domain | trim | length) > 0 and run.context.confirm_domain is defined and run.context.confirm_domain is string and (run.context.confirm_domain | trim | lower) == (run.context.domain | trim | lower) and run.context.purge_data_records is defined and run.context.purge_data_records is boolean }}",
+            "id": "guard_inputs",
+            "on_false": "fail_invalid",
+            "on_true": "uninstall_call",
+            "type": "condition"
+          },
+          {
+            "depends_on": [
+              "guard_inputs"
+            ],
+            "error_code": 1004,
+            "error_message": "[1004] Required: domain (string), matching confirm_domain (string), and explicit purge_data_records (boolean).",
+            "id": "fail_invalid",
+            "type": "fail"
+          },
+          {
+            "action": "uninstall_package_domain",
+            "depends_on": [
+              "guard_inputs"
+            ],
+            "id": "uninstall_call",
+            "output_key": "uninstalled",
+            "params": {
+              "confirm_domain": "{{ run.context.confirm_domain | trim | lower }}",
+              "domain": "{{ run.context.domain | trim | lower }}",
+              "purge_data_records": "{{ run.context.purge_data_records }}"
+            },
+            "substrate": "workflow",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "uninstall_call"
+            ],
+            "id": "format_result",
+            "mapping": {
+              "disk_files_notice": "{{ steps.uninstall_call.output.disk_files_notice }}",
+              "domain": "{{ steps.uninstall_call.output.domain }}",
+              "removed_data_records": "{{ steps.uninstall_call.output.removed_data_records }}",
+              "removed_nodes": "{{ steps.uninstall_call.output.removed_nodes }}",
+              "running_workers": "{{ steps.uninstall_call.output.running_workers }}",
+              "running_workers_notice": "{{ steps.uninstall_call.output.running_workers_notice }}",
+              "status": "{{ steps.uninstall_call.output.status }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "uninstall_domain",
+        "tags": [
+          "system",
+          "package",
+          "uninstall"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_system_package_uninstall_domain"
+      },
+      "description": "Atomically uninstall an unsealed non-Core domain from catalog_nodes (optional explicit data_records purge; Core-14 and sealed domains blocked).",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm_domain": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "purge_data_records": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "domain",
+          "confirm_domain",
+          "purge_data_records"
+        ],
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_system_package_uninstall_domain",
+      "output_schema": {},
+      "owner_principal_id": "system",
+      "parent_class_path": "system.package",
+      "tier": "primitive",
+      "title": "Uninstall Unsealed Domain"
     },
     {
       "allowed_surfaces": [
@@ -39245,6 +40131,55 @@
       "parent_class_path": "identity",
       "tier": "system",
       "title": "Identity & Persona Directory"
+    },
+    {
+      "allowed_surfaces": [],
+      "class_path": "ui.identity.invites",
+      "data": {
+        "allowed_surfaces": [
+          "edge",
+          "http"
+        ],
+        "category": "Identity & CBAC Studio",
+        "component_class": "flock.identity_invites",
+        "default_slot": "center",
+        "description": "Issue, audit, and revoke single-use Enterprise OIDC invite links (SHA-256 hashed at rest, optional email lock & room auto-join).",
+        "icon": "\ud83d\udd11",
+        "is_locked": true,
+        "legacy_id": "flock.identity_invites",
+        "nav": {
+          "layout": "single",
+          "page": "invites",
+          "page_icon": "user",
+          "page_label": "Invites",
+          "page_order": 15,
+          "role": "primary",
+          "section": "administration",
+          "section_label": "Administration",
+          "section_order": 50
+        },
+        "order_idx": 85,
+        "required_cap": "ui.identity.invites",
+        "script_url": "/js/modules/identity_invites.js",
+        "slot": "center",
+        "surfaces": [
+          "edge",
+          "http"
+        ],
+        "title": "Invites"
+      },
+      "description": "Issue, audit, and revoke single-use Enterprise OIDC invite links (SHA-256 hashed at rest, optional email lock & room auto-join).",
+      "domain": "identity",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": true,
+      "kind": "ui_module",
+      "node_id": "flock.identity_invites",
+      "output_schema": {},
+      "owner_principal_id": "system",
+      "parent_class_path": "identity.invite",
+      "tier": "system",
+      "title": "Invites"
     },
     {
       "allowed_surfaces": [],

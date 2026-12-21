@@ -8,20 +8,20 @@ import {
   createClassExplorerModule,
   createSanctuaryWingmanModule,
   createPackageManagerModule
-} from "./modules/core_rooms_admin.js?v=1796500048";
+} from "./modules/core_rooms_admin.js?v=1796500051";
 import {
   createRoomArtifactsModule,
   createFileExplorerModule,
   createRoomModerationModule,
   createContextAnchorsModule
-} from "./modules/group_a_rooms_files.js?v=1796500048";
+} from "./modules/group_a_rooms_files.js?v=1796500051";
 import {
   createWorkflowDirectoryModule,
   createWorkflowDagCanvasModule,
   createWorkflowStepInspectorModule,
   createWorkflowRunMonitorModule,
   createWorkflowApprovalsModule
-} from "./modules/group_b_workflows.js?v=1796500048";
+} from "./modules/group_b_workflows.js?v=1796500051";
 import {
   createIdentityDirectoryModule,
   createPersonaVisualCardModule,
@@ -32,31 +32,32 @@ import {
   createCognitiveProfileEditorModule,
   createSkillListModule,
   createSkillEditorModule
-} from "./modules/group_c_identity_cognition.js?v=1796500048";
+} from "./modules/group_c_identity_cognition.js?v=1796500051";
+import { createIdentityInvitesModule } from "./modules/identity_invites.js?v=1796500051";
 import {
   createCognitiveEngineListModule,
   createCognitiveEngineEditorModule
-} from "./modules/cognition_engines.js?v=1796500048";
+} from "./modules/cognition_engines.js?v=1796500051";
 import {
   createWorkpoolListModule,
   createWorkpoolEditorModule
-} from "./modules/cognition_workpools.js?v=1796500048";
+} from "./modules/cognition_workpools.js?v=1796500051";
 import {
   createHypervisorMonitorModule,
   createTopologyRingsModule,
   createSystemLogsModule
-} from "./modules/group_d_system_ops.js?v=1796500048";
-import { createDataGraphExplorerModule } from "./modules/data_graph_explorer.js?v=1796500048";
-import { createPromptSimulatorModule } from "./modules/prompt_simulator.js?v=1796500048";
+} from "./modules/group_d_system_ops.js?v=1796500051";
+import { createDataGraphExplorerModule } from "./modules/data_graph_explorer.js?v=1796500051";
+import { createPromptSimulatorModule } from "./modules/prompt_simulator.js?v=1796500051";
 import {
   createTrackerListModule,
   createTrackerDetailModule
-} from "./modules/tracker_board.js?v=1796500048";
+} from "./modules/tracker_board.js?v=1796500051";
 import {
   createSdlcJobsModule,
   createSdlcDetailModule
-} from "./modules/sdlc_studio.js?v=1796500048";
-import { createReportsViewerModule } from "./modules/reports_viewer.js?v=1796500048";
+} from "./modules/sdlc_studio.js?v=1796500051";
+import { createReportsViewerModule } from "./modules/reports_viewer.js?v=1796500051";
 
 export const PORTAL_MODULES = [
   ["ui.room.list", "flock.rooms_list", createRoomsListModule],
@@ -79,6 +80,7 @@ export const PORTAL_MODULES = [
   ["ui.identity.mechanics", "flock.persona_mechanics", createPersonaMechanicsModule],
   ["ui.identity.role_list", "flock.role_list", createRoleListModule],
   ["ui.identity.role_editor", "flock.role_manager", createRoleEditorModule],
+  ["ui.identity.invites", "flock.identity_invites", createIdentityInvitesModule],
   ["ui.cognition.engine_list", "flock.cognitive_engine_list", createCognitiveEngineListModule],
   ["ui.cognition.engine_editor", "flock.cognitive_engine_editor", createCognitiveEngineEditorModule],
   ["ui.cognition.profile_list", "flock.cognitive_profile_list", createCognitiveProfileListModule],

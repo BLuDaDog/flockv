@@ -688,7 +688,7 @@ it('group_a_rooms_files.js renders Active Players count/roster, Broadcast Game E
   assert.ok(coreSrc.includes('copyTextToClipboard'), 'core_rooms_admin.js must provide copyTextToClipboard');
   assert.ok(!coreSrc.includes('setInterval(refreshRooms'), 'core_rooms_admin.js must not poll rooms via setInterval');
   assert.ok(!coreSrc.includes('setInterval(loadHistory'), 'core_rooms_admin.js must not poll chat history via setInterval');
-  assert.ok(portalSrc.includes('v=1796500048'), 'Must use updated cache-buster v=1796500048');
+  assert.ok(portalSrc.includes('v=1796500051'), 'Must use updated cache-buster v=1796500051');
   assert.ok(portalSrc.includes('data-ra-filter'), 'group_a_rooms_files.js must render [data-ra-filter] category filter pills');
   assert.ok(portalSrc.includes('gs-server-port-input'), 'group_a_rooms_files.js must render inline .gs-server-port-input editor');
   assert.ok(!portalSrc.includes('gs-stop-server-btn') && !portalSrc.includes('gs-launch-server-btn'), 'group_a_rooms_files.js must remove duplicate bottom .gs-launch-server-btn/.gs-stop-server-btn controls');
@@ -1154,8 +1154,8 @@ it('TLS finalization: /run/tls mount, dual/single modes, static guard & topology
 
   const portalHtml = fs.readFileSync('domains/portal/www/index.html', 'utf-8');
   const opsJs = fs.readFileSync('domains/portal/www/js/modules/group_d_system_ops.js', 'utf-8');
-  assert.ok(portalHtml.includes('?v=1796500048'), 'index.html must bump cache-buster to ?v=1796500048');
-  assert.ok(opsJs.includes('?v=1796500048') && opsJs.includes('formatGatewayPortsLabel'), 'group_d_system_ops.js must import formatGatewayPortsLabel and bump ?v=1796500048');
+  assert.ok(portalHtml.includes('?v=1796500051'), 'index.html must bump cache-buster to ?v=1796500051');
+  assert.ok(opsJs.includes('?v=1796500051') && opsJs.includes('formatGatewayPortsLabel'), 'group_d_system_ops.js must import formatGatewayPortsLabel and bump ?v=1796500051');
 });
 
 it('System UI Launch composite workflow, idempotent boot runner, wan_portal cutover & stale edge_rooms cleanup', () => {
@@ -2587,7 +2587,7 @@ it('Batch C2.5 (Robin/Persona Chat Egress, Atomic Ingress Dedup, Clean Action Re
   const inspJs = fs.readFileSync('domains/portal/www/js/modules/wf_inspector_monitors.js', 'utf-8');
   assert.ok(['"sadd"', '"srem"', '"smembers"', '"sismember"'].every(op => inspJs.includes(op)));
   const indexHtml = fs.readFileSync('domains/portal/www/index.html', 'utf-8');
-  assert.ok(indexHtml.includes('?v=1796500048') && !indexHtml.includes('?v=1796200000'));
+  assert.ok(indexHtml.includes('?v=1796500051') && !indexHtml.includes('?v=1796200000'));
 });
 
 it('Tracker #76: 24h stopped container visibility, stopped core substrate offline rendering & topology exclusion', () => {

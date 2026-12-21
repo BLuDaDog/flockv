@@ -2,7 +2,7 @@
 // Pure-DOM Installed Packs, Trusted Publishers, & Pack Registry tabs for ui.system.package_manager.
 // Zero innerHTML/outerHTML, zero inline event handlers, zero native dialogs, zero data: SVG URIs.
 
-import { createSvgIcon } from "../svg_icons.js?v=1796500048";
+import { createSvgIcon } from "../svg_icons.js?v=1796500051";
 
 function _el(tag, className, text) {
   const node = document.createElement(tag);
@@ -126,6 +126,183 @@ export function buildTrustCliCommand(action, entry = {}) {
   return `./fos pack trust add --publisher-id ${pubId} --key-id ${keyId} --pub-file ./publisher.spki.der ${prefixes} --not-after ${notAfter}`;
 }
 
+const CORE_14_DOMAINS = new Set([
+  "cognition", "database", "docs", "ekv", "http", "hypervisor", "identity",
+  "inference", "room", "sdlc", "system", "tracker", "web", "workflow",
+]);
+
+export function resolveRegistryUnsealedDomain(pack) {
+  if (!pack || typeof pack !== "object") return "";
+  const explicit = String(pack.domain || "").trim().toLowerCase();
+  if (explicit) return explicit;
+  const packId = String(pack.pack_id || "").trim().toLowerCase();
+  if (!packId) return "";
+  return packId.includes(".") ? packId.split(".")[0] : packId;
+}
+
+export function openUninstallDomainModal({
+  domain = "",
+  nodeCount = 0,
+  dataRecordCount = 0,
+  workerCount = 0,
+} = {}) {
+  const cleanDom = String(domain || "").trim().toLowerCase();
+  const nodesN = Number.isFinite(Number(nodeCount)) ? Number(nodeCount) : 0;
+  const recsN = Number.isFinite(Number(dataRecordCount)) ? Number(dataRecordCount) : 0;
+  const workersN = Number.isFinite(Number(workerCount)) ? Number(workerCount) : 0;
+
+  if (typeof globalThis !== "undefined" && typeof globalThis.__flockUninstallDomainModalOverride === "function") {
+    return Promise.resolve(globalThis.__flockUninstallDomainModalOverride({
+      domain: cleanDom,
+      nodeCount: nodesN,
+      dataRecordCount: recsN,
+      workerCount: workersN,
+    }));
+  }
+  if (typeof document === "undefined" || !document.body) {
+    return Promise.resolve({ confirmed: false, purgeDataRecords: false });
+  }
+
+  return new Promise((resolve) => {
+    const existing = document.getElementById("pkg-uninstall-domain-backdrop");
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+
+    const backdrop = _el("div", "flock-dialog-backdrop");
+    backdrop.id = "pkg-uninstall-domain-backdrop";
+
+    const dialog = _el("div", "flock-dialog card");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.style.cssText = "max-width:480px;width:94%;";
+
+    const hdr = _el("div", "flock-dialog-hdr");
+    const titleWrap = _el("div", "flock-dialog-title");
+    titleWrap.style.cssText = "display:flex;align-items:center;gap:6px;color:var(--status-danger);";
+    const tIco = createSvgIcon("alert-triangle", { size: 15 });
+    if (tIco) titleWrap.appendChild(tIco);
+    titleWrap.appendChild(_el("span", "", `Uninstall Unsealed Domain "${cleanDom}"`));
+    const xBtn = _el("button", "btn btn-ghost btn-sm", "×");
+    xBtn.type = "button";
+    xBtn.setAttribute("aria-label", "Close");
+    hdr.appendChild(titleWrap);
+    hdr.appendChild(xBtn);
+
+    const body = _el("div", "flock-dialog-body");
+    body.style.cssText = "display:flex;flex-direction:column;gap:10px;font-size:0.78rem;color:var(--text);line-height:1.45;";
+
+    const summary = _el("div");
+    summary.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+    summary.appendChild(_pill(`${nodesN} catalog nodes`, { bg: "var(--bg-subtle)", color: "var(--text)", border: "var(--border)" }));
+    summary.appendChild(_pill(`${recsN} saved data records`, recsN > 0
+      ? { bg: "var(--status-warn-bg)", color: "var(--status-warn)", border: "var(--status-warn-border)", icon: "database" }
+      : { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)", icon: "database" }));
+    if (workersN > 0) {
+      summary.appendChild(_pill(`${workersN} worker def${workersN === 1 ? "" : "s"}`, {
+        bg: "var(--status-info-bg)", color: "var(--status-info)", border: "var(--status-info)", icon: "server"
+      }));
+    }
+    body.appendChild(summary);
+
+    const diskNote = _el("div", "", `Host files on disk (domains/${cleanDom}/ or packs/${cleanDom}/) are never deleted by database uninstall.`);
+    diskNote.style.cssText = "font-size:0.73rem;color:var(--muted);";
+    body.appendChild(diskNote);
+
+    if (workersN > 0) {
+      const workerNote = _el("div", "", "Running containers for this domain's workers are not stopped automatically. Stop them manually in Containers & Hosts or via CLI if needed.");
+      workerNote.style.cssText = "padding:7px 9px;background:var(--status-info-bg);border:1px solid var(--status-info);border-radius:6px;color:var(--status-info);font-size:0.72rem;";
+      body.appendChild(workerNote);
+    }
+
+    let purgeCb = null;
+    if (recsN > 0) {
+      const restrictBox = _el("div", "pkg-uninst-restrict-note");
+      restrictBox.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:9px 10px;background:var(--status-warn-bg);border:1px solid var(--status-warn-border);border-radius:6px;font-size:0.73rem;color:var(--status-warn);";
+      restrictBox.appendChild(_el("div", "", `ON DELETE RESTRICT protection: this domain has ${recsN} saved data record${recsN === 1 ? "" : "s"} in public.data_records. Back them up first or confirm deletion below to proceed.`));
+      const cbLabel = _el("label");
+      cbLabel.style.cssText = "display:flex;align-items:flex-start;gap:7px;cursor:pointer;color:var(--text);font-weight:600;margin:0;";
+      purgeCb = _el("input", "pkg-uninst-purge-cb");
+      purgeCb.type = "checkbox";
+      purgeCb.checked = false;
+      cbLabel.appendChild(purgeCb);
+      cbLabel.appendChild(_el("span", "", `Also delete ${recsN} saved data records for "${cleanDom}"`));
+      restrictBox.appendChild(cbLabel);
+      body.appendChild(restrictBox);
+    }
+
+    const reqWrap = _el("div");
+    reqWrap.style.cssText = "display:flex;flex-direction:column;gap:5px;";
+    const reqLbl = _el("label", "", `Type "${cleanDom}" to confirm uninstall:`);
+    reqLbl.htmlFor = "pkg-uninst-domain-confirm-inp";
+    reqLbl.style.cssText = "font-size:0.74rem;color:var(--muted);";
+    const confirmInp = _el("input", "inp pkg-uninst-domain-confirm-inp");
+    confirmInp.id = "pkg-uninst-domain-confirm-inp";
+    confirmInp.type = "text";
+    confirmInp.autocomplete = "off";
+    confirmInp.placeholder = cleanDom;
+    confirmInp.style.cssText = "width:100%;font-family:monospace;font-size:0.78rem;";
+    reqWrap.appendChild(reqLbl);
+    reqWrap.appendChild(confirmInp);
+    body.appendChild(reqWrap);
+
+    const ftr = _el("div", "flock-dialog-ftr");
+    const cancelBtn = _el("button", "btn btn-ghost btn-sm", "Cancel");
+    cancelBtn.type = "button";
+    const okBtn = _el("button", "btn btn-sm btn-danger pkg-uninst-domain-submit-btn", "Uninstall Domain");
+    okBtn.type = "button";
+    okBtn.disabled = true;
+    okBtn.style.cssText = "background:var(--status-danger);color:#ffffff;border-color:var(--status-danger);opacity:0.55;cursor:not-allowed;";
+    ftr.appendChild(cancelBtn);
+    ftr.appendChild(okBtn);
+
+    dialog.appendChild(hdr);
+    dialog.appendChild(body);
+    dialog.appendChild(ftr);
+    backdrop.appendChild(dialog);
+    document.body.appendChild(backdrop);
+
+    let settled = false;
+    const syncState = () => {
+      const nameOk = confirmInp.value.trim().toLowerCase() === cleanDom;
+      const purgeOk = recsN === 0 || Boolean(purgeCb && purgeCb.checked);
+      const ready = Boolean(cleanDom) && nameOk && purgeOk;
+      okBtn.disabled = !ready;
+      okBtn.style.opacity = ready ? "1" : "0.55";
+      okBtn.style.cursor = ready ? "pointer" : "not-allowed";
+    };
+    const finish = (confirmed) => {
+      if (settled) return;
+      settled = true;
+      if (typeof document.removeEventListener === "function") {
+        document.removeEventListener("keydown", onKeyDown, true);
+      }
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+      resolve({
+        confirmed: Boolean(confirmed),
+        purgeDataRecords: Boolean(confirmed && recsN > 0 && purgeCb && purgeCb.checked),
+      });
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(false);
+      }
+    };
+    if (typeof document.addEventListener === "function") {
+      document.addEventListener("keydown", onKeyDown, true);
+    }
+    confirmInp.addEventListener("input", syncState);
+    if (purgeCb) purgeCb.addEventListener("change", syncState);
+    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) finish(false); });
+    xBtn.addEventListener("click", () => finish(false));
+    cancelBtn.addEventListener("click", () => finish(false));
+    okBtn.addEventListener("click", () => {
+      if (!okBtn.disabled) finish(true);
+    });
+    try { confirmInp.focus(); } catch (_) {}
+  });
+}
+
 export function computeRegistryPackStatus(pack, installedSealed, installedUnsealedDomains) {
   if (!pack || typeof pack !== "object") return "not_installed";
   const packId = String(pack.pack_id || "").trim();
@@ -135,7 +312,7 @@ export function computeRegistryPackStatus(pack, installedSealed, installedUnseal
     const regSeq = Number(pack.pack_seq || 0);
     return regSeq > instSeq ? "update_available" : "installed";
   }
-  const domPrefix = packId.includes(".") ? packId.split(".")[0] : packId;
+  const domPrefix = resolveRegistryUnsealedDomain(pack);
   const unsealedSet = new Set(Array.isArray(installedUnsealedDomains) ? installedUnsealedDomains : []);
   if (!pack.sealed && domPrefix && unsealedSet.has(domPrefix)) {
     return "installed";
@@ -165,6 +342,7 @@ export function renderInstalledTrustTab(host, {
   error = "",
   onRefresh = null,
   onUninstallPack = null,
+  onUninstallDomain = null,
   onQuickExportDomain = null,
   onCopyCommand = null,
 } = {}) {
@@ -283,7 +461,7 @@ export function renderInstalledTrustTab(host, {
     tbl.style.cssText = "width:100%;border-collapse:collapse;font-size:0.74rem;";
     const thead = _el("thead");
     const htr = _el("tr");
-    for (const h of ["Domain", "Status", "Nodes", "Workflows", "Settings", "UI Modules", "Action"]) {
+    for (const h of ["Domain", "Status", "Nodes", "Workflows", "Settings", "UI Modules", "Records", "Action"]) {
       const th = _el("th", "", h);
       th.style.cssText = "text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);color:var(--muted);font-weight:600;white-space:nowrap;";
       htr.appendChild(th);
@@ -300,6 +478,12 @@ export function renderInstalledTrustTab(host, {
       const codeEl = _el("code", "", dom.domain || "");
       codeEl.style.fontWeight = "700";
       tdDom.appendChild(codeEl);
+      if (Number(dom.worker_count || 0) > 0) {
+        tdDom.appendChild(document.createTextNode(" "));
+        tdDom.appendChild(_pill(`${dom.worker_count} worker${Number(dom.worker_count) === 1 ? "" : "s"}`, {
+          bg: "var(--status-info-bg)", color: "var(--status-info)", border: "var(--status-info)"
+        }));
+      }
       tr.appendChild(tdDom);
 
       const tdStatus = _el("td");
@@ -307,7 +491,7 @@ export function renderInstalledTrustTab(host, {
       tdStatus.appendChild(_pill("Unsealed", { bg: "var(--status-warn-bg)", color: "var(--status-warn)", border: "var(--status-warn)", icon: "unlock" }));
       tr.appendChild(tdStatus);
 
-      for (const val of [dom.node_count, dom.workflow_count, dom.setting_count, dom.ui_module_count]) {
+      for (const val of [dom.node_count, dom.workflow_count, dom.setting_count, dom.ui_module_count, dom.data_record_count]) {
         const td = _el("td", "", String(val ?? 0));
         td.style.cssText = "padding:7px 8px;border-bottom:1px solid var(--border-subtle);font-variant-numeric:tabular-nums;";
         tr.appendChild(td);
@@ -315,6 +499,8 @@ export function renderInstalledTrustTab(host, {
 
       const tdAct = _el("td");
       tdAct.style.cssText = "padding:7px 8px;border-bottom:1px solid var(--border-subtle);";
+      const actRow = _el("div");
+      actRow.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
       const expBtn = _iconBtn("download", "Export Domain", {
         className: "btn btn-sm btn-ghost pkg-quick-export-btn",
         title: `Open Bundles & Sync pre-filtered to domain '${dom.domain}'`,
@@ -323,7 +509,18 @@ export function renderInstalledTrustTab(host, {
         },
       });
       expBtn.dataset.domain = String(dom.domain || "");
-      tdAct.appendChild(expBtn);
+      actRow.appendChild(expBtn);
+      const uninstDomBtn = _iconBtn("trash", "Uninstall", {
+        className: "btn btn-sm btn-danger pkg-uninstall-domain-btn",
+        style: "background:var(--status-error);color:#ffffff;border-color:var(--status-error);",
+        title: `Uninstall unsealed domain '${dom.domain}'`,
+        handleClick: () => {
+          if (typeof onUninstallDomain === "function") onUninstallDomain(dom);
+        },
+      });
+      uninstDomBtn.dataset.domain = String(dom.domain || "");
+      actRow.appendChild(uninstDomBtn);
+      tdAct.appendChild(actRow);
       tr.appendChild(tdAct);
       tbody.appendChild(tr);
     }
@@ -456,6 +653,9 @@ export function renderRegistryTab(host, {
   onRefresh = null,
   onOpenSettings = null,
   onFetchAndPreview = null,
+  onUninstallPack = null,
+  onUninstallDomain = null,
+  onManageInstalled = null,
 } = {}) {
   if (!host) return;
   const frag = document.createDocumentFragment();
@@ -520,6 +720,8 @@ export function renderRegistryTab(host, {
   const allPacks = Array.isArray(data.packs) ? data.packs : [];
   const installedSealed = data.installed_sealed || {};
   const installedUnsealed = data.installed_unsealed_domains || [];
+  const installedUnsealedSet = new Set(Array.isArray(installedUnsealed) ? installedUnsealed : []);
+  const installedUnsealedMeta = (data.installed_unsealed_meta && typeof data.installed_unsealed_meta === "object") ? data.installed_unsealed_meta : {};
 
   const q = String(searchText || "").trim().toLowerCase();
   const tierNorm = String(tierFilter || "all").toLowerCase();
@@ -662,16 +864,109 @@ export function renderRegistryTab(host, {
       ftr.appendChild(docsWrap);
 
       const busy = fetchingPackId === pk.pack_id;
-      const fetchBtn = _iconBtn("download", busy ? "Fetching..." : "Fetch & Preview", {
-        className: "btn btn-sm pkg-registry-fetch-btn",
-        disabled: Boolean(fetchingPackId),
-        title: "Downloads bundle via HTTPS, verifies SHA-256, and opens Dry-Run Preview without applying.",
-        handleClick: () => {
-          if (typeof onFetchAndPreview === "function") onFetchAndPreview(pk);
-        },
-      });
-      fetchBtn.dataset.packId = String(pk.pack_id || "");
-      ftr.appendChild(fetchBtn);
+      const actGroup = _el("div", "pkg-registry-actions");
+      actGroup.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;";
+      const isSealed = Boolean(pk.sealed);
+
+      if (instStatus === "installed" && isSealed) {
+        const uninstBtn = _iconBtn("trash", "Uninstall", {
+          className: "btn btn-sm btn-danger pkg-registry-uninstall-btn",
+          style: "background:var(--status-error);color:#ffffff;border-color:var(--status-error);",
+          disabled: Boolean(fetchingPackId),
+          title: `Uninstall sealed pack ${pk.pack_id}`,
+          handleClick: () => {
+            if (typeof onUninstallPack === "function") onUninstallPack(installedSealed[pk.pack_id] || pk);
+          },
+        });
+        uninstBtn.dataset.packId = String(pk.pack_id || "");
+        uninstBtn.dataset.action = "uninstall";
+        actGroup.appendChild(uninstBtn);
+
+        const prevBtn = _iconBtn("eye", busy ? "Fetching..." : "Preview", {
+          className: "btn btn-sm btn-ghost pkg-registry-fetch-btn",
+          disabled: Boolean(fetchingPackId),
+          title: "Downloads bundle via HTTPS, verifies SHA-256, and opens Dry-Run Preview without applying.",
+          handleClick: () => {
+            if (typeof onFetchAndPreview === "function") onFetchAndPreview(pk);
+          },
+        });
+        prevBtn.dataset.packId = String(pk.pack_id || "");
+        prevBtn.dataset.action = "preview";
+        actGroup.appendChild(prevBtn);
+      } else if (instStatus === "installed" && !isSealed) {
+        const domSlug = resolveRegistryUnsealedDomain(pk);
+        const canUninstallDom = Boolean(
+          typeof onUninstallDomain === "function"
+          && domSlug
+          && !CORE_14_DOMAINS.has(domSlug)
+          && installedUnsealedSet.has(domSlug)
+        );
+        if (canUninstallDom) {
+          const uninstDomBtn = _iconBtn("trash", "Uninstall", {
+            className: "btn btn-sm btn-danger pkg-registry-uninstall-domain-btn",
+            style: "background:var(--status-error);color:#ffffff;border-color:var(--status-error);",
+            disabled: Boolean(fetchingPackId),
+            title: `Uninstall unsealed domain '${domSlug}'`,
+            handleClick: () => {
+              onUninstallDomain(installedUnsealedMeta[domSlug] || { domain: domSlug });
+            },
+          });
+          uninstDomBtn.dataset.packId = String(pk.pack_id || "");
+          uninstDomBtn.dataset.domain = domSlug;
+          uninstDomBtn.dataset.action = "uninstall";
+          actGroup.appendChild(uninstDomBtn);
+        }
+
+        const resyncBtn = _iconBtn("refresh-cw", busy ? "Fetching..." : "Re-sync", {
+          className: "btn btn-sm btn-ghost pkg-registry-fetch-btn",
+          disabled: Boolean(fetchingPackId),
+          title: "Downloads bundle via HTTPS, verifies SHA-256, and opens Dry-Run Preview to compare changes.",
+          handleClick: () => {
+            if (typeof onFetchAndPreview === "function") onFetchAndPreview(pk);
+          },
+        });
+        resyncBtn.dataset.packId = String(pk.pack_id || "");
+        resyncBtn.dataset.action = "resync";
+        actGroup.appendChild(resyncBtn);
+
+        if (!canUninstallDom) {
+          const manageBtn = _iconBtn("layers", "Manage", {
+            className: "btn btn-sm btn-ghost pkg-registry-manage-btn",
+            title: "Open Installed Packs & Trust to inspect or back up this domain.",
+            handleClick: () => {
+              if (typeof onManageInstalled === "function") onManageInstalled(pk);
+            },
+          });
+          manageBtn.dataset.packId = String(pk.pack_id || "");
+          manageBtn.dataset.action = "manage";
+          actGroup.appendChild(manageBtn);
+        }
+      } else if (instStatus === "update_available") {
+        const upgBtn = _iconBtn("download", busy ? "Fetching..." : "Upgrade", {
+          className: "btn btn-sm pkg-registry-fetch-btn",
+          disabled: Boolean(fetchingPackId),
+          title: "Downloads updated bundle via HTTPS, verifies SHA-256, and opens Dry-Run Preview.",
+          handleClick: () => {
+            if (typeof onFetchAndPreview === "function") onFetchAndPreview(pk);
+          },
+        });
+        upgBtn.dataset.packId = String(pk.pack_id || "");
+        upgBtn.dataset.action = "upgrade";
+        actGroup.appendChild(upgBtn);
+      } else {
+        const instBtn = _iconBtn("download", busy ? "Fetching..." : "Install", {
+          className: "btn btn-sm pkg-registry-fetch-btn",
+          disabled: Boolean(fetchingPackId),
+          title: "Downloads bundle via HTTPS, verifies SHA-256, and opens Dry-Run Preview without applying.",
+          handleClick: () => {
+            if (typeof onFetchAndPreview === "function") onFetchAndPreview(pk);
+          },
+        });
+        instBtn.dataset.packId = String(pk.pack_id || "");
+        instBtn.dataset.action = "install";
+        actGroup.appendChild(instBtn);
+      }
+      ftr.appendChild(actGroup);
 
       pCard.appendChild(ftr);
       grid.appendChild(pCard);

@@ -42,6 +42,7 @@ from sdk.exceptions import (
     ApprovalRequiredException,
     CapabilityDeniedException,
     DriverError,
+    FlockError,
     InvalidParamsError,
     QuotaExceededError,
     SealedPackIntegrityError,
@@ -553,11 +554,11 @@ class _FlockSandboxedNativeEnvironment(_JinjaSandboxedEnvironment, _JinjaNativeE
 
 
 _SENSITIVE_AUDIT_KEY_RE = re.compile(
-    r"(?:^|_)(?:pin|password|passwd|secret|token|api_key|apikey|authorization|cookie|set_cookie|nsec|private_key|credential|credentials|auth_header|endpoint_secret|pairing_pin|pairing_code|resolution_secret|signing_key|sig)$",
+    r"(?:^|_)(?:pin|password|passwd|secret|token|api_key|apikey|authorization|cookie|set_cookie|nsec|private_key|credential|credentials|auth_header|endpoint_secret|pairing_pin|pairing_code|resolution_secret|signing_key|sig|invite_url|invite_link|invite_token)$",
     re.IGNORECASE,
 )
 _SENSITIVE_AUDIT_VALUE_RE = re.compile(
-    r"(?:\bnsec1[0-9a-z]{50,}|(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{6,})|(?i:\bbasic\s+[A-Za-z0-9+/=]{8,})|\bFLOCK_SECRET_[A-Z0-9_]+\b)"
+    r"(?:\bnsec1[0-9a-z]{50,}|(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{6,})|(?i:\bbasic\s+[A-Za-z0-9+/=]{8,})|\bFLOCK_SECRET_[A-Z0-9_]+\b|[?&]invite=[A-Za-z0-9_-]{16,})"
 )
 
 
@@ -1979,6 +1980,33 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                 for c in effective_caps
             )
 
+        if target_substrate == "workflow" and action_name in ("oidc_create_invite", "oidc_list_invites", "oidc_revoke_invite"):
+            if is_direct_tool_call:
+                return False
+            expected_wf = {
+                "oidc_create_invite": "identity.invite.create",
+                "oidc_list_invites": "identity.invite.list",
+                "oidc_revoke_invite": "identity.invite.revoke",
+            }[action_name]
+            if str(workflow_class_path or "").strip() != expected_wf:
+                return False
+            return any(
+                isinstance(c, str)
+                and c in ("*", "all", "substrate:*", "substrate.*", "substrate.workflow.*", "substrate:workflow:*", "workflow.*", "workflow:*", "dispatch:workflow:trigger:*")
+                for c in effective_caps
+            )
+
+        if target_substrate == "workflow" and action_name == "uninstall_package_domain":
+            if is_direct_tool_call:
+                return False
+            if str(workflow_class_path or "").strip() != "system.package.uninstall_domain":
+                return False
+            return any(
+                isinstance(c, str)
+                and c in ("*", "all", "substrate:*", "substrate.*", "substrate.workflow.*", "substrate:workflow:*", "workflow.*", "workflow:*", "dispatch:workflow:trigger:*")
+                for c in effective_caps
+            )
+
         is_db_read = False
         is_db_write = False
         if target_substrate == "database":
@@ -3346,6 +3374,10 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                     "inspect_tool_catalog": "Read-only CBAC inspection of authorized, approval-gated, and denied tools for a (caller_principal_id, persona_id) pair.",
                     "validate_workflow": "Deterministic static + database.prepare_sql + reference integrity + pure-prefix {} smoke validator for workflow drafts.",
                     "revoke_principal_sessions": "Revoke all active OIDC/break-glass sessions and WebSockets for a principal (T1-gated to identity.oidc.* admin workflows).",
+                    "oidc_create_invite": "Create a single-use OIDC invite link storing only SHA-256 hash (T1-gated to identity.invite.create).",
+                    "oidc_list_invites": "List OIDC invites without tokens or hashes (T1-gated to identity.invite.list).",
+                    "oidc_revoke_invite": "Atomically revoke a pending OIDC invite (T1-gated to identity.invite.revoke).",
+                    "uninstall_package_domain": "Atomically uninstall an unsealed non-Core domain via fn_package_uninstall_domain (T1-gated to system.package.uninstall_domain).",
                 },
                 "primitives": categorized_primitives,
                 "template_helpers": list(TEMPLATE_HELPERS_SCHEMA.keys()),
@@ -5978,6 +6010,16 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                 _t1_authorized=is_t1_uninst,
                 _caller_principal=run_state.get("principal"),
             )
+        elif target_substrate == "workflow" and action_name == "uninstall_package_domain":
+            wf_cp_cur = str(run_state.get("class_path") or run_state.get("workflow_class_path") or "").strip()
+            is_t1_dom = (not is_tool) and (wf_cp_cur == "system.package.uninstall_domain")
+            disp_res = await self.uninstall_package_domain(
+                domain=resolved_params.get("domain"),
+                confirm_domain=resolved_params.get("confirm_domain"),
+                purge_data_records=resolved_params.get("purge_data_records"),
+                _t1_authorized=is_t1_dom,
+                _caller_principal=run_state.get("principal"),
+            )
         elif target_substrate == "workflow" and action_name == "list_pack_publishers":
             wf_cp_cur = str(run_state.get("class_path") or run_state.get("workflow_class_path") or "").strip()
             is_t1_pub = (not is_tool) and (wf_cp_cur == "system.package.list_installed")
@@ -6005,6 +6047,34 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
             disp_res = await self.revoke_principal_sessions(
                 principal_id=str(resolved_params.get("principal_id") or resolved_params.get("target_principal_id") or ""),
                 _t1_authorized=is_t1_oidc,
+                _caller_principal=run_state.get("principal"),
+            )
+        elif target_substrate == "workflow" and action_name == "oidc_create_invite":
+            wf_cp_cur = str(run_state.get("class_path") or run_state.get("workflow_class_path") or "").strip()
+            is_t1_inv = (not is_tool) and (wf_cp_cur == "identity.invite.create")
+            disp_res = await self.oidc_create_invite(
+                role_id=resolved_params.get("role_id"),
+                expires_in_hours=resolved_params.get("expires_in_hours"),
+                allowed_email=resolved_params.get("allowed_email"),
+                room_ids=resolved_params.get("room_ids"),
+                note=resolved_params.get("note"),
+                _t1_authorized=is_t1_inv,
+                _caller_principal=run_state.get("principal"),
+            )
+        elif target_substrate == "workflow" and action_name == "oidc_list_invites":
+            wf_cp_cur = str(run_state.get("class_path") or run_state.get("workflow_class_path") or "").strip()
+            is_t1_inv = (not is_tool) and (wf_cp_cur == "identity.invite.list")
+            disp_res = await self.oidc_list_invites(
+                limit=resolved_params.get("limit"),
+                _t1_authorized=is_t1_inv,
+                _caller_principal=run_state.get("principal"),
+            )
+        elif target_substrate == "workflow" and action_name == "oidc_revoke_invite":
+            wf_cp_cur = str(run_state.get("class_path") or run_state.get("workflow_class_path") or "").strip()
+            is_t1_inv = (not is_tool) and (wf_cp_cur == "identity.invite.revoke")
+            disp_res = await self.oidc_revoke_invite(
+                invite_id=resolved_params.get("invite_id"),
+                _t1_authorized=is_t1_inv,
                 _caller_principal=run_state.get("principal"),
             )
         elif target_substrate == "database" and action_name in ("apply_verified_pack", "uninstall_verified_pack"):
@@ -9062,6 +9132,77 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
         count = await self.oidc_auth.revoke_principal_sessions(clean_pid)
         return {"status": "ok", "principal_id": clean_pid, "revoked_count": int(count)}
 
+    async def oidc_create_invite(
+        self,
+        *,
+        role_id: Any,
+        expires_in_hours: Any,
+        allowed_email: Any = "",
+        room_ids: Any = None,
+        note: Any = "",
+        _t1_authorized: bool = False,
+        _caller_principal: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """T1 helper creating a single-use OIDC invite (stores SHA-256 hash only)."""
+        if not _t1_authorized:
+            raise CapabilityDeniedException(
+                "[1003] Forbidden: raw workflow.oidc_create_invite may only run inside identity.invite.create."
+            )
+        princ = _caller_principal if isinstance(_caller_principal, dict) else {}
+        role = str(princ.get("role_id") or princ.get("role") or "").strip().lower()
+        caller_pid = str(princ.get("principal_id") or "").strip()
+        if role != "admin" and caller_pid != "system":
+            raise CapabilityDeniedException("[1003] Forbidden: only admin principals can create OIDC invites.")
+        return await self.oidc_auth.create_invite(
+            role_id=role_id,
+            expires_in_hours=expires_in_hours,
+            allowed_email=allowed_email,
+            room_ids=room_ids,
+            note=note,
+            created_by_principal=caller_pid or "system",
+        )
+
+    async def oidc_list_invites(
+        self,
+        *,
+        limit: Any = 100,
+        _t1_authorized: bool = False,
+        _caller_principal: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """T1 helper listing OIDC invites (never exposing raw tokens or hashes)."""
+        if not _t1_authorized:
+            raise CapabilityDeniedException(
+                "[1003] Forbidden: raw workflow.oidc_list_invites may only run inside identity.invite.list."
+            )
+        princ = _caller_principal if isinstance(_caller_principal, dict) else {}
+        role = str(princ.get("role_id") or princ.get("role") or "").strip().lower()
+        caller_pid = str(princ.get("principal_id") or "").strip()
+        if role != "admin" and caller_pid != "system":
+            raise CapabilityDeniedException("[1003] Forbidden: only admin principals can list OIDC invites.")
+        return await self.oidc_auth.list_invites(limit=limit)
+
+    async def oidc_revoke_invite(
+        self,
+        *,
+        invite_id: Any,
+        _t1_authorized: bool = False,
+        _caller_principal: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """T1 helper atomically revoking a pending OIDC invite."""
+        if not _t1_authorized:
+            raise CapabilityDeniedException(
+                "[1003] Forbidden: raw workflow.oidc_revoke_invite may only run inside identity.invite.revoke."
+            )
+        princ = _caller_principal if isinstance(_caller_principal, dict) else {}
+        role = str(princ.get("role_id") or princ.get("role") or "").strip().lower()
+        caller_pid = str(princ.get("principal_id") or "").strip()
+        if role != "admin" and caller_pid != "system":
+            raise CapabilityDeniedException("[1003] Forbidden: only admin principals can revoke OIDC invites.")
+        return await self.oidc_auth.revoke_invite(
+            invite_id=invite_id,
+            revoked_by_principal=caller_pid or "system",
+        )
+
     async def mint_break_glass_session(
         self,
         principal_id: str = "principal_operator",
@@ -9284,6 +9425,72 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
         if isinstance(out, str):
             out = json.loads(out)
         return out if isinstance(out, dict) else {"status": "uninstalled", "pack_id": clean_pack_id}
+
+    async def uninstall_package_domain(
+        self,
+        *,
+        domain: Any,
+        confirm_domain: Any,
+        purge_data_records: Any,
+        _t1_authorized: bool = False,
+        _caller_principal: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """T1-gated atomic uninstaller for unsealed non-Core domains (single Postgres transaction via fn_package_uninstall_domain)."""
+        if not _t1_authorized:
+            raise CapabilityDeniedException(
+                "[1003] workflow.uninstall_package_domain may only be executed by locked system.package.uninstall_domain."
+            )
+        p_dict = _caller_principal if isinstance(_caller_principal, dict) else {}
+        p_role = str(p_dict.get("role_id") or p_dict.get("role") or "").strip().lower()
+        p_id = str(p_dict.get("principal_id") or "").strip()
+        if p_role != "admin" and p_id != "system":
+            raise CapabilityDeniedException(
+                "[1003] Only admin principals can uninstall unsealed domains."
+            )
+        if not isinstance(domain, str) or not isinstance(confirm_domain, str):
+            raise InvalidParamsError("[1004] Parameters 'domain' and 'confirm_domain' must be non-empty strings.")
+        clean_dom = domain.strip().lower()
+        clean_confirm = confirm_domain.strip().lower()
+        if not re.fullmatch(r"[a-z][a-z0-9_]{1,47}", clean_dom):
+            raise InvalidParamsError(f"[1004] Invalid domain slug '{clean_dom}'.")
+        if clean_confirm != clean_dom:
+            raise InvalidParamsError("[1004] confirm_domain must strictly match domain.")
+        if not isinstance(purge_data_records, bool):
+            raise InvalidParamsError("[1004] Parameter 'purge_data_records' must be an explicit boolean.")
+        core_set = {
+            "cognition", "database", "docs", "ekv", "http", "hypervisor", "identity",
+            "inference", "room", "sdlc", "system", "tracker", "web", "workflow",
+        }
+        if clean_dom in core_set:
+            raise FlockError(f"[1005] Domain '{clean_dom}' is one of the 14 Core domains and cannot be uninstalled.")
+
+        try:
+            res_rows = await self._execute_database_query(
+                "SELECT public.fn_package_uninstall_domain($1::text, $2::boolean, $3::text) AS result;",
+                [clean_dom, purge_data_records, p_id or "system"],
+                action="execute_returning",
+            )
+        except Exception as exc:
+            msg = str(exc)
+            if "[1004]" in msg:
+                idx = msg.find("[1004]")
+                raise InvalidParamsError(msg[idx:]) from exc
+            if "[1005]" in msg:
+                idx = msg.find("[1005]")
+                raise FlockError(msg[idx:]) from exc
+            raise
+
+        try:
+            await self._sync_workflow_subscriptions()
+        except Exception as sync_exc:
+            logger.warning("Failed resyncing subscriptions after domain uninstall '%s': %s", clean_dom, sync_exc)
+
+        raw_out = (res_rows[0] if res_rows else {}).get("result")
+        if isinstance(raw_out, str):
+            raw_out = json.loads(raw_out)
+        if isinstance(raw_out, dict):
+            return raw_out
+        return {"status": "uninstalled", "domain": clean_dom}
 
     async def list_pack_publishers(
         self,
@@ -10569,6 +10776,9 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                     oidc_res = await self.oidc_auth.handle_oidc_logout(payload)
             except OidcAuthError as oidc_exc:
                 oidc_res = {"status": "error", "http_status": oidc_exc.http_status, "error": str(oidc_exc)}
+                rec_code = str(getattr(oidc_exc, "redirect_error_code", "") or "").strip()
+                if rec_code:
+                    oidc_res["redirect_error_code"] = rec_code
             except Exception as oidc_exc:
                 oidc_res = {"status": "error", "http_status": 500, "error": f"OIDC gateway handler failed: {oidc_exc}"}
             out_msg = dict(oidc_res) if isinstance(oidc_res, dict) else {"status": "error", "http_status": 500, "error": "Invalid OIDC response."}

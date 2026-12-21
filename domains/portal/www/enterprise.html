@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>FlockV</title>
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1796500048" />
-  <link rel="stylesheet" href="./css/portal_tokens.css?v=1796500048" />
-  <link rel="stylesheet" href="./css/enterprise_shell.css?v=1796500048" />
-  <script src="./js/theme_init.js?v=1796500048"></script>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1796500051" />
+  <link rel="stylesheet" href="./css/portal_tokens.css?v=1796500051" />
+  <link rel="stylesheet" href="./css/enterprise_shell.css?v=1796500051" />
+  <script src="./js/theme_init.js?v=1796500051"></script>
 </head>
 <body>
   <div id="ent-shell" class="ent-shell">
@@ -119,10 +119,12 @@
     <div class="ent-sso-card">
       <div id="ent-sso-gate-ico" class="ent-sso-icon"></div>
       <div id="sso-gate-title" style="font-size:1.05rem;font-weight:700;color:var(--text);">Enterprise SSO Sign-In Required</div>
+      <div id="sso-gate-banner" class="ent-sso-banner" role="alert" style="display:none;"></div>
       <div id="sso-gate-msg" style="font-size:0.84rem;color:var(--muted);line-height:1.5;">
         Sign in with your organization's identity provider to access FlockV.
       </div>
       <button id="sso-gate-login-btn" class="btn" type="button" style="width:100%;padding:10px 16px;">Sign In with Enterprise SSO</button>
+      <button id="sso-gate-dismiss-btn" class="btn btn-ghost btn-sm" type="button" style="display:none;width:100%;">Continue without SSO</button>
     </div>
   </div>
 
@@ -173,10 +175,7 @@
         <label for="ident-tagline-input">Title / Tagline</label>
         <input id="ident-tagline-input" type="text" placeholder="e.g. Operations Lead" />
       </div>
-      <div>
-        <label for="ident-plat-input">External Platform IDs</label>
-        <input id="ident-plat-input" type="text" placeholder="Optional admin-managed external IDs" style="font-family:monospace;" />
-      </div>
+      <div id="ident-ext-ids-slot"></div>
       <div id="ident-guest-note" style="display:none;font-size:0.75rem;color:var(--status-warn);">Guest identities cannot save profile details.</div>
       <div id="ident-token-quota-slot" style="display:none;"></div>
       <div id="ident-npub-group">
@@ -287,7 +286,7 @@
     </div>
   </div>
 
-  <script src="./js/vendor/cytoscape.min.js?v=1796500048"></script>
-  <script type="module" src="./js/enterprise_boot.js?v=1796500048"></script>
+  <script src="./js/vendor/cytoscape.min.js?v=1796500051"></script>
+  <script type="module" src="./js/enterprise_boot.js?v=1796500051"></script>
 </body>
 </html>

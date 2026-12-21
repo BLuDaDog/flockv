@@ -9,6 +9,7 @@ Zero UDS socket mounts. Communicates exclusively via locked-down EKV Pub/Sub:
 import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from email.utils import formatdate
 import fnmatch
 import hashlib
 import hmac
@@ -63,6 +64,17 @@ _PACK_MIME_TYPES = {
 }
 SESSION_COOKIE_NAME = "__Host-flock_session"
 TX_COOKIE_NAME = "__Host-flock_oidc_tx"
+_SAFE_REDIRECT_ERROR_CODES = frozenset({
+    "invite_invalid",
+    "invite_expired",
+    "invite_revoked",
+    "invite_redeemed",
+    "invite_email_mismatch",
+    "invite_email_unverified",
+    "oidc_access_denied",
+    "oidc_tx_expired",
+    "oidc_auth_failed",
+})
 
 DEFAULT_CSP = (
     "default-src 'self'; "
@@ -95,8 +107,12 @@ def _apply_security_headers(resp: web.StreamResponse, request: web.Request) -> N
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
-    if str(getattr(request, "path", "") or "").startswith("/auth/oidc/"):
+    path_val = str(getattr(request, "path", "") or "")
+    if path_val.startswith("/auth/oidc/"):
         resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Pragma"] = "no-cache"
+    elif path_val in ("", "/") or path_val.lower().endswith(".html"):
+        resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         resp.headers["Pragma"] = "no-cache"
     if request.secure:
         resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
@@ -104,11 +120,14 @@ def _apply_security_headers(resp: web.StreamResponse, request: web.Request) -> N
 
 def _set_host_cookie(resp: web.StreamResponse, name: str, value: str, max_age: int) -> None:
     """Set strict `__Host-` cookie (`HttpOnly; Secure; SameSite=Lax; Path=/`, zero `Domain`)."""
+    ttl = max(1, int(max_age))
+    expires_hdr = formatdate(time.time() + ttl, usegmt=True)
     resp.set_cookie(
         name,
         value,
         path="/",
-        max_age=max(1, int(max_age)),
+        max_age=ttl,
+        expires=expires_hdr,
         httponly=True,
         secure=True,
         samesite="Lax",
@@ -1557,6 +1576,14 @@ async def handle_static(request: web.Request) -> web.StreamResponse:
         raise web.HTTPNotFound()
     if _is_forbidden_static_path(os.path.relpath(full_path, static_base)):
         raise web.HTTPForbidden()
+    if full_path.lower().endswith(".html"):
+        return web.FileResponse(
+            full_path,
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Pragma": "no-cache",
+            },
+        )
     return web.FileResponse(full_path)
 
 
@@ -2043,6 +2070,7 @@ async def handle_oidc_login(request: web.Request) -> web.StreamResponse:
                 "request_id": request_id,
                 "type": "oidc_login",
                 "return_to": str(request.query.get("return_to") or "/"),
+                "invite_token": str(request.query.get("invite") or "").strip(),
                 "client_ip": client_ip,
                 "context": {},
             },
@@ -2053,7 +2081,7 @@ async def handle_oidc_login(request: web.Request) -> web.StreamResponse:
     if not isinstance(data, dict):
         return web.json_response({"status": "error", "error": "Gateway timeout waiting for OIDC login."}, status=504)
     if data.get("status") == "ok" and int(data.get("http_status") or 0) == 302 and data.get("location"):
-        resp = web.HTTPFound(str(data["location"]))
+        resp = web.Response(status=302, headers={"Location": str(data["location"])})
         tx_val = str(data.get("set_tx_cookie") or "").strip()
         if tx_val:
             _set_host_cookie(resp, TX_COOKIE_NAME, tx_val, int(data.get("tx_ttl_sec") or 300))
@@ -2091,17 +2119,22 @@ async def handle_oidc_callback(request: web.Request) -> web.StreamResponse:
     if not isinstance(data, dict):
         return web.json_response({"status": "error", "error": "Gateway timeout waiting for OIDC callback."}, status=504)
     if data.get("status") == "ok" and int(data.get("http_status") or 0) == 302 and data.get("location"):
-        resp = web.HTTPFound(str(data["location"]))
+        resp = web.Response(status=302, headers={"Location": str(data["location"])})
         if data.get("clear_tx_cookie"):
             _clear_host_cookie(resp, TX_COOKIE_NAME)
         sess_val = str(data.get("set_session_cookie") or "").strip()
         if sess_val:
             _set_host_cookie(resp, SESSION_COOKIE_NAME, sess_val, int(data.get("session_ttl_sec") or 3600))
         return resp
-    err_resp = web.json_response(
-        {"status": "error", "error": str(data.get("error") or "OIDC callback authentication failed.")},
-        status=int(data.get("http_status") or 400),
-    )
+    redirect_code = str(data.get("redirect_error_code") or "").strip()
+    accept_hdr = str(request.headers.get("Accept") or "").lower()
+    if redirect_code in _SAFE_REDIRECT_ERROR_CODES and "text/html" in accept_hdr:
+        err_resp = web.Response(status=302, headers={"Location": f"/?auth_error={urllib.parse.quote(redirect_code, safe='')}"})
+    else:
+        err_resp = web.json_response(
+            {"status": "error", "error": str(data.get("error") or "OIDC callback authentication failed.")},
+            status=int(data.get("http_status") or 400),
+        )
     if data.get("clear_tx_cookie"):
         _clear_host_cookie(err_resp, TX_COOKIE_NAME)
     return err_resp
@@ -2131,7 +2164,10 @@ async def handle_oidc_session(request: web.Request) -> web.Response:
         return web.json_response({"status": "error", "error": "Gateway state bus unavailable."}, status=503)
     if not isinstance(data, dict):
         return web.json_response({"status": "error", "error": "Gateway timeout waiting for session probe."}, status=504)
-    return web.json_response(data, status=int(data.get("http_status") or 200))
+    resp = web.json_response(data, status=int(data.get("http_status") or 200))
+    if data.get("clear_session_cookie"):
+        _clear_host_cookie(resp, SESSION_COOKIE_NAME)
+    return resp
 
 
 async def handle_oidc_logout(request: web.Request) -> web.Response:

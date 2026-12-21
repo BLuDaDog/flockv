@@ -8,20 +8,20 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "./crypto_edge.js?v=1796500048";
-import { EventBus, WorkspaceManager } from "./workspace_manager.js?v=1796500048";
-import { registerAllPortalModules } from "./module_registry.js?v=1796500048";
-import { uiAlert, uiConfirm } from "./ui_chrome.js?v=1796500048";
+} from "./crypto_edge.js?v=1796500051";
+import { EventBus, WorkspaceManager } from "./workspace_manager.js?v=1796500051";
+import { registerAllPortalModules } from "./module_registry.js?v=1796500051";
+import { uiAlert, uiConfirm } from "./ui_chrome.js?v=1796500051";
 import {
   initGlobalShellSearch,
   initRoomStreamWebSocket,
   refreshPendingApprovals
-} from "./modules/core_rooms_admin.js?v=1796500048";
-import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500048";
+} from "./modules/core_rooms_admin.js?v=1796500051";
+import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500051";
 import {
   initTrackerReportModal,
   openTrackerReportModal
-} from "./modules/tracker_board.js?v=1796500048";
+} from "./modules/tracker_board.js?v=1796500051";
 
 const client = new EdgeClient();
 const bus = new EventBus();
@@ -497,7 +497,7 @@ function openIdentityModal() {
   document.getElementById("ident-name-input").value = client.displayName;
   document.getElementById("ident-npub-input").value = client.npub || "";
   document.getElementById("ident-import-input").value = "";
-  const hideSchnorr = Boolean(client.authMode === "oidc" || client.disableLegacySchnorr);
+  const hideSchnorr = Boolean(client.authMode === "oidc" || String(client.serverAuthMode || "").trim().toLowerCase() === "oidc" || client.disableLegacySchnorr);
   const npubGrp = document.getElementById("ident-npub-group");
   const impGrp = document.getElementById("ident-import-group");
   const schnorrBtns = document.getElementById("ident-schnorr-btns");
@@ -616,7 +616,7 @@ document.getElementById("ident-save-btn").addEventListener("click", async () => 
       client.setDisplayName(nameVal);
     }
     identModal.style.display = "none";
-    const allowKeyImport = !(client.authMode === "oidc" || client.disableLegacySchnorr);
+    const allowKeyImport = !(client.authMode === "oidc" || String(client.serverAuthMode || "").trim().toLowerCase() === "oidc" || client.disableLegacySchnorr);
     if (importVal && allowKeyImport) {
       client.importPrivateKey(importVal);
       await boot();

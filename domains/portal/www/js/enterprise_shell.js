@@ -2,8 +2,8 @@
 // FlockV Enterprise Business Portal Shell & Catalog-Driven Capability Router
 // Pure DOM element construction with createElementNS SVGs.
 
-import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500048";
-import { createSvgIcon } from "./svg_icons.js?v=1796500048";
+import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500051";
+import { createSvgIcon } from "./svg_icons.js?v=1796500051";
 
 export const PAGE_DESCRIPTIONS = Object.freeze({
   rooms: "Real-time rooms, direct messages, persona turns, and collaborative artifacts.",
@@ -1301,11 +1301,20 @@ export class EnterpriseShellManager {
     this.stageEl.replaceChildren(layoutWrap);
     if (layoutClass === "ent-layout-master-detail") {
       this._activeLayoutWrap = layoutWrap;
-      const hasRoom = Boolean(this.bus?.getState?.("activeRoomId"));
-      const hasTicket = Boolean(this.bus?.getState?.("activeTrackerTicket"));
-      const initialPane = page.id === "rooms"
-        ? (hasRoom ? "detail" : "master")
-        : (page.id === "tracker" ? (hasTicket ? "detail" : "master") : "master");
+      const MOBILE_MD_CONFIG = {
+        rooms: { backLabel: "Rooms", stateKey: "activeRoomId", events: ["state:activeRoomId"] },
+        tracker: { backLabel: "Tickets", stateKey: "activeTrackerTicket", events: ["state:activeTrackerTicket", "tracker:select"] },
+        sdlc: { backLabel: "Jobs", stateKey: "activeSdlcJobId", events: ["state:activeSdlcJobId"] },
+        roles: { backLabel: "Roles", stateKey: "activeRole", events: ["state:activeRole"] },
+        engines: { backLabel: "Engines", stateKey: "activeCognitiveEngine", events: ["state:activeCognitiveEngine"] },
+        profiles: { backLabel: "Profiles", stateKey: "activeCognitiveProfile", events: ["state:activeCognitiveProfile"] },
+        skills: { backLabel: "Skills", stateKey: "activeSkill", events: ["state:activeSkill"] },
+        workpools: { backLabel: "Workpools", stateKey: "activeWorkpool", events: ["state:activeWorkpool"] }
+      };
+      const pageCfg = MOBILE_MD_CONFIG[page.id] || { backLabel: "List", stateKey: "", events: ["class_explorer:select"] };
+      const initialPane = (page.id === "rooms" || page.id === "tracker")
+        ? (Boolean(this.bus?.getState?.(pageCfg.stateKey)) ? "detail" : "master")
+        : "master";
       if (this.pageActionsEl) {
         const backBtn = document.createElement("button");
         backBtn.id = "ent-mobile-back-btn";
@@ -1314,7 +1323,7 @@ export class EnterpriseShellManager {
         const backIco = createSvgIcon("arrow-left", { size: 13 });
         if (backIco) backBtn.appendChild(backIco);
         const backLbl = document.createElement("span");
-        backLbl.textContent = page.id === "rooms" ? "Rooms" : "List";
+        backLbl.textContent = pageCfg.backLabel;
         backBtn.appendChild(backLbl);
         backBtn.addEventListener("click", () => this.setMobilePaneMode("master"));
         if (typeof this.pageActionsEl.prepend === "function") {
@@ -1327,10 +1336,7 @@ export class EnterpriseShellManager {
       }
       this.setMobilePaneMode(initialPane);
       if (this.bus && typeof this.bus.on === "function") {
-        const subEvs = page.id === "rooms"
-          ? ["state:activeRoomId"]
-          : (page.id === "tracker" ? ["state:activeTrackerTicket", "tracker:select"] : ["class_explorer:select"]);
-        for (const evName of subEvs) {
+        for (const evName of pageCfg.events) {
           const off = this.bus.on(evName, (payload) => {
             if (payload) this.setMobilePaneMode("detail");
           });
@@ -1339,7 +1345,8 @@ export class EnterpriseShellManager {
       }
       if (masterPaneEl && typeof masterPaneEl.addEventListener === "function") {
         const onMasterClick = (e) => {
-          const hit = e?.target?.closest?.(".room-btn, [data-ticket-key], .tree-node-row");
+          if (e?.target?.closest?.(".room-star-btn, .room-leave-btn, .btn-danger, [data-no-drilldown]")) return;
+          const hit = e?.target?.closest?.(".room-btn, .tb-ticket-row, [data-ticket-key], .sdlc-job-row, [data-job-id], .tree-node-row, [data-engine-id], [data-wp-id], [data-rid], [data-skid], [data-pid]");
           if (hit) this.setMobilePaneMode("detail");
         };
         masterPaneEl.addEventListener("click", onMasterClick);

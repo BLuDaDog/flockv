@@ -1768,12 +1768,60 @@ select option {
   justify-content: center;
 }
 
+.ent-sso-banner {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.ent-sso-banner.is-error {
+  border-color: var(--status-danger-border);
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+.ent-sso-banner.is-info {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
 .ent-sidebar-backdrop {
   display: none;
   position: fixed;
   inset: 0;
   background: var(--bg-backdrop);
   z-index: 25;
+}
+
+.rep-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.rep-detail-hdr {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.rep-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ent-mobile-search-btn,
@@ -1920,7 +1968,7 @@ select option {
   .ent-layout-master-detail[data-mobile-pane="detail"] > .ent-pane[data-role="master"] {
     display: none;
   }
-  .ent-layout-master-detail[data-mobile-pane="master"] > .ent-pane[data-role="detail"] {
+  .ent-layout-master-detail[data-mobile-pane="master"] > .ent-pane:not([data-role="master"]) {
     display: none;
   }
   .ent-mobile-back-btn {

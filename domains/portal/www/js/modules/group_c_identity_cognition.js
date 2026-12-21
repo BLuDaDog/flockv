@@ -13,8 +13,8 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500048";
-import { buildInferenceTargetOptionsHtml } from "./cognition_workpools.js?v=1796500048";
+} from "../crypto_edge.js?v=1796500051";
+import { buildInferenceTargetOptionsHtml } from "./cognition_workpools.js?v=1796500051";
 import {
   LOCAL_INFERENCE_BACKENDS,
   CLOUD_INFERENCE_BACKENDS,
@@ -26,9 +26,9 @@ import {
   filterDiscoveredModelsForBackend,
   hostMatchesAllowedHosts,
   buildCognitiveEngineSavePayload
-} from "./cognition_engines.js?v=1796500048";
-import { attachUniversalExpandButton, uiConfirm, uiPrompt, uiToast } from "../ui_chrome.js?v=1796500048";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500048";
+} from "./cognition_engines.js?v=1796500051";
+import { attachUniversalExpandButton, uiConfirm, uiPrompt, uiToast } from "../ui_chrome.js?v=1796500051";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500051";
 
 export {
   LOCAL_INFERENCE_BACKENDS,
@@ -456,7 +456,7 @@ export function createIdentityDirectoryModule({ client, bus }) {
         <div class="flock-pane-hdr--rail">
           <span class="flock-pane-hdr-label">${iconSpanHtml("users", { size: 13 })} IDENTITIES</span>
           <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
-            ${client.role === "admin" ? `<button id="id-new-btn" class="btn btn-sm" type="button" style="white-space:nowrap;flex-shrink:0;">+ Identity</button>` : ""}
+            ${client.role === "admin" ? `<button id="id-invite-btn" class="btn btn-sm btn-ghost" type="button" title="Manage OIDC Invite Links" style="white-space:nowrap;flex-shrink:0;">Invite</button><button id="id-new-btn" class="btn btn-sm" type="button" style="white-space:nowrap;flex-shrink:0;">+ Identity</button>` : ""}
             <button id="id-refresh-btn" class="btn btn-sm btn-ghost" type="button" title="Refresh Directory" style="white-space:nowrap;flex-shrink:0;">↻</button>
           </div>
         </div>
@@ -483,6 +483,8 @@ export function createIdentityDirectoryModule({ client, bus }) {
     const nextListEl = container.querySelector("#id-list-scroll");
     if (nextListEl) nextListEl.scrollTop = savedScrollTop;
 
+    const invBtn = container.querySelector("#id-invite-btn");
+    if (invBtn) invBtn.addEventListener("click", () => bus?.switchToModuleTab?.("ui.identity.invites"));
     const newBtn = container.querySelector("#id-new-btn");
     if (newBtn) newBtn.addEventListener("click", openCreateIdentityModal);
     const refBtn = container.querySelector("#id-refresh-btn");
@@ -729,6 +731,8 @@ export function createPersonaVisualCardModule({ client, bus }) {
           ` : ""}
         </div>
 
+        <div id="vc-oidc-slot"></div>
+
         <div id="vc-ext-ids-slot"></div>
 
         <div id="vc-token-quota-slot"></div>
@@ -736,6 +740,91 @@ export function createPersonaVisualCardModule({ client, bus }) {
       </div>
     `;
     hydrateSvgIcons(container);
+
+    const oidcSlot = container.querySelector("#vc-oidc-slot");
+    let oidcSyncChk = null;
+    let oidcSyncExplicitlyToggled = false;
+    const isOidcLinked = Boolean(
+      ident.type !== "persona" &&
+      meta.oidc &&
+      typeof meta.oidc === "object" &&
+      !Array.isArray(meta.oidc) &&
+      String(meta.oidc.iss || "").trim() &&
+      String(meta.oidc.sub || "").trim()
+    );
+    const isOperator = ident.principal_id === "principal_operator";
+    if (oidcSlot && isOidcLinked) {
+      const oBox = document.createElement("div");
+      oBox.style.cssText = "padding:10px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;gap:7px;";
+      const oHdr = document.createElement("div");
+      oHdr.className = "sec-hdr";
+      oHdr.style.cssText = "display:flex;align-items:center;gap:5px;";
+      const sIco = createSvgIcon("shield-check", { size: 12 });
+      if (sIco) oHdr.appendChild(sIco);
+      oHdr.appendChild(document.createTextNode("ENTERPRISE SSO / OIDC BINDING"));
+      oBox.appendChild(oHdr);
+
+      const metaWrap = document.createElement("div");
+      metaWrap.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;";
+      const issPill = document.createElement("span");
+      issPill.className = "tag-pill";
+      issPill.style.cssText = "font-family:monospace;font-size:0.7rem;";
+      issPill.textContent = `iss: ${String(meta.oidc.iss).trim()}`;
+      const subRaw = String(meta.oidc.sub).trim();
+      const subPill = document.createElement("span");
+      subPill.className = "tag-pill";
+      subPill.style.cssText = "font-family:monospace;font-size:0.7rem;";
+      subPill.title = subRaw;
+      subPill.textContent = `sub: ${subRaw.length > 28 ? `${subRaw.slice(0, 14)}…${subRaw.slice(-8)}` : subRaw}`;
+      metaWrap.append(issPill, subPill);
+      oBox.appendChild(metaWrap);
+
+      const syncLabel = document.createElement("label");
+      syncLabel.style.cssText = "display:flex;align-items:center;gap:6px;font-size:0.75rem;color:var(--text);cursor:pointer;margin-top:2px;";
+      oidcSyncChk = document.createElement("input");
+      oidcSyncChk.id = "vc-oidc-role-sync";
+      oidcSyncChk.type = "checkbox";
+      oidcSyncChk.checked = isOperator ? false : (meta.oidc_role_sync !== false);
+      oidcSyncChk.disabled = !isAdmin || isOperator;
+      syncLabel.appendChild(oidcSyncChk);
+      syncLabel.appendChild(document.createTextNode("Sync Role from IdP (oidc_role_sync)"));
+      oBox.appendChild(syncLabel);
+
+      const syncNote = document.createElement("div");
+      syncNote.id = "vc-oidc-sync-note";
+      syncNote.style.cssText = "font-size:0.71rem;color:var(--muted);";
+      const updateOidcSyncNote = (customMsg = "") => {
+        if (customMsg) {
+          syncNote.textContent = customMsg;
+          return;
+        }
+        if (isOperator) {
+          syncNote.textContent = "Protected operator account; IdP group role sync is permanently disabled.";
+        } else if (oidcSyncChk.checked) {
+          syncNote.textContent = "Role synced automatically from IdP group claims on each SSO sign-in.";
+        } else {
+          syncNote.textContent = "Role managed manually in FlockV; IdP group sync paused.";
+        }
+      };
+      updateOidcSyncNote();
+      oBox.appendChild(syncNote);
+
+      oidcSyncChk.addEventListener("change", () => {
+        oidcSyncExplicitlyToggled = true;
+        updateOidcSyncNote();
+      });
+      const roleSel = container.querySelector("#vc-role");
+      if (roleSel && isAdmin && !isOperator) {
+        roleSel.addEventListener("change", () => {
+          if (oidcSyncChk.checked) {
+            oidcSyncChk.checked = false;
+            oidcSyncExplicitlyToggled = false;
+            updateOidcSyncNote("Paused automatically because role was changed manually; re-check to re-enable IdP group sync.");
+          }
+        });
+      }
+      oidcSlot.replaceChildren(oBox);
+    }
 
     const extSlot = container.querySelector("#vc-ext-ids-slot");
     const readExternalIdsFromUi = () => {
@@ -969,6 +1058,9 @@ export function createPersonaVisualCardModule({ client, bus }) {
           updatedMeta.token_quota_cloud = nextCloudQuota;
           updatedMeta.token_quota_exempt = Boolean(container.querySelector("#vc-quota-exempt")?.checked);
         }
+        if (isOidcLinked && oidcSyncChk) {
+          updatedMeta.oidc_role_sync = Boolean(oidcSyncChk.checked);
+        }
       } else {
         // Security (SEC-13): Non-admin self-updates send only editable profile fields.
         updatedMeta = {
@@ -979,15 +1071,19 @@ export function createPersonaVisualCardModule({ client, bus }) {
       }
       const targetRole = isAdmin ? (isSelfAdmin ? "admin" : container.querySelector("#vc-role").value) : ident.role;
       const identityType = isAdmin ? container.querySelector("#vc-type").value : (ident.type || "user");
+      const savePayload = {
+        target_principal_id: ident.principal_id,
+        display_name: nameVal,
+        identity_type: identityType,
+        target_role: targetRole,
+        metadata: updatedMeta,
+        metadata_raw: "JSON:" + JSON.stringify(updatedMeta)
+      };
+      if (isAdmin && isOidcLinked && oidcSyncChk) {
+        savePayload.oidc_role_sync_explicit = Boolean(oidcSyncExplicitlyToggled && oidcSyncChk.checked);
+      }
       try {
-        const resp = await client.call("identity/primitive/save_identity", {
-          target_principal_id: ident.principal_id,
-          display_name: nameVal,
-          identity_type: identityType,
-          target_role: targetRole,
-          metadata: updatedMeta,
-          metadata_raw: "JSON:" + JSON.stringify(updatedMeta)
-        });
+        const resp = await client.call("identity/primitive/save_identity", savePayload);
         const out = unwrapClientOrThrow(client, resp);
         if (!out || !out.identity) {
           throw new Error("Save identity returned no identity record.");

@@ -8,22 +8,29 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "./crypto_edge.js?v=1796500048";
-import { EventBus } from "./workspace_manager.js?v=1796500048";
-import { EnterpriseShellManager } from "./enterprise_shell.js?v=1796500048";
-import { registerAllPortalModules } from "./module_registry.js?v=1796500048";
-import { createFlockBrandMarkSvg, createSvgIcon } from "./svg_icons.js?v=1796500048";
-import { uiAlert, uiConfirm } from "./ui_chrome.js?v=1796500048";
+} from "./crypto_edge.js?v=1796500051";
+import { EventBus } from "./workspace_manager.js?v=1796500051";
+import { EnterpriseShellManager } from "./enterprise_shell.js?v=1796500051";
+import { registerAllPortalModules } from "./module_registry.js?v=1796500051";
+import { createFlockBrandMarkSvg, createSvgIcon } from "./svg_icons.js?v=1796500051";
+import {
+  uiAlert,
+  uiConfirm,
+  shouldHideSchnorrProfileControls,
+  extractExternalIdRows,
+  buildExternalIdsPayload,
+  renderProfileExternalIdsSlot
+} from "./ui_chrome.js?v=1796500051";
 import {
   initGlobalShellSearch,
   initRoomStreamWebSocket,
   refreshPendingApprovals
-} from "./modules/core_rooms_admin.js?v=1796500048";
-import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500048";
+} from "./modules/core_rooms_admin.js?v=1796500051";
+import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500051";
 import {
   initTrackerReportModal,
   openTrackerReportModal
-} from "./modules/tracker_board.js?v=1796500048";
+} from "./modules/tracker_board.js?v=1796500051";
 
 const client = new EdgeClient();
 const bus = new EventBus();
@@ -66,6 +73,79 @@ let _sidebarCollapsed = false;
 let _latestModeStatus = null;
 let _modeRefreshTimer = null;
 let _identQuotaSeq = 0;
+let _pendingInviteToken = "";
+let _pendingAuthErrorCode = "";
+let _sessionLostMessage = "";
+let _gateDismissed = false;
+let _identExtIdRows = [];
+
+const AUTH_ERROR_MESSAGES = {
+  invite_invalid: "This invite link is invalid or malformed. Ask an administrator for a new invite.",
+  invite_expired: "This invite link has expired. Ask an administrator to issue a new invite.",
+  invite_revoked: "This invite link has been revoked by an administrator.",
+  invite_redeemed: "This invite link has already been used.",
+  invite_email_mismatch: "Your SSO email does not match the email address authorized for this invite.",
+  invite_email_unverified: "Your identity provider did not return a verified email address required by this invite.",
+  oidc_access_denied: "Sign-in was canceled or denied by your identity provider.",
+  oidc_tx_expired: "Your sign-in session expired before completion. Please try again.",
+  oidc_auth_failed: "Single sign-on could not be completed. Please try again or contact an administrator."
+};
+
+function consumeLaunchAuthParams() {
+  if (typeof window === "undefined" || !window.location) return;
+  try {
+    const u = new URL(window.location.href);
+    const inv = String(u.searchParams.get("invite") || "").trim();
+    const err = String(u.searchParams.get("auth_error") || "").trim();
+    let changed = false;
+    if (inv) {
+      _pendingInviteToken = inv;
+      u.searchParams.delete("invite");
+      changed = true;
+    }
+    if (err) {
+      _pendingAuthErrorCode = Object.prototype.hasOwnProperty.call(AUTH_ERROR_MESSAGES, err) ? err : "oidc_auth_failed";
+      u.searchParams.delete("auth_error");
+      changed = true;
+    }
+    if (changed && window.history && typeof window.history.replaceState === "function") {
+      const clean = `${u.pathname || "/"}${u.search || ""}${u.hash || ""}`;
+      window.history.replaceState(null, "", clean);
+    }
+  } catch (_) {}
+}
+
+function renderSsoGateBanner() {
+  const banner = document.getElementById("sso-gate-banner");
+  const titleEl = document.getElementById("sso-gate-title");
+  const dismissBtn = document.getElementById("sso-gate-dismiss-btn");
+  if (!banner) return;
+  banner.classList.remove("is-error", "is-info");
+  if (_pendingAuthErrorCode && AUTH_ERROR_MESSAGES[_pendingAuthErrorCode]) {
+    banner.textContent = AUTH_ERROR_MESSAGES[_pendingAuthErrorCode];
+    banner.classList.add("is-error");
+    banner.style.display = "block";
+    if (titleEl) titleEl.textContent = "Sign-In Could Not Complete";
+  } else if (_sessionLostMessage) {
+    banner.textContent = _sessionLostMessage;
+    banner.classList.add("is-error");
+    banner.style.display = "block";
+    if (titleEl) titleEl.textContent = "Session Expired";
+  } else if (_pendingInviteToken) {
+    banner.textContent = "You have been invited to join FlockV. Sign in with your organization's SSO to accept this single-use invite.";
+    banner.classList.add("is-info");
+    banner.style.display = "block";
+    if (titleEl) titleEl.textContent = "Accept Your FlockV Invite";
+  } else {
+    banner.textContent = "";
+    banner.style.display = "none";
+    if (titleEl) titleEl.textContent = "Enterprise SSO Sign-In Required";
+  }
+  if (dismissBtn) {
+    const canDismiss = !_gateDismissed && client.authMode !== "unauthenticated" && Boolean(_pendingAuthErrorCode || _sessionLostMessage || _pendingInviteToken);
+    dismissBtn.style.display = canDismiss ? "" : "none";
+  }
+}
 
 function setSvgSlot(el, iconName, size = 16) {
   if (!el) return;
@@ -243,8 +323,10 @@ function syncAuthChrome() {
 
   const gateOverlay = document.getElementById("sso-gate-overlay");
   if (gateOverlay) {
-    gateOverlay.style.display = isUnauth ? "flex" : "none";
+    const showForInviteOrErr = !_gateDismissed && Boolean(_pendingAuthErrorCode || _sessionLostMessage || (_pendingInviteToken && client.oidcEnabled && !isOidcSess));
+    gateOverlay.style.display = (isUnauth || showForInviteOrErr) ? "flex" : "none";
   }
+  renderSsoGateBanner();
 
   shell.syncGlobalWingmanButton();
 }
@@ -280,12 +362,14 @@ function updateIdentityPill() {
 }
 
 function handleSessionLost(message) {
+  const msgText = String(message || "Your SSO session expired. Please sign in again to continue.");
+  _sessionLostMessage = msgText;
+  _gateDismissed = false;
   client.authMode = client.disableLegacySchnorr ? "unauthenticated" : "schnorr";
   client.csrfToken = "";
   const msgEl = document.getElementById("sso-gate-msg");
-  if (msgEl && message) msgEl.textContent = message;
-  const gateOverlay = document.getElementById("sso-gate-overlay");
-  if (gateOverlay) gateOverlay.style.display = "flex";
+  if (msgEl) msgEl.textContent = msgText;
+  showPortalToast(msgText, true);
   updateIdentityPill();
   syncAuthChrome();
 }
@@ -564,8 +648,19 @@ document.getElementById("ent-mobile-logout-btn")?.addEventListener("click", asyn
 });
 
 // SSO Auth Buttons
-document.getElementById("sso-login-btn")?.addEventListener("click", () => client.loginOidc());
-document.getElementById("sso-gate-login-btn")?.addEventListener("click", () => client.loginOidc());
+document.getElementById("sso-login-btn")?.addEventListener("click", () => client.loginOidc(null, _pendingInviteToken));
+document.getElementById("sso-gate-login-btn")?.addEventListener("click", () => client.loginOidc(null, _pendingInviteToken));
+document.getElementById("sso-gate-dismiss-btn")?.addEventListener("click", async () => {
+  const hadSessionLost = Boolean(_sessionLostMessage);
+  _gateDismissed = true;
+  _pendingAuthErrorCode = "";
+  _pendingInviteToken = "";
+  _sessionLostMessage = "";
+  syncAuthChrome();
+  if (hadSessionLost && client.authMode === "schnorr") {
+    await boot();
+  }
+});
 document.getElementById("sso-logout-btn")?.addEventListener("click", async () => {
   try {
     await client.logoutOidc();
@@ -631,18 +726,20 @@ function openIdentityModal() {
   const isAdmin = client.role === "admin";
   const iconEl = document.getElementById("ident-icon-input");
   const tagEl = document.getElementById("ident-tagline-input");
-  const platEl = document.getElementById("ident-plat-input");
+  const extSlot = document.getElementById("ident-ext-ids-slot");
   if (iconEl) iconEl.value = unwrapAvatarIcon(client.avatarIcon) || unwrapAvatarIcon(meta.avatar) || unwrapAvatarIcon(meta.avatar_icon) || "👤";
   if (tagEl) tagEl.value = meta.tagline || "";
-  if (platEl) platEl.value = (meta.platforms && meta.platforms.steam) ? String(meta.platforms.steam) : (Array.isArray(meta.platform_ids) ? meta.platform_ids.join(", ") : "");
   [iconEl, tagEl].forEach((el) => { if (el) el.disabled = isGuest; });
-  if (platEl) platEl.disabled = !isAdmin;
+  _identExtIdRows = extractExternalIdRows(meta);
+  if (extSlot) {
+    renderProfileExternalIdsSlot(extSlot, _identExtIdRows, { isAdmin });
+  }
   const guestNote = document.getElementById("ident-guest-note");
   if (guestNote) guestNote.style.display = isGuest ? "block" : "none";
   document.getElementById("ident-name-input").value = client.displayName || "";
   document.getElementById("ident-npub-input").value = client.npub || "";
   document.getElementById("ident-import-input").value = "";
-  const hideSchnorr = Boolean(client.authMode === "oidc" || client.disableLegacySchnorr);
+  const hideSchnorr = shouldHideSchnorrProfileControls(client);
   const npubGrp = document.getElementById("ident-npub-group");
   const impGrp = document.getElementById("ident-import-group");
   const schnorrBtns = document.getElementById("ident-schnorr-btns");
@@ -712,8 +809,6 @@ document.getElementById("ident-save-btn")?.addEventListener("click", async () =>
   const nameVal = document.getElementById("ident-name-input").value.trim();
   const iconVal = (document.getElementById("ident-icon-input")?.value || "👤").trim() || "👤";
   const taglineVal = (document.getElementById("ident-tagline-input")?.value || "").trim();
-  const platRaw = (document.getElementById("ident-plat-input")?.value || "").trim();
-  const platform_ids = platRaw ? platRaw.split(",").map((s) => s.trim()).filter(Boolean) : [];
   const importVal = document.getElementById("ident-import-input").value.trim();
   try {
     if (client.principalId && client.principalId !== "guest" && client.role !== "guest") {
@@ -732,13 +827,14 @@ document.getElementById("ident-save-btn")?.addEventListener("click", async () =>
           const existingPlats = (client.identityMetadata && typeof client.identityMetadata.platforms === "object")
             ? client.identityMetadata.platforms
             : {};
+          const { external_ids, platforms } = buildExternalIdsPayload(_identExtIdRows, existingPlats);
           updatedMeta = {
             ...(client.identityMetadata || {}),
             avatar_icon: iconVal,
             avatar: { type: "emoji", value: iconVal },
             tagline: taglineVal,
-            platforms: { ...existingPlats, steam: platRaw.replace(/^Steam_/i, "") },
-            platform_ids
+            external_ids,
+            platforms
           };
         } else {
           // SEC-13: Non-admin self-updates send only editable profile fields.
@@ -762,7 +858,7 @@ document.getElementById("ident-save-btn")?.addEventListener("click", async () =>
       client.setDisplayName(nameVal);
     }
     if (identModal) identModal.style.display = "none";
-    const allowKeyImport = !(client.authMode === "oidc" || client.disableLegacySchnorr);
+    const allowKeyImport = !shouldHideSchnorrProfileControls(client);
     if (importVal && allowKeyImport) {
       client.importPrivateKey(importVal);
       await boot();
@@ -867,6 +963,18 @@ if (typeof window !== "undefined") {
       stack: reason?.stack || ""
     });
   });
+  window.addEventListener("pageshow", async (ev) => {
+    if (!ev?.persisted) return;
+    const prevMode = client.authMode;
+    const prevPid = client.principalId;
+    await client.initAuth();
+    if (client.authMode === "oidc") _sessionLostMessage = "";
+    syncAuthChrome();
+    updateIdentityPill();
+    if (client.authMode !== prevMode || client.principalId !== prevPid) {
+      await boot();
+    }
+  });
 }
 
 client._onSessionExpired = () => {
@@ -877,8 +985,14 @@ bus.on("auth:session_revoked", () => {
 });
 
 async function boot() {
+  consumeLaunchAuthParams();
   hydrateStaticShellIcons();
   await client.initAuth();
+  if (client.authMode === "oidc") _sessionLostMessage = "";
+  if (_pendingInviteToken && (client.authMode === "oidc" || (client.authMode === "schnorr" && client.principalId && client.principalId !== "guest" && !client.oidcEnabled))) {
+    _pendingInviteToken = "";
+    showPortalToast("You are already signed in. Invite links apply only to new unlinked accounts.");
+  }
   reconcileUiPreferences();
   syncAuthChrome();
   updateIdentityPill();

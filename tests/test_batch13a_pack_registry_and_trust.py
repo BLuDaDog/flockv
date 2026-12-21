@@ -64,20 +64,38 @@ def _trigger_wf(
     return asyncio.run(_run())
 
 
+import contextlib
+
+
+@contextlib.contextmanager
+def _airgap_registry_url():
+    """Temporarily set system.pack_registry_url to '' and restore live sandbox value in finally."""
+    rows = _db_q("SELECT data->>'value' AS val FROM public.catalog_nodes WHERE class_path = 'system.pack_registry_url';")
+    prev_val = str(rows[0]["val"] or "") if rows else ""
+    if prev_val != "":
+        _trigger_wf("system.settings.set", {"class_path": "system.pack_registry_url", "value": ""})
+    try:
+        yield prev_val
+    finally:
+        if prev_val != "":
+            _trigger_wf("system.settings.set", {"class_path": "system.pack_registry_url", "value": prev_val})
+
+
 def test_b13a_setting_workflows_ro_mounts_and_rbac() -> None:
-    # 1. Setting contract: empty allowed, unlocked, seeded to ""
-    s_rows = _db_q(
-        "SELECT is_locked, enabled, data, public.fn_setting_value_error(data) AS err "
-        "FROM public.catalog_nodes WHERE class_path = 'system.pack_registry_url';"
-    )
-    assert len(s_rows) == 1
-    sr = s_rows[0]
-    s_data = sr["data"] if isinstance(sr["data"], dict) else json.loads(sr["data"])
-    assert sr["is_locked"] is False and sr["enabled"] is True
-    assert s_data["value_type"] == "string"
-    assert s_data["allow_empty"] is True
-    assert s_data["value"] == ""
-    assert sr["err"] == ""
+    # 1. Setting contract: empty allowed, unlocked (tested under air-gap isolation so live demo URL is preserved)
+    with _airgap_registry_url():
+        s_rows = _db_q(
+            "SELECT is_locked, enabled, data, public.fn_setting_value_error(data) AS err "
+            "FROM public.catalog_nodes WHERE class_path = 'system.pack_registry_url';"
+        )
+        assert len(s_rows) == 1
+        sr = s_rows[0]
+        s_data = sr["data"] if isinstance(sr["data"], dict) else json.loads(sr["data"])
+        assert sr["is_locked"] is False and sr["enabled"] is True
+        assert s_data["value_type"] == "string"
+        assert s_data["allow_empty"] is True
+        assert s_data["value"] == ""
+        assert sr["err"] == ""
 
     # 2. 3 locked T1 workflows exist with zero | default(...)
     wf_cps = [
@@ -120,11 +138,12 @@ def test_b13a_setting_workflows_ro_mounts_and_rbac() -> None:
 
 
 def test_b13a_list_installed_inventory_and_trust_store() -> None:
-    out = _trigger_wf("system.package.list_installed", {})
-    assert out["core_version"] == pack_seal.FLOCK_CORE_VERSION
-    assert isinstance(out["sealed_packs"], list)
-    assert out["sealed_packs"] == []
-    assert out["registry_url"] == ""
+    with _airgap_registry_url():
+        out = _trigger_wf("system.package.list_installed", {})
+        assert out["core_version"] == pack_seal.FLOCK_CORE_VERSION
+        assert isinstance(out["sealed_packs"], list)
+        assert out["sealed_packs"] == []
+        assert out["registry_url"] == ""
 
     doms = {d["domain"] for d in out["unsealed_domains"]}
     # Core-14 and cleaned test_scope must never appear in unsealed non-Core domains
@@ -145,15 +164,16 @@ def test_b13a_list_installed_inventory_and_trust_store() -> None:
 
 def test_b13a_registry_airgap_and_ssrf_sha256_unit() -> None:
     # Live air-gap short-circuit when system.pack_registry_url == ""
-    idx_out = _trigger_wf("system.package.registry_index", {})
-    assert idx_out["configured"] is False
-    assert idx_out["packs"] == []
-    assert idx_out["core_version"] == pack_seal.FLOCK_CORE_VERSION
+    with _airgap_registry_url():
+        idx_out = _trigger_wf("system.package.registry_index", {})
+        assert idx_out["configured"] is False
+        assert idx_out["packs"] == []
+        assert idx_out["core_version"] == pack_seal.FLOCK_CORE_VERSION
 
-    # Reject empty pack_id / unconfigured URL on registry_fetch
-    with pytest.raises(Exception) as exc_info:
-        _trigger_wf("system.package.registry_fetch", {"pack_id": "demo.pack"})
-    assert "1004" in str(exc_info.value) or "not configured" in str(exc_info.value)
+        # Reject empty pack_id / unconfigured URL on registry_fetch
+        with pytest.raises(Exception) as exc_info:
+            _trigger_wf("system.package.registry_fetch", {"pack_id": "demo.pack"})
+        assert "1004" in str(exc_info.value) or "not configured" in str(exc_info.value)
 
     # SSRF checks on fetch_public_json_https (scheme, port, non-global IP)
     for bad_url in (

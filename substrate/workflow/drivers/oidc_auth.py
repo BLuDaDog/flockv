@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import ipaddress
@@ -82,13 +83,68 @@ _LOGIN_RL_MAX_PER_IP = 20
 _TX_MAX_OUTSTANDING_PER_IP = 10
 _BREAK_GLASS_MAX_TTL_SEC = 900
 
+_INVITE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
+_INVITE_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_INVITE_ALLOWED_ROLES = frozenset({"member", "guest"})
+_INVITE_MAX_ROOMS = 25
+_INVITE_MAX_HOURS = 168
+SAFE_REDIRECT_ERROR_CODES = frozenset({
+    "invite_invalid",
+    "invite_expired",
+    "invite_revoked",
+    "invite_redeemed",
+    "invite_email_mismatch",
+    "invite_email_unverified",
+    "oidc_access_denied",
+    "oidc_tx_expired",
+    "oidc_auth_failed",
+})
+
+
+def _strip_invite_query_param(raw_path: str) -> str:
+    """Remove any `invite` query parameter from a validated relative return_to path."""
+    parts = urllib.parse.urlsplit(str(raw_path or "/"))
+    if not parts.query:
+        return raw_path
+    kept = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True) if k.lower() != "invite"]
+    new_q = urllib.parse.urlencode(kept)
+    return urllib.parse.urlunsplit(("", "", parts.path or "/", new_q, parts.fragment))
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _parse_iso_utc(raw: Any) -> Optional[datetime]:
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
 
 class OidcAuthError(FlockError):
     """Structured fail-closed OIDC/Session authentication error with HTTP status."""
 
-    def __init__(self, message: str, *, http_status: int = 401, code: int = 1003) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        http_status: int = 401,
+        code: int = 1003,
+        redirect_error_code: str = "",
+    ) -> None:
         self.http_status = int(http_status)
         self.code = int(code)
+        rec = str(redirect_error_code or "").strip()
+        self.redirect_error_code = rec if rec in SAFE_REDIRECT_ERROR_CODES else ""
         msg = str(message or "Authentication failed.")
         prefix = f"[{self.code}]"
         if not msg.startswith(prefix) and not msg.startswith("["):
@@ -980,7 +1036,313 @@ class OidcAuthEngine:
             code=1003,
         )
 
-    async def resolve_or_provision_oidc_user(self, claims: dict[str, Any], cfg: OidcRuntimeConfig) -> dict[str, Any]:
+    async def _resolve_invite_base_origin(self) -> str:
+        """Resolve canonical HTTPS base origin for generated invite links (zero hidden defaults)."""
+        try:
+            active_row = await self._driver._query_database(
+                "SELECT (public.fn_resolve_setting('identity.active_auth_provider'))->>'value' AS prov_cp;",
+                [],
+            )
+            prov_cp = str((active_row or {}).get("prov_cp") or "").strip()
+            if prov_cp:
+                prow = await self._driver._query_database(
+                    "SELECT data->>'redirect_base_url' AS rurl FROM public.catalog_nodes WHERE class_path = $1::text AND kind = 'entity' LIMIT 1;",
+                    [prov_cp],
+                )
+                raw_rurl = str((prow or {}).get("rurl") or "").strip()
+                if raw_rurl:
+                    return canonicalize_redirect_origin(raw_rurl)
+        except Exception as exc:
+            logger.debug("Optional identity.provider redirect_base_url lookup failed: %s", exc)
+
+        wrow = await self._driver._query_database(
+            "SELECT data->>'public_host' AS public_host FROM public.catalog_nodes WHERE class_path = 'http.portal' AND kind = 'worker' LIMIT 1;",
+            [],
+        )
+        host = str((wrow or {}).get("public_host") or "").strip()
+        if not host or any(ch in host for ch in ("/", "\\", "?", "#", " ", "\r", "\n", "\x00")):
+            raise OidcAuthError(
+                "[1004] Cannot build invite URL: configure redirect_base_url on the active OIDC provider or http.portal.public_host.",
+                http_status=400,
+                code=1004,
+            )
+        return f"https://{host}"
+
+    async def create_invite(
+        self,
+        *,
+        role_id: Any,
+        expires_in_hours: Any,
+        allowed_email: Any = "",
+        room_ids: Any = None,
+        note: Any = "",
+        created_by_principal: str = "system",
+    ) -> dict[str, Any]:
+        """Create a single-use OIDC invite stored as SHA-256 hash in public.data_records."""
+        if not isinstance(role_id, str):
+            raise OidcAuthError("[1004] role_id must be 'member' or 'guest'.", http_status=400, code=1004)
+        clean_role = role_id.strip().lower()
+        if clean_role not in _INVITE_ALLOWED_ROLES:
+            raise OidcAuthError("[1004] role_id must be strictly 'member' or 'guest'.", http_status=400, code=1004)
+
+        if isinstance(expires_in_hours, bool) or not isinstance(expires_in_hours, int):
+            raise OidcAuthError("[1004] expires_in_hours must be an integer between 1 and 168.", http_status=400, code=1004)
+        if expires_in_hours < 1 or expires_in_hours > _INVITE_MAX_HOURS:
+            raise OidcAuthError(f"[1004] expires_in_hours must be between 1 and {_INVITE_MAX_HOURS}.", http_status=400, code=1004)
+
+        if allowed_email is None:
+            clean_email = ""
+        elif not isinstance(allowed_email, str):
+            raise OidcAuthError("[1004] allowed_email must be a string.", http_status=400, code=1004)
+        else:
+            clean_email = allowed_email.strip().lower()
+        if clean_email:
+            if len(clean_email) > 254 or not _INVITE_EMAIL_RE.match(clean_email):
+                raise OidcAuthError("[1004] allowed_email must be a valid email address (max 254 chars).", http_status=400, code=1004)
+
+        if room_ids is None:
+            raw_rooms: list[Any] = []
+        elif not isinstance(room_ids, list):
+            raise OidcAuthError("[1004] room_ids must be an array of room ID strings.", http_status=400, code=1004)
+        else:
+            raw_rooms = room_ids
+        clean_rooms: list[str] = []
+        seen_rooms: set[str] = set()
+        for item in raw_rooms:
+            if not isinstance(item, str):
+                raise OidcAuthError("[1004] Each entry in room_ids must be a string.", http_status=400, code=1004)
+            rid = item.strip()
+            if not rid or rid in seen_rooms:
+                continue
+            seen_rooms.add(rid)
+            clean_rooms.append(rid)
+        if len(clean_rooms) > _INVITE_MAX_ROOMS:
+            raise OidcAuthError(f"[1004] room_ids cannot exceed {_INVITE_MAX_ROOMS} rooms.", http_status=400, code=1004)
+
+        if note is None:
+            clean_note = ""
+        elif not isinstance(note, str):
+            raise OidcAuthError("[1004] note must be a string.", http_status=400, code=1004)
+        else:
+            clean_note = note.strip()
+        if len(clean_note) > 240:
+            raise OidcAuthError("[1004] note must be 240 characters or fewer.", http_status=400, code=1004)
+
+        role_row = await self._driver._query_database(
+            "SELECT node_id FROM public.catalog_nodes WHERE kind = 'role' AND node_id = $1::text AND enabled = true LIMIT 1;",
+            [clean_role],
+        )
+        if not role_row:
+            raise OidcAuthError(f"[1004] Role '{clean_role}' does not exist or is disabled.", http_status=400, code=1004)
+
+        if clean_rooms:
+            room_rows = await self._driver._query_database_all(
+                "SELECT node_id, COALESCE(data->>'type', '') AS room_type "
+                "FROM public.catalog_nodes "
+                "WHERE kind = 'room' AND node_id = ANY($1::text[]) AND enabled IS NOT FALSE;",
+                [clean_rooms],
+            )
+            found_rooms = {str(r.get("node_id") or "").strip(): str(r.get("room_type") or "").strip().lower() for r in room_rows}
+            for rid in clean_rooms:
+                if rid not in found_rooms:
+                    raise OidcAuthError(f"[1004] Room '{rid}' does not exist or is disabled.", http_status=400, code=1004)
+                rtype = found_rooms[rid]
+                if rtype != "public":
+                    raise OidcAuthError(
+                        f"[1004] Only enabled public rooms can be auto-joined via OIDC invite (room '{rid}' is '{rtype}').",
+                        http_status=400,
+                        code=1004,
+                    )
+
+        base_origin = await self._resolve_invite_base_origin()
+
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode("ascii")).hexdigest()
+        invite_id = f"inv_{secrets.token_hex(8)}"
+        now_dt = datetime.now(timezone.utc).replace(microsecond=0)
+        created_at_iso = now_dt.isoformat().replace("+00:00", "Z")
+        expires_at_iso = (now_dt + timedelta(hours=expires_in_hours)).isoformat().replace("+00:00", "Z")
+        actor = str(created_by_principal or "system").strip() or "system"
+
+        rec_data = {
+            "invite_id": invite_id,
+            "role_id": clean_role,
+            "allowed_email": clean_email,
+            "room_ids": clean_rooms,
+            "note": clean_note,
+            "status": "pending",
+            "created_by_principal": actor,
+            "created_at": created_at_iso,
+            "expires_at": expires_at_iso,
+            "redeemed_by_principal": "",
+            "redeemed_at": "",
+            "revoked_by_principal": "",
+            "revoked_at": "",
+        }
+        await self._driver._execute_database_query(
+            "INSERT INTO public.data_records ("
+            "  class_path, domain, external_key, owner_principal_id, data, created_at, updated_at"
+            ") VALUES ("
+            "  'identity.invite', 'identity', $1::text, $2::text, $3::jsonb, clock_timestamp(), clock_timestamp()"
+            ");",
+            [f"sha256:{token_hash}", actor, json.dumps(rec_data)],
+            action="execute",
+        )
+        await self._write_audit_event(
+            actor,
+            "OIDC_INVITE_CREATED",
+            invite_id,
+            {
+                "invite_id": invite_id,
+                "role_id": clean_role,
+                "has_email_lock": bool(clean_email),
+                "room_count": len(clean_rooms),
+                "expires_at": expires_at_iso,
+            },
+        )
+        invite_url = f"{base_origin}/?invite={raw_token}"
+        return {
+            "status": "ok",
+            "invite_id": invite_id,
+            "invite_url": invite_url,
+            "role_id": clean_role,
+            "allowed_email": clean_email,
+            "room_ids": clean_rooms,
+            "note": clean_note,
+            "invite_status": "pending",
+            "created_by_principal": actor,
+            "created_at": created_at_iso,
+            "expires_at": expires_at_iso,
+        }
+
+    async def list_invites(self, *, limit: Any = 100) -> dict[str, Any]:
+        """List OIDC invites without ever exposing raw tokens or SHA-256 hashes."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 500:
+            raise OidcAuthError("[1004] limit must be an integer between 1 and 500.", http_status=400, code=1004)
+        rows = await self._driver._query_database_all(
+            "SELECT data FROM public.data_records "
+            "WHERE class_path = 'identity.invite' "
+            "ORDER BY created_at DESC "
+            "LIMIT $1::int;",
+            [limit],
+        )
+        now_dt = datetime.now(timezone.utc)
+        invites: list[dict[str, Any]] = []
+        for row in rows:
+            raw_d = row.get("data")
+            d = json.loads(raw_d) if isinstance(raw_d, str) else (dict(raw_d) if isinstance(raw_d, dict) else {})
+            stored_status = str(d.get("status") or "pending").strip().lower()
+            exp_dt = _parse_iso_utc(d.get("expires_at"))
+            eff_status = "expired" if (stored_status == "pending" and exp_dt is not None and exp_dt <= now_dt) else stored_status
+            invites.append({
+                "invite_id": str(d.get("invite_id") or ""),
+                "role_id": str(d.get("role_id") or ""),
+                "allowed_email": str(d.get("allowed_email") or ""),
+                "room_ids": [str(r) for r in (d.get("room_ids") if isinstance(d.get("room_ids"), list) else [])],
+                "note": str(d.get("note") or ""),
+                "status": eff_status,
+                "created_by_principal": str(d.get("created_by_principal") or ""),
+                "created_at": str(d.get("created_at") or ""),
+                "expires_at": str(d.get("expires_at") or ""),
+                "redeemed_by_principal": str(d.get("redeemed_by_principal") or ""),
+                "redeemed_at": str(d.get("redeemed_at") or ""),
+                "revoked_by_principal": str(d.get("revoked_by_principal") or ""),
+                "revoked_at": str(d.get("revoked_at") or ""),
+            })
+        return {"status": "ok", "invites": invites, "count": len(invites)}
+
+    async def revoke_invite(self, *, invite_id: Any, revoked_by_principal: str = "system") -> dict[str, Any]:
+        """Atomically transition a pending non-expired invite to revoked."""
+        if not isinstance(invite_id, str):
+            raise OidcAuthError("[1004] invite_id must be a non-empty string.", http_status=400, code=1004)
+        clean_id = invite_id.strip()
+        if not clean_id:
+            raise OidcAuthError("[1004] invite_id is required.", http_status=400, code=1004)
+        actor = str(revoked_by_principal or "system").strip() or "system"
+        now_iso = _utc_now_iso()
+        updated = await self._driver._execute_database_query(
+            "UPDATE public.data_records "
+            "SET data = data || jsonb_build_object("
+            "        'status', 'revoked', "
+            "        'revoked_by_principal', $2::text, "
+            "        'revoked_at', $3::text"
+            "    ), "
+            "    updated_at = clock_timestamp() "
+            "WHERE class_path = 'identity.invite' "
+            "  AND data->>'invite_id' = $1::text "
+            "  AND data->>'status' = 'pending' "
+            "  AND (data->>'expires_at')::timestamptz > NOW() "
+            "RETURNING data;",
+            [clean_id, actor, now_iso],
+            action="execute_returning",
+        )
+        if not updated:
+            cur = await self._driver._query_database(
+                "SELECT data->>'status' AS status, data->>'expires_at' AS expires_at "
+                "FROM public.data_records "
+                "WHERE class_path = 'identity.invite' AND data->>'invite_id' = $1::text "
+                "LIMIT 1;",
+                [clean_id],
+            )
+            if not cur:
+                raise OidcAuthError(f"[1004] Invite '{clean_id}' not found.", http_status=404, code=1004)
+            cur_st = str(cur.get("status") or "").strip().lower()
+            exp_dt = _parse_iso_utc(cur.get("expires_at"))
+            if cur_st == "pending" and exp_dt is not None and exp_dt <= datetime.now(timezone.utc):
+                raise OidcAuthError(f"[1004] Invite '{clean_id}' has already expired.", http_status=400, code=1004)
+            raise OidcAuthError(f"[1004] Invite '{clean_id}' cannot be revoked (status: {cur_st or 'unknown'}).", http_status=400, code=1004)
+        await self._write_audit_event(
+            actor,
+            "OIDC_INVITE_REVOKED",
+            clean_id,
+            {"invite_id": clean_id, "status": "revoked"},
+        )
+        return {"status": "ok", "invite_id": clean_id, "invite_status": "revoked", "revoked_at": now_iso}
+
+    async def _auto_join_invited_rooms(self, principal_id: str, role_id: str, room_ids: list[str]) -> list[str]:
+        """Grant membership in validated public invited rooms and bootstrap default rooms."""
+        joined: list[str] = []
+        clean_rooms = [str(r or "").strip() for r in (room_ids or []) if str(r or "").strip()]
+        if clean_rooms:
+            room_rows = await self._driver._query_database_all(
+                "SELECT node_id, COALESCE(data->>'type', '') AS room_type "
+                "FROM public.catalog_nodes "
+                "WHERE kind = 'room' AND node_id = ANY($1::text[]) AND enabled IS NOT FALSE;",
+                [clean_rooms],
+            )
+            room_map = {str(r.get("node_id") or "").strip(): str(r.get("room_type") or "").strip().lower() for r in room_rows}
+            now_ts = time.time()
+            for rid in clean_rooms:
+                rtype = room_map.get(rid, "")
+                if rtype != "public":
+                    continue
+                await self._driver._execute_database_query(
+                    "INSERT INTO public.room_memberships (principal_id, room_id, joined_at) "
+                    "VALUES ($1::text, $2::text, $3::double precision) "
+                    "ON CONFLICT (principal_id, room_id) DO NOTHING;",
+                    [principal_id, rid, now_ts],
+                    action="execute",
+                )
+                joined.append(rid)
+
+        if role_id != "guest":
+            try:
+                await self._driver._execute_database_query(
+                    "SELECT public.fn_bootstrap_principal_rooms($1::text, $2::text) AS bootstrapped;",
+                    [principal_id, role_id],
+                    action="execute_returning",
+                )
+            except Exception as exc:
+                logger.warning("fn_bootstrap_principal_rooms failed for invited user %s: %s", principal_id, exc)
+        return joined
+
+    async def resolve_or_provision_oidc_user(
+        self,
+        claims: dict[str, Any],
+        cfg: OidcRuntimeConfig,
+        *,
+        invite_token_hash: str = "",
+    ) -> dict[str, Any]:
         """
         Bind strictly by `(iss, sub)` (never by email or preferred_username).
         Looks up existing user BEFORE group->role mapping so `principal_operator` and
@@ -1027,6 +1389,14 @@ class OidcAuthEngine:
             edata = json.loads(raw_d) if isinstance(raw_d, str) else (dict(raw_d) if isinstance(raw_d, dict) else {})
             current_role = str(edata.get("role") or "member").strip().lower()
             role_sync_enabled = pid != "principal_operator" and edata.get("oidc_role_sync") is not False
+
+            if invite_token_hash:
+                await self._write_audit_event(
+                    pid,
+                    "OIDC_INVITE_SKIPPED_EXISTING",
+                    pid,
+                    {"principal_id": pid, "invite_hash_prefix": str(invite_token_hash)[:12]},
+                )
 
             if not role_sync_enabled:
                 role_row = await self._driver._query_database(
@@ -1085,6 +1455,159 @@ class OidcAuthEngine:
             return {"principal_id": pid, "role": target_role}
 
         # Auto-provision new (iss, sub) user with zero npubs
+        sub_digest = hashlib.sha256(f"{iss}\x00{sub}".encode("utf-8")).hexdigest()[:24]
+        pid = f"ident_oidc_{sub_digest}"
+        cp = f"identity.user.{pid}"
+        clean_inv_hash = str(invite_token_hash or "").strip().lower()
+
+        if clean_inv_hash:
+            claim_email = str(claims.get("email") or "").strip().lower()
+            email_verified = claims.get("email_verified") is True
+            now_iso = _utc_now_iso()
+            redeemed_rows = await self._driver._execute_database_query(
+                "UPDATE public.data_records "
+                "SET data = data || jsonb_build_object("
+                "        'status', 'redeemed', "
+                "        'redeemed_by_principal', $4::text, "
+                "        'redeemed_at', $5::text"
+                "    ), "
+                "    updated_at = clock_timestamp() "
+                "WHERE class_path = 'identity.invite' "
+                "  AND external_key = 'sha256:' || $1::text "
+                "  AND data->>'status' = 'pending' "
+                "  AND (data->>'expires_at')::timestamptz > NOW() "
+                "  AND ("
+                "      COALESCE(data->>'allowed_email', '') = '' "
+                "      OR ($2::boolean IS TRUE AND lower(data->>'allowed_email') = lower($3::text))"
+                "  ) "
+                "RETURNING data;",
+                [clean_inv_hash, email_verified, claim_email, pid, now_iso],
+                action="execute_returning",
+            )
+            if not redeemed_rows:
+                diag = await self._driver._query_database(
+                    "SELECT data->>'status' AS status, data->>'expires_at' AS expires_at, "
+                    "       COALESCE(data->>'allowed_email', '') AS allowed_email "
+                    "FROM public.data_records "
+                    "WHERE class_path = 'identity.invite' AND external_key = 'sha256:' || $1::text "
+                    "LIMIT 1;",
+                    [clean_inv_hash],
+                )
+                if not diag:
+                    raise OidcAuthError(
+                        "[1003] Invite link is invalid.",
+                        http_status=403,
+                        code=1003,
+                        redirect_error_code="invite_invalid",
+                    )
+                d_status = str(diag.get("status") or "").strip().lower()
+                exp_dt = _parse_iso_utc(diag.get("expires_at"))
+                allowed_email_val = str(diag.get("allowed_email") or "").strip().lower()
+                if d_status == "revoked":
+                    raise OidcAuthError(
+                        "[1003] This invite link has been revoked.",
+                        http_status=403,
+                        code=1003,
+                        redirect_error_code="invite_revoked",
+                    )
+                if d_status == "redeemed":
+                    raise OidcAuthError(
+                        "[1003] This invite link has already been used.",
+                        http_status=403,
+                        code=1003,
+                        redirect_error_code="invite_redeemed",
+                    )
+                if exp_dt is not None and exp_dt <= datetime.now(timezone.utc):
+                    raise OidcAuthError(
+                        "[1003] This invite link has expired.",
+                        http_status=403,
+                        code=1003,
+                        redirect_error_code="invite_expired",
+                    )
+                if allowed_email_val and not email_verified:
+                    raise OidcAuthError(
+                        "[1003] Your identity provider did not return a verified email address required by this invite.",
+                        http_status=403,
+                        code=1003,
+                        redirect_error_code="invite_email_unverified",
+                    )
+                if allowed_email_val and claim_email != allowed_email_val:
+                    raise OidcAuthError(
+                        "[1003] Your SSO account email does not match the email authorized for this invite.",
+                        http_status=403,
+                        code=1003,
+                        redirect_error_code="invite_email_mismatch",
+                    )
+                raise OidcAuthError(
+                    "[1003] Invite link cannot be redeemed.",
+                    http_status=403,
+                    code=1003,
+                    redirect_error_code="invite_invalid",
+                )
+
+            raw_inv = redeemed_rows[0].get("data")
+            inv_data = json.loads(raw_inv) if isinstance(raw_inv, str) else (dict(raw_inv) if isinstance(raw_inv, dict) else {})
+            target_role = str(inv_data.get("role_id") or "").strip().lower()
+            invite_id = str(inv_data.get("invite_id") or "").strip()
+            inv_rooms = inv_data.get("room_ids") if isinstance(inv_data.get("room_ids"), list) else []
+            if target_role not in _INVITE_ALLOWED_ROLES:
+                raise OidcAuthError(
+                    "[1003] Invite role is not permitted.",
+                    http_status=403,
+                    code=1003,
+                    redirect_error_code="invite_invalid",
+                )
+            role_row = await self._driver._query_database(
+                "SELECT node_id FROM public.catalog_nodes WHERE kind = 'role' AND node_id = $1::text AND enabled = true LIMIT 1;",
+                [target_role],
+            )
+            if not role_row:
+                raise OidcAuthError(
+                    f"[1003] Invited role '{target_role}' does not exist or is disabled.",
+                    http_status=403,
+                    code=1003,
+                    redirect_error_code="invite_invalid",
+                )
+            user_data = {
+                "type": "user",
+                "role": target_role,
+                "display_name": display_name,
+                "avatar_icon": "🔐",
+                "avatar": {"type": "emoji", "value": "🔐"},
+                "oidc": {"iss": iss, "sub": sub},
+                "oidc_role_sync": False,
+                "oidc_invite_id": invite_id,
+            }
+            now_ts = time.time()
+            await self._driver._execute_database_query(
+                "INSERT INTO public.catalog_nodes ("
+                "  class_path, parent_class_path, node_id, kind, domain, tier,"
+                "  title, description, owner_principal_id, version_num, enabled,"
+                "  is_locked, allowed_surfaces, input_schema, output_schema, data,"
+                "  created_at, updated_at"
+                ") VALUES ("
+                "  $1::text, 'identity.user', $2::text, 'user', 'identity', 'user',"
+                "  $3::text, 'Enterprise OIDC user identity (invited).', 'principal_operator', 1, true,"
+                "  false, ARRAY['edge','http','uds']::text[], '{}'::jsonb, '{}'::jsonb, $4::jsonb,"
+                "  $5::double precision, $5::double precision"
+                ");",
+                [cp, pid, display_name, json.dumps(user_data), now_ts],
+                action="execute",
+            )
+            joined_rooms = await self._auto_join_invited_rooms(pid, target_role, inv_rooms)
+            await self._write_audit_event(
+                pid,
+                "OIDC_INVITE_REDEEMED",
+                invite_id or pid,
+                {
+                    "invite_id": invite_id,
+                    "principal_id": pid,
+                    "role_id": target_role,
+                    "joined_rooms_count": len(joined_rooms),
+                },
+            )
+            return {"principal_id": pid, "role": target_role}
+
         target_role = self._resolve_role_from_claims(claims, cfg)
         role_row = await self._driver._query_database(
             "SELECT node_id FROM public.catalog_nodes WHERE kind = 'role' AND node_id = $1::text AND enabled = true LIMIT 1;",
@@ -1096,9 +1619,6 @@ class OidcAuthEngine:
                 http_status=403,
                 code=1003,
             )
-        sub_digest = hashlib.sha256(f"{iss}\x00{sub}".encode("utf-8")).hexdigest()[:24]
-        pid = f"ident_oidc_{sub_digest}"
-        cp = f"identity.user.{pid}"
         user_data = {
             "type": "user",
             "role": target_role,
@@ -1521,13 +2041,27 @@ class OidcAuthEngine:
                 return {"status": "error", "http_status": 429, "error": "Too many pending OIDC login transactions."}
             tx_incremented = True
 
+        invite_token_hash = ""
         try:
-            return_to = validate_return_to(payload.get("return_to"))
+            raw_invite = str(payload.get("invite_token") or "").strip()
+            if raw_invite:
+                if not _INVITE_TOKEN_RE.match(raw_invite):
+                    raise OidcAuthError(
+                        "[1004] Invalid invite token format.",
+                        http_status=400,
+                        code=1004,
+                        redirect_error_code="invite_invalid",
+                    )
+                invite_token_hash = hashlib.sha256(raw_invite.encode("ascii")).hexdigest()
+            return_to = _strip_invite_query_param(validate_return_to(payload.get("return_to")))
             disc = await self.get_discovery_metadata(cfg)
         except OidcAuthError as exc:
             if tx_incremented:
                 await self._decr_tx_count(state_kv, tx_cnt_key)
-            return {"status": "error", "http_status": exc.http_status, "error": str(exc)}
+            err_out: dict[str, Any] = {"status": "error", "http_status": exc.http_status, "error": str(exc)}
+            if exc.redirect_error_code:
+                err_out["redirect_error_code"] = exc.redirect_error_code
+            return err_out
         except Exception as exc:
             if tx_incremented:
                 await self._decr_tx_count(state_kv, tx_cnt_key)
@@ -1552,6 +2086,7 @@ class OidcAuthEngine:
             "issuer_url": cfg.issuer_url,
             "redirect_uri": redirect_uri,
             "created_at": int(time.time()),
+            "invite_token_hash": invite_token_hash,
         }
         await state_kv.set(f"auth:oidc_tx:{state_hash}", json.dumps(tx_obj), ex=_TX_TTL_SEC)
 
@@ -1587,6 +2122,7 @@ class OidcAuthEngine:
                 "status": "error",
                 "http_status": 400,
                 "error": f"OIDC provider returned error ({str(query.get('error'))[:48]}).",
+                "redirect_error_code": "oidc_access_denied",
                 "clear_tx_cookie": True,
             }
 
@@ -1619,6 +2155,7 @@ class OidcAuthEngine:
                 "status": "error",
                 "http_status": 400,
                 "error": "OIDC transaction expired, already consumed, or unknown.",
+                "redirect_error_code": "oidc_tx_expired",
                 "clear_tx_cookie": True,
             }
         try:
@@ -1681,7 +2218,11 @@ class OidcAuthEngine:
                 expected_nonce=str(tx["nonce"]),
                 jwks_uri=str(disc["jwks_uri"]),
             )
-            bound = await self.resolve_or_provision_oidc_user(claims, cfg)
+            bound = await self.resolve_or_provision_oidc_user(
+                claims,
+                cfg,
+                invite_token_hash=str(tx.get("invite_token_hash") or "").strip(),
+            )
             minted = await self.mint_session(
                 principal_id=bound["principal_id"],
                 iss=str(claims["iss"]).rstrip("/"),
@@ -1709,6 +2250,7 @@ class OidcAuthEngine:
                 "status": "error",
                 "http_status": exc.http_status,
                 "error": str(exc),
+                "redirect_error_code": exc.redirect_error_code or "oidc_auth_failed",
                 "clear_tx_cookie": True,
             }
         except Exception as exc:
@@ -1716,6 +2258,7 @@ class OidcAuthEngine:
                 "status": "error",
                 "http_status": 500,
                 "error": f"OIDC callback processing error: {exc}",
+                "redirect_error_code": "oidc_auth_failed",
                 "clear_tx_cookie": True,
             }
 
@@ -1813,8 +2356,24 @@ class OidcAuthEngine:
                 "suite": sess["suite"],
                 "ui_prefs": ui_prefs,
             }
-        except OidcAuthError:
-            return base
+        except OidcAuthError as exc:
+            sid_prefix = hashlib.sha384(cookie_val.encode("utf-8")).hexdigest()[:12]
+            status_code = int(getattr(exc, "http_status", 401))
+            if status_code >= 500:
+                logger.warning(
+                    "OIDC session probe transient error sid=%s status=%s: %s",
+                    sid_prefix,
+                    status_code,
+                    exc,
+                )
+                return {"status": "error", "http_status": status_code, "error": str(exc)}
+            logger.info(
+                "OIDC session probe rejected sid=%s status=%s: %s",
+                sid_prefix,
+                status_code,
+                exc,
+            )
+            return {**base, "clear_session_cookie": True, "session_reason": "session_invalid"}
 
     async def handle_oidc_logout(self, payload: dict[str, Any]) -> dict[str, Any]:
         sess_cfg = await self.load_session_settings()

@@ -195,6 +195,7 @@ describe('Batch S2 Frontend XSS, CSP, Media Validation & Polish #2', () => {
       'domains/portal/www/js/ui_chrome.js',
       'domains/portal/www/js/modules/package_manager_tabs.js',
       'domains/portal/www/js/modules/reports_viewer.js',
+      'domains/portal/www/js/modules/identity_invites.js',
     ];
     for (const rel of pureDomShellFiles) {
       const src = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');

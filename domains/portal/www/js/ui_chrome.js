@@ -1,7 +1,7 @@
 // Shared Pure-DOM Portal Chrome, Dialogs, Sticky Headers, Large Editor Modal & Chat Markdown
 // Strict CSP, zero inline handlers, pure DOM node construction throughout.
 
-import { createSvgIcon } from "./svg_icons.js?v=1796500048";
+import { createSvgIcon } from "./svg_icons.js?v=1796500051";
 
 let _lastActiveFocusEl = null;
 
@@ -1335,4 +1335,176 @@ export function createPackSealBadgeEl(packSeal, isTampered = false) {
       `Sealed commercial pack${packId ? ` ${packId}${packVersion}` : ""} · Publisher: ${publisher} · Suite: ${suite} · Read-only protected`;
   }
   return badge;
+}
+
+const _EXTERNAL_ID_KEY_RE = /^[a-z0-9_.-]{1,40}$/;
+const _EXTERNAL_ID_PRESETS = ["slack", "teams", "github", "steam", "eos", "handle", "jira", "pagerduty"];
+
+/** Returns true whenever Schnorr/nsec controls in My Profile must stay strictly hidden. */
+export function shouldHideSchnorrProfileControls(client) {
+  if (!client || typeof client !== "object") return false;
+  return Boolean(
+    client.authMode === "oidc" ||
+    String(client.serverAuthMode || "").trim().toLowerCase() === "oidc" ||
+    client.disableLegacySchnorr === true
+  );
+}
+
+/** Extracts normalized KV rows from metadata.external_ids (falling back to non-empty metadata.platforms without duplication). */
+export function extractExternalIdRows(meta) {
+  const m = (meta && typeof meta === "object" && !Array.isArray(meta)) ? meta : {};
+  const externalIdsObj = (m.external_ids && typeof m.external_ids === "object" && !Array.isArray(m.external_ids))
+    ? m.external_ids
+    : {};
+  const platformsObj = (m.platforms && typeof m.platforms === "object" && !Array.isArray(m.platforms))
+    ? m.platforms
+    : {};
+  const rows = [];
+  const seen = new Set();
+  for (const [k, v] of Object.entries(externalIdsObj)) {
+    const ck = String(k || "").trim().toLowerCase();
+    if (!ck || seen.has(ck)) continue;
+    seen.add(ck);
+    rows.push({ key: ck, value: String(v ?? "") });
+  }
+  for (const [k, v] of Object.entries(platformsObj)) {
+    const ck = String(k || "").trim().toLowerCase();
+    const sv = String(v ?? "").trim();
+    if (!ck || !sv || seen.has(ck)) continue;
+    if (ck === "epic" && seen.has("eos") && String(externalIdsObj.eos ?? platformsObj.eos ?? "").trim() === sv) continue;
+    seen.add(ck);
+    rows.push({ key: ck, value: sv });
+  }
+  return rows;
+}
+
+/** Validates editable KV rows and produces structured `{ external_ids, platforms }` payloads. */
+export function buildExternalIdsPayload(rows, existingPlatforms = {}) {
+  const external_ids = {};
+  const list = Array.isArray(rows) ? rows : [];
+  for (const row of list) {
+    const ck = String(row?.key || "").trim().toLowerCase();
+    const cv = String(row?.value || "").trim();
+    if (!ck && !cv) continue;
+    if (!ck) throw new Error("External ID key is required when a value is set.");
+    if (!_EXTERNAL_ID_KEY_RE.test(ck)) {
+      throw new Error(`Invalid external ID key '${ck}' (use lowercase letters, digits, _, ., -).`);
+    }
+    if (!cv) continue;
+    external_ids[ck] = cv;
+  }
+  const platforms = (existingPlatforms && typeof existingPlatforms === "object" && !Array.isArray(existingPlatforms))
+    ? { ...existingPlatforms }
+    : {};
+  for (const gk of ["steam", "handle", "eos", "epic"]) {
+    if (Object.prototype.hasOwnProperty.call(external_ids, gk)) platforms[gk] = external_ids[gk];
+    else delete platforms[gk];
+  }
+  if (external_ids.eos && !external_ids.epic) platforms.epic = external_ids.eos;
+  return { external_ids, platforms };
+}
+
+/** Renders the pure-DOM key-value External Identifiers section inside `#ident-modal`. */
+export function renderProfileExternalIdsSlot(slotEl, rows, { isAdmin = false, notifyChange = null } = {}) {
+  if (!slotEl) return;
+  const list = Array.isArray(rows) ? rows : [];
+  const box = _el("div");
+  box.style.cssText = "padding:9px 10px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:7px;display:flex;flex-direction:column;gap:7px;";
+
+  const hdr = _el("div");
+  hdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
+  const titleText = isAdmin ? "External Identifiers" : "External Identifiers (Admin-managed)";
+  const titleEl = _el("span", "", titleText);
+  titleEl.style.cssText = "font-size:0.75rem;font-weight:600;color:var(--text);";
+  hdr.appendChild(titleEl);
+
+  if (isAdmin) {
+    const addBtn = _el("button", "btn btn-sm btn-ghost", "+ Add ID");
+    addBtn.type = "button";
+    addBtn.id = "ident-ext-add-btn";
+    addBtn.style.cssText = "padding:2px 8px;font-size:0.7rem;white-space:nowrap;";
+    addBtn.addEventListener("click", () => {
+      list.push({ key: "", value: "" });
+      renderProfileExternalIdsSlot(slotEl, list, { isAdmin, notifyChange });
+      if (typeof notifyChange === "function") notifyChange(list);
+    });
+    hdr.appendChild(addBtn);
+  }
+  box.appendChild(hdr);
+
+  if (!isAdmin) {
+    const nonEmpty = list.filter((r) => String(r?.key || "").trim() && String(r?.value || "").trim());
+    if (!nonEmpty.length) {
+      const empty = _el("div", "", "No external identifiers linked.");
+      empty.style.cssText = "font-size:0.74rem;color:var(--muted);";
+      box.appendChild(empty);
+    } else {
+      const chipsWrap = _el("div");
+      chipsWrap.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;";
+      for (const item of nonEmpty) {
+        const chip = _el("span", "tag-pill ident-ext-chip");
+        chip.style.cssText = "font-family:monospace;font-size:0.72rem;display:inline-flex;align-items:center;gap:4px;";
+        chip.textContent = `${String(item.key).trim().toLowerCase()}: ${String(item.value).trim()}`;
+        chipsWrap.appendChild(chip);
+      }
+      box.appendChild(chipsWrap);
+    }
+    slotEl.replaceChildren(box);
+    return;
+  }
+
+  const dl = document.createElement("datalist");
+  dl.id = "ident-ext-key-presets";
+  for (const preset of _EXTERNAL_ID_PRESETS) {
+    const opt = document.createElement("option");
+    opt.value = preset;
+    dl.appendChild(opt);
+  }
+  box.appendChild(dl);
+
+  if (!list.length) {
+    const empty = _el("div", "", "No external identifiers linked. Click + Add ID (e.g. slack, teams, github, steam, eos).");
+    empty.style.cssText = "font-size:0.73rem;color:var(--muted);";
+    box.appendChild(empty);
+  } else {
+    list.forEach((row, idx) => {
+      const rEl = _el("div", "ident-ext-id-row");
+      rEl.style.cssText = "display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:6px;align-items:center;";
+      const kInp = document.createElement("input");
+      kInp.type = "text";
+      kInp.className = "ident-ext-key";
+      kInp.setAttribute("list", "ident-ext-key-presets");
+      kInp.placeholder = "provider (slack)";
+      kInp.value = String(row?.key || "");
+      kInp.style.cssText = "width:100%;box-sizing:border-box;font-family:monospace;font-size:0.74rem;padding:5px 7px;";
+      kInp.addEventListener("input", () => {
+        row.key = kInp.value;
+        if (typeof notifyChange === "function") notifyChange(list);
+      });
+      const vInp = document.createElement("input");
+      vInp.type = "text";
+      vInp.className = "ident-ext-val";
+      vInp.placeholder = "external user ID or handle";
+      vInp.value = String(row?.value || "");
+      vInp.style.cssText = "width:100%;box-sizing:border-box;font-family:monospace;font-size:0.74rem;padding:5px 7px;";
+      vInp.addEventListener("input", () => {
+        row.value = vInp.value;
+        if (typeof notifyChange === "function") notifyChange(list);
+      });
+      const rmBtn = _el("button", "btn btn-sm btn-ghost ident-ext-del", "×");
+      rmBtn.type = "button";
+      rmBtn.setAttribute("aria-label", `Remove external ID ${row?.key || idx + 1}`);
+      rmBtn.style.cssText = "padding:3px 7px;color:var(--status-danger);";
+      rmBtn.addEventListener("click", () => {
+        list.splice(idx, 1);
+        renderProfileExternalIdsSlot(slotEl, list, { isAdmin, notifyChange });
+        if (typeof notifyChange === "function") notifyChange(list);
+      });
+      rEl.appendChild(kInp);
+      rEl.appendChild(vInp);
+      rEl.appendChild(rmBtn);
+      box.appendChild(rEl);
+    });
+  }
+  slotEl.replaceChildren(box);
 }

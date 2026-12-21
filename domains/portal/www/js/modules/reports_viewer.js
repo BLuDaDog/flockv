@@ -3,8 +3,8 @@
 // 100% Pure DOM + Pure createElementNS SVG charts (strict CSP, Light/Dark tokens, air-gap safe).
 // Zero innerHTML/outerHTML, zero inline handlers, zero native dialogs, zero external chart libraries.
 
-import { showPortalToast, unwrapClientOrThrow } from "../crypto_edge.js?v=1796500048";
-import { createSvgIcon } from "../svg_icons.js?v=1796500048";
+import { showPortalToast, unwrapClientOrThrow } from "../crypto_edge.js?v=1796500051";
+import { createSvgIcon } from "../svg_icons.js?v=1796500051";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 export const CHART_PALETTE = [
@@ -35,10 +35,10 @@ function _svgEl(tag, attrs = {}) {
 }
 
 function _iconBtn(iconName, label, { className = "btn btn-sm btn-ghost", style = "", title = "", disabled = false, handleClick = null } = {}) {
-  const btn = _el("button", className);
+  const btn = _el("button", `${className} rep-icon-btn`.trim());
   btn.type = "button";
   btn.disabled = Boolean(disabled);
-  btn.style.cssText = `display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex-shrink:0;${style}`;
+  if (style) btn.style.cssText = style;
   if (title) btn.title = title;
   if (iconName) {
     const ico = createSvgIcon(iconName, { size: 13 });
@@ -607,7 +607,7 @@ export function createReportsViewerModule({ client, bus }) {
     const rawRows = reportResult && tableDef.rows_key ? (reportResult[tableDef.rows_key] || []) : [];
 
     // Detail Header
-    const hdr = _el("div", "flock-sticky-hdr flock-pane-hdr--detail");
+    const hdr = _el("div", "flock-sticky-hdr flock-pane-hdr--detail rep-detail-hdr");
     hdr.style.cssText = "margin:0;padding:8px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--border);background:var(--bg-panel);";
     const hLeft = _el("div");
     hLeft.style.cssText = "display:flex;flex-direction:column;gap:2px;flex:1 1 220px;min-width:0;";
@@ -639,7 +639,6 @@ export function createReportsViewerModule({ client, bus }) {
     hdr.appendChild(hLeft);
 
     const actions = _el("div", "rep-actions");
-    actions.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;max-width:100%;";
     if (exportFormats.includes("csv")) {
       actions.appendChild(_iconBtn("download", "Export CSV", {
         className: "btn btn-sm btn-ghost rep-export-csv-btn",

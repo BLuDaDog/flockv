@@ -602,69 +602,92 @@ export class EdgeClient {
     this.portalConfig = { default_shell: shell, default_theme: theme, brand_accent: accent };
   }
 
-  async initAuth() {
+  async initAuth(opts = {}) {
     this._authInitialized = true;
-    try {
-      const res = await fetch("/auth/oidc/session", {
-        method: "GET",
-        credentials: "same-origin",
-        cache: "no-store"
-      });
-      if (res.status === 404) {
-        this.authMode = "schnorr";
-        this.serverAuthMode = "schnorr";
-        this.oidcEnabled = false;
-        this.disableLegacySchnorr = false;
-        this.csrfToken = "";
-        this.sessionSuite = "";
-        this.initOrRestoreKeypair();
-        return { authMode: this.authMode, authenticated: true };
-      }
-      if (res.ok) {
-        const data = await res.json();
-        this.serverAuthMode = String(data?.auth_mode || "schnorr").trim().toLowerCase();
-        this.oidcEnabled = Boolean(data?.oidc_enabled);
-        this.disableLegacySchnorr = Boolean(data?.disable_legacy_schnorr);
-        this._applyPortalConfig(data);
-        if (data?.authenticated) {
-          this.authMode = "oidc";
-          this.csrfToken = String(data.csrf_token || "");
-          this.sessionSuite = String(data.suite || "");
-          if (data.principal_id) this.principalId = data.principal_id;
-          if (data.role) this.role = data.role;
-          if (data.display_name) this.displayName = data.display_name;
-          if (data.ui_prefs && typeof data.ui_prefs === "object" && !Array.isArray(data.ui_prefs)) {
-            this.uiPrefs = data.ui_prefs;
-          } else {
-            this.uiPrefs = null;
-          }
-          return {
-            authMode: this.authMode,
-            authenticated: true,
-            principalId: this.principalId,
-            role: this.role,
-            displayName: this.displayName,
-            suite: this.sessionSuite,
-            uiPrefs: this.uiPrefs,
-            portalConfig: this.portalConfig
-          };
-        }
-        this.uiPrefs = null;
-        if (this.disableLegacySchnorr) {
-          this.authMode = "unauthenticated";
+    const retryDelays = Array.isArray(opts?.retryDelaysMs) ? opts.retryDelaysMs : [250, 600];
+    const maxAttempts = retryDelays.length + 1;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const res = await fetch("/auth/oidc/session", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store"
+        });
+        if (res.status === 404) {
+          this.authMode = "schnorr";
+          this.serverAuthMode = "schnorr";
+          this.oidcEnabled = false;
+          this.disableLegacySchnorr = false;
           this.csrfToken = "";
           this.sessionSuite = "";
-          this.principalId = "guest";
-          this.role = "guest";
-          return { authMode: this.authMode, authenticated: false };
+          this.initOrRestoreKeypair();
+          return { authMode: this.authMode, authenticated: true };
         }
-        this.authMode = "schnorr";
-        this.csrfToken = "";
-        this.sessionSuite = "";
-        this.initOrRestoreKeypair();
-        return { authMode: this.authMode, authenticated: true };
+        if (res.status === 502 || res.status === 503 || res.status === 504) {
+          if (attempt < retryDelays.length) {
+            const delayMs = Number(retryDelays[attempt]) || 0;
+            if (delayMs > 0) {
+              await new Promise((resolve) => setTimeout(resolve, delayMs));
+            }
+            continue;
+          }
+          break;
+        }
+        if (res.ok) {
+          const data = await res.json();
+          this.serverAuthMode = String(data?.auth_mode || "schnorr").trim().toLowerCase();
+          this.oidcEnabled = Boolean(data?.oidc_enabled);
+          this.disableLegacySchnorr = Boolean(data?.disable_legacy_schnorr);
+          this._applyPortalConfig(data);
+          if (data?.authenticated) {
+            this.authMode = "oidc";
+            this.csrfToken = String(data.csrf_token || "");
+            this.sessionSuite = String(data.suite || "");
+            if (data.principal_id) this.principalId = data.principal_id;
+            if (data.role) this.role = data.role;
+            if (data.display_name) this.displayName = data.display_name;
+            if (data.ui_prefs && typeof data.ui_prefs === "object" && !Array.isArray(data.ui_prefs)) {
+              this.uiPrefs = data.ui_prefs;
+            } else {
+              this.uiPrefs = null;
+            }
+            return {
+              authMode: this.authMode,
+              authenticated: true,
+              principalId: this.principalId,
+              role: this.role,
+              displayName: this.displayName,
+              suite: this.sessionSuite,
+              uiPrefs: this.uiPrefs,
+              portalConfig: this.portalConfig
+            };
+          }
+          this.uiPrefs = null;
+          if (this.disableLegacySchnorr) {
+            this.authMode = "unauthenticated";
+            this.csrfToken = "";
+            this.sessionSuite = "";
+            this.principalId = "guest";
+            this.role = "guest";
+            return { authMode: this.authMode, authenticated: false };
+          }
+          this.authMode = "schnorr";
+          this.csrfToken = "";
+          this.sessionSuite = "";
+          this.initOrRestoreKeypair();
+          return { authMode: this.authMode, authenticated: true };
+        }
+        break;
+      } catch (_) {
+        if (attempt < retryDelays.length) {
+          const delayMs = Number(retryDelays[attempt]) || 0;
+          if (delayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+          }
+          continue;
+        }
       }
-    } catch (_) {}
+    }
     this.authMode = "unauthenticated";
     this.csrfToken = "";
     this.sessionSuite = "";
@@ -694,11 +717,26 @@ export class EdgeClient {
     return { type: frameType, ...this.signWsHandshake(target) };
   }
 
-  loginOidc(returnTo = null) {
+  loginOidc(returnTo = null, inviteToken = null) {
     if (typeof window === "undefined") return;
     const rawRet = returnTo || ((window.location.pathname || "/") + (window.location.search || "") + (window.location.hash || ""));
-    const safeRet = rawRet.startsWith("/") && !rawRet.startsWith("//") && !rawRet.startsWith("/\\") ? rawRet : "/";
-    window.location.assign(`/auth/oidc/login?return_to=${encodeURIComponent(safeRet)}`);
+    let safeRet = rawRet.startsWith("/") && !rawRet.startsWith("//") && !rawRet.startsWith("/\\") ? rawRet : "/";
+    try {
+      const parsed = new URL(safeRet, "https://local.invalid");
+      if (parsed.searchParams.has("invite")) {
+        parsed.searchParams.delete("invite");
+      }
+      if (parsed.searchParams.has("auth_error")) {
+        parsed.searchParams.delete("auth_error");
+      }
+      safeRet = `${parsed.pathname || "/"}${parsed.search || ""}${parsed.hash || ""}`;
+    } catch (_) {}
+    const cleanInvite = typeof inviteToken === "string" ? inviteToken.trim() : "";
+    let loginUrl = `/auth/oidc/login?return_to=${encodeURIComponent(safeRet)}`;
+    if (cleanInvite) {
+      loginUrl += `&invite=${encodeURIComponent(cleanInvite)}`;
+    }
+    window.location.assign(loginUrl);
   }
 
   async logoutOidc() {
@@ -824,7 +862,7 @@ export class EdgeClient {
     };
   }
 
-  async _callInternal(path, body = {}) {
+  async _callInternal(path, body = {}, _csrfRetried = false) {
     const cleanPath = path.replace(/^\//, "").replace(/\./g, "/");
     const target = cleanPath.replace(/\//g, ".");
     if (this.authMode === "unauthenticated") {
@@ -832,6 +870,8 @@ export class EdgeClient {
     }
     const payload = { ...body };
     let res;
+    let preParsed = null;
+    let hasPreParsed = false;
     if (this.authMode === "oidc") {
       res = await fetch(`/api/edge/${cleanPath}`, {
         method: "POST",
@@ -849,6 +889,19 @@ export class EdgeClient {
         this.role = "guest";
         if (typeof this._onSessionExpired === "function") {
           try { this._onSessionExpired(); } catch (_) {}
+        }
+      } else if (res.status === 403 && !_csrfRetried) {
+        try {
+          preParsed = await res.json();
+          hasPreParsed = true;
+        } catch (_) {
+          preParsed = null;
+        }
+        if (String(preParsed?.error || "").toLowerCase().includes("csrf")) {
+          await this.initAuth();
+          if (this.authMode === "oidc" && Boolean(this.csrfToken)) {
+            return this._callInternal(path, body, true);
+          }
         }
       }
     } else {
@@ -902,7 +955,7 @@ export class EdgeClient {
       return out;
     }
     try {
-      const parsed = await res.json();
+      const parsed = hasPreParsed ? preParsed : await res.json();
       if (!res.ok || (parsed && (parsed.status === "error" || parsed.status === "failed" || parsed.error))) {
         const msg = parsed?.error || parsed?.message || `Edge call failed (${res.status})`;
         recordClientError({ source: "edge", endpoint: cleanPath, status: res.status, message: msg });

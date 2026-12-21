@@ -119,6 +119,7 @@ PORTABLE_STRING_SETTINGS: dict[str, str] = {
     "gameserver.engines_host_dir": "${FLOCK_HOST_ROOT}/data/gameserver",
     "identity.auth_mode": "schnorr",
     "identity.active_auth_provider": "identity.provider.oidc_default",
+    "system.pack_registry_url": "",
 }
 
 KEPT_USERS = {
@@ -1492,6 +1493,13 @@ def cmd_release(argv: list[str]) -> None:
                 raise RuntimeError(f"Non-Core item leaked into release_bundle.json[{sec}]: {item.get('class_path')} (domain={item.get('domain')})")
             if item.get("pack_seal") is not None:
                 raise RuntimeError(f"Sealed pack item leaked into release_bundle.json[{sec}]: {item.get('class_path')}")
+    for s_item in bundle.get("settings") or []:
+        s_cp = s_item.get("class_path")
+        if s_cp in PORTABLE_STRING_SETTINGS and isinstance(s_item.get("data"), dict):
+            s_item["data"]["value"] = PORTABLE_STRING_SETTINGS[s_cp]
+    reg_entries = [s for s in (bundle.get("settings") or []) if s.get("class_path") == "system.pack_registry_url"]
+    if reg_entries and (reg_entries[0].get("data") or {}).get("value") != "":
+        raise RuntimeError("release_bundle.json must scrub system.pack_registry_url to empty string for air-gap safety")
     bundle_txt = json.dumps(bundle, indent=2, sort_keys=True) + "\n"
     bundle_path.write_text(bundle_txt, encoding="utf-8")
     print(

@@ -13,15 +13,15 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500048";
-import { createTreeNavigator } from "../tree_navigator.js?v=1796500048";
+} from "../crypto_edge.js?v=1796500051";
+import { createTreeNavigator } from "../tree_navigator.js?v=1796500051";
 import {
   attachFileDropZone,
   formatByteSize,
   readDroppedFile,
   saveStagedToRoom,
   showUploadToast
-} from "./file_drop_utils.js?v=1796500048";
+} from "./file_drop_utils.js?v=1796500051";
 import {
   clearArtifactCaches,
   fetchArtifact,
@@ -30,16 +30,16 @@ import {
   markArtifactDeleted,
   primeImageUrl,
   toRenderableMediaUrl
-} from "./artifact_cache.js?v=1796500048";
-import { formatTrackerTicketCardHtml } from "./tracker_board.js?v=1796500048";
-import { renderInstalledTrustTab, renderRegistryTab } from "./package_manager_tabs.js?v=1796500048";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500048";
+} from "./artifact_cache.js?v=1796500051";
+import { formatTrackerTicketCardHtml } from "./tracker_board.js?v=1796500051";
+import { openUninstallDomainModal, renderInstalledTrustTab, renderRegistryTab } from "./package_manager_tabs.js?v=1796500051";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500051";
 import {
   renderChatMarkdownToFragment,
   uiConfirm,
   uiPrompt,
   uiToast
-} from "../ui_chrome.js?v=1796500048";
+} from "../ui_chrome.js?v=1796500051";
 
 const _seenWsMessageIds = new Set();
 
@@ -3991,7 +3991,7 @@ export function createUiControlPanelModule({ client, bus }) {
 
 // ui.system.class_explorer now lives in ./class_explorer.js (Graph & LCA Navigator + virtual-schema query builder).
 // Re-exported here so existing imports of createClassExplorerModule from core_rooms_admin.js keep working.
-export { createClassExplorerModule } from "./class_explorer.js?v=1796500048";
+export { createClassExplorerModule } from "./class_explorer.js?v=1796500051";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 6. ui.system.package_manager (Admin Package v2 Exporter & Scoped Sync Manager)
@@ -4344,10 +4344,50 @@ export function createPackageManagerModule({ client, bus }) {
       bus?.emit("workflow:catalog:refresh");
       bus?.emit("identity:updated", {});
       bus?.emit("ui_modules:updated");
-      await Promise.all([loadInstalledTrust(), refreshLiveCatalog()]);
+      const tasks = [loadInstalledTrust(), refreshLiveCatalog()];
+      if (registryData) tasks.push(loadRegistryIndex());
+      await Promise.all(tasks);
     } catch (err) {
       const msg = err?.message || `Failed uninstalling pack ${packId}`;
       showPortalToast(msg, true);
+    }
+  }
+
+  async function handleUninstallDomain(domObj) {
+    const domSlug = String(domObj?.domain || "").trim().toLowerCase();
+    if (!domSlug) return;
+    const fromInstalled = Array.isArray(installedData?.unsealed_domains)
+      ? installedData.unsealed_domains.find((d) => String(d?.domain || "").toLowerCase() === domSlug)
+      : null;
+    const fromRegistry = (registryData?.installed_unsealed_meta && typeof registryData.installed_unsealed_meta === "object")
+      ? registryData.installed_unsealed_meta[domSlug]
+      : null;
+    const meta = fromInstalled || domObj || fromRegistry || {};
+    const decision = await openUninstallDomainModal({
+      domain: domSlug,
+      nodeCount: meta.node_count ?? fromRegistry?.node_count ?? 0,
+      dataRecordCount: meta.data_record_count ?? fromRegistry?.data_record_count ?? 0,
+      workerCount: meta.worker_count ?? fromRegistry?.worker_count ?? 0,
+    });
+    if (!decision || !decision.confirmed) return;
+    try {
+      const resp = await client.call("system/package/uninstall_domain", {
+        domain: domSlug,
+        confirm_domain: domSlug,
+        purge_data_records: Boolean(decision.purgeDataRecords),
+      });
+      const out = unwrapClientOrThrow(client, resp) || {};
+      const workerMsg = out.running_workers_notice ? ` ${out.running_workers_notice}` : "";
+      showPortalToast(`Uninstalled domain "${domSlug}" (${out.removed_nodes ?? 0} nodes, ${out.removed_data_records ?? 0} records).${workerMsg}`);
+      importStatusMsg = `Uninstalled domain ${domSlug}.`;
+      bus?.emit("workflow:catalog:refresh");
+      bus?.emit("identity:updated", {});
+      bus?.emit("ui_modules:updated");
+      const tasks = [loadInstalledTrust(), refreshLiveCatalog()];
+      if (registryData) tasks.push(loadRegistryIndex());
+      await Promise.all(tasks);
+    } catch (err) {
+      showPortalToast(err?.message || `Failed uninstalling domain ${domSlug}`, true);
     }
   }
 
@@ -4375,6 +4415,7 @@ export function createPackageManagerModule({ client, bus }) {
       error: installedError,
       onRefresh: () => loadInstalledTrust(),
       onUninstallPack: (pk) => handleUninstallPack(pk),
+      onUninstallDomain: (dom) => handleUninstallDomain(dom),
       onQuickExportDomain: (dom) => handleQuickExportDomain(dom),
       onCopyCommand: (cmd, label) => copyCliCommand(cmd, label)
     });
@@ -4424,10 +4465,14 @@ export function createPackageManagerModule({ client, bus }) {
       },
       onRefresh: () => loadRegistryIndex(),
       onOpenSettings: (settingCp) => {
+        bus?.setState?.("pendingClassSelect", settingCp);
         bus?.switchToModuleTab?.("ui.system.class_explorer", "system_ops");
         setTimeout(() => bus?.emit("class_explorer:select", settingCp), 60);
       },
-      onFetchAndPreview: (pk) => handleRegistryFetchAndPreview(pk)
+      onFetchAndPreview: (pk) => handleRegistryFetchAndPreview(pk),
+      onUninstallPack: (pk) => handleUninstallPack(pk),
+      onUninstallDomain: (dom) => handleUninstallDomain(dom),
+      onManageInstalled: () => switchTab("installed")
     });
   }
 

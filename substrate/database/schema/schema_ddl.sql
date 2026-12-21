@@ -3729,6 +3729,166 @@ $_$;
 
 
 --
+-- Name: fn_package_uninstall_domain(text, boolean, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE OR REPLACE FUNCTION public.fn_package_uninstall_domain(p_domain text, p_purge_data_records boolean, p_actor text) RETURNS jsonb
+    LANGUAGE plpgsql
+    AS $_$
+DECLARE
+    v_dom text := lower(btrim(COALESCE(p_domain, '')));
+    v_actor text := COALESCE(NULLIF(btrim(COALESCE(p_actor, '')), ''), 'system');
+    v_core_domains constant text[] := ARRAY[
+        'cognition','database','docs','ekv','http','hypervisor','identity',
+        'inference','room','sdlc','system','tracker','web','workflow'
+    ]::text[];
+    v_cps text[] := ARRAY[]::text[];
+    v_sealed_cnt integer := 0;
+    v_ext_deps text[] := ARRAY[]::text[];
+    v_rec_count bigint := 0;
+    v_rec_classes text[] := ARRAY[]::text[];
+    v_workers text[] := ARRAY[]::text[];
+    v_removed_records bigint := 0;
+    v_removed_nodes integer := 0;
+    v_prev_hash text := '';
+    v_entry_id text;
+    v_ts double precision := EXTRACT(EPOCH FROM clock_timestamp());
+    v_payload jsonb;
+    v_hash text;
+    v_workers_notice text := '';
+    v_disk_notice text := '';
+BEGIN
+    IF v_dom = '' OR v_dom !~ '^[a-z][a-z0-9_]{1,47}$' THEN
+        RAISE EXCEPTION '[1004] Invalid domain slug ''%'': must match ^[a-z][a-z0-9_]{1,47}$.', v_dom;
+    END IF;
+
+    PERFORM pg_advisory_xact_lock(hashtext('uninstall_domain:' || v_dom));
+
+    IF v_dom = ANY(v_core_domains) THEN
+        RAISE EXCEPTION '[1005] Domain ''%'' is one of the 14 Core domains and cannot be uninstalled.', v_dom;
+    END IF;
+
+    SELECT COALESCE(array_agg(cn.class_path ORDER BY cn.class_path), ARRAY[]::text[])
+    INTO v_cps
+    FROM public.catalog_nodes cn
+    WHERE cn.domain = v_dom;
+
+    IF COALESCE(array_length(v_cps, 1), 0) = 0 THEN
+        RAISE EXCEPTION '[1004] Domain ''%'' has no installed catalog nodes.', v_dom;
+    END IF;
+
+    SELECT COUNT(*)::int
+    INTO v_sealed_cnt
+    FROM public.catalog_nodes cn
+    WHERE cn.domain = v_dom
+      AND (
+          cn.pack_seal IS NOT NULL
+          OR EXISTS (
+              SELECT 1 FROM public.pack_installs pi
+              WHERE jsonb_exists(pi.node_list, cn.class_path)
+          )
+      );
+
+    IF v_sealed_cnt > 0 THEN
+        RAISE EXCEPTION '[1005] Domain ''%'' owns % sealed pack node(s); use system.package.uninstall_pack instead.', v_dom, v_sealed_cnt;
+    END IF;
+
+    SELECT COALESCE(array_agg(sub.class_path), ARRAY[]::text[])
+    INTO v_ext_deps
+    FROM (
+        SELECT cn.class_path
+        FROM public.catalog_nodes cn
+        WHERE cn.domain <> v_dom
+          AND cn.parent_class_path = ANY(v_cps)
+        ORDER BY cn.class_path
+        LIMIT 5
+    ) sub;
+
+    IF COALESCE(array_length(v_ext_deps, 1), 0) > 0 THEN
+        RAISE EXCEPTION '[1005] Domain ''%'' cannot be uninstalled because external nodes depend on it: [%].', v_dom, array_to_string(v_ext_deps, ', ');
+    END IF;
+
+    SELECT
+        COUNT(*)::bigint,
+        COALESCE(array_agg(DISTINCT dr.class_path ORDER BY dr.class_path), ARRAY[]::text[])
+    INTO v_rec_count, v_rec_classes
+    FROM public.data_records dr
+    WHERE dr.domain = v_dom OR dr.class_path = ANY(v_cps);
+
+    IF v_rec_count > 0 AND NOT COALESCE(p_purge_data_records, false) THEN
+        RAISE EXCEPTION '[1005] Domain ''%'' still has % saved data_records across [%]. Export/back up first or pass purge_data_records=true to delete both nodes and records.',
+            v_dom, v_rec_count, array_to_string(v_rec_classes, ', ');
+    END IF;
+
+    SELECT COALESCE(array_agg(cn.class_path ORDER BY cn.class_path), ARRAY[]::text[])
+    INTO v_workers
+    FROM public.catalog_nodes cn
+    WHERE cn.domain = v_dom AND cn.kind = 'worker';
+
+    IF COALESCE(p_purge_data_records, false) THEN
+        DELETE FROM public.data_records dr
+        WHERE dr.domain = v_dom OR dr.class_path = ANY(v_cps);
+        GET DIAGNOSTICS v_removed_records = ROW_COUNT;
+    END IF;
+
+    DELETE FROM public.catalog_edges ce
+    WHERE ce.target_class_path = ANY(v_cps)
+      AND NOT public.fn_is_sealed_node(ce.source_class_path);
+
+    DELETE FROM public.catalog_nodes cn
+    WHERE cn.domain = v_dom
+      AND cn.pack_seal IS NULL;
+    GET DIAGNOSTICS v_removed_nodes = ROW_COUNT;
+
+    SELECT COALESCE(al.entry_hash, '')
+    INTO v_prev_hash
+    FROM public.audit_ledger al
+    ORDER BY al.timestamp DESC, al.entry_id DESC
+    LIMIT 1;
+
+    v_entry_id := 'aud_dom_' || replace(uuid_generate_v4()::text, '-', '');
+    v_payload := jsonb_build_object(
+        'domain', v_dom,
+        'removed_nodes', v_removed_nodes,
+        'removed_data_records', v_removed_records,
+        'purge_data_records', COALESCE(p_purge_data_records, false),
+        'running_workers', to_jsonb(v_workers)
+    );
+    v_hash := encode(
+        sha256(convert_to(v_entry_id || '|' || v_actor || '|PACK_DOMAIN_UNINSTALLED|' || v_dom || '|' || v_payload::text || '|' || btrim(COALESCE(v_prev_hash, '')), 'UTF8')),
+        'hex'
+    );
+    INSERT INTO public.audit_ledger (entry_id, timestamp, actor_principal_id, action, resource, payload, prev_hash, entry_hash)
+    VALUES (
+        v_entry_id,
+        v_ts,
+        v_actor,
+        'PACK_DOMAIN_UNINSTALLED',
+        v_dom,
+        v_payload,
+        CASE WHEN btrim(COALESCE(v_prev_hash, '')) <> '' THEN rpad(substr(btrim(v_prev_hash), 1, 64), 64, '0') ELSE NULL END,
+        rpad(substr(v_hash, 1, 64), 64, '0')
+    );
+
+    IF COALESCE(array_length(v_workers, 1), 0) > 0 THEN
+        v_workers_notice := 'Removed worker definitions (' || array_to_string(v_workers, ', ') || '). Any already-running containers for these workers must be stopped manually in Containers & Hosts or via CLI.';
+    END IF;
+    v_disk_notice := 'Host files on disk (e.g. domains/' || v_dom || '/ or packs/' || v_dom || '/) are never deleted by database uninstall.';
+
+    RETURN jsonb_build_object(
+        'status', 'uninstalled',
+        'domain', v_dom,
+        'removed_nodes', v_removed_nodes,
+        'removed_data_records', v_removed_records,
+        'running_workers', to_jsonb(v_workers),
+        'running_workers_notice', v_workers_notice,
+        'disk_files_notice', v_disk_notice
+    );
+END;
+$_$;
+
+
+--
 -- Name: fn_package_uninstall_pack(text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
