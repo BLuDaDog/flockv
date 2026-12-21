@@ -1,7 +1,7 @@
 // Shared Pure-DOM Portal Chrome, Dialogs, Sticky Headers, Large Editor Modal & Chat Markdown
 // Strict CSP, zero inline handlers, pure DOM node construction throughout.
 
-import { createSvgIcon } from "./svg_icons.js?v=1796500051";
+import { createSvgIcon } from "./svg_icons.js?v=1796500052";
 
 let _lastActiveFocusEl = null;
 

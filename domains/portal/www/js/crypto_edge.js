@@ -739,7 +739,8 @@ export class EdgeClient {
     window.location.assign(loginUrl);
   }
 
-  async logoutOidc() {
+  async logoutOidc(opts = {}) {
+    const skipIdpRedirect = Boolean(opts && opts.skipIdpRedirect);
     const res = await fetch("/auth/oidc/logout", {
       method: "POST",
       credentials: "same-origin",
@@ -757,7 +758,7 @@ export class EdgeClient {
     this.principalId = "guest";
     this.role = "guest";
     if (typeof window !== "undefined") {
-      if (isSafeHttpsLogoutUrl(data?.end_session_url)) {
+      if (!skipIdpRedirect && isSafeHttpsLogoutUrl(data?.end_session_url)) {
         window.location.assign(String(data.end_session_url).trim());
       } else if (typeof window.location?.reload === "function") {
         window.location.reload();

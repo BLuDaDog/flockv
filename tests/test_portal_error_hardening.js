@@ -13,7 +13,7 @@ import {
   uiConfirm,
   uiPrompt,
   uiToast
-} from "../domains/portal/www/js/ui_chrome.js?v=1796500051";
+} from "../domains/portal/www/js/ui_chrome.js?v=1796500052";
 import {
   EdgeClient,
   isSafeHttpsLogoutUrl,
@@ -26,14 +26,14 @@ import {
   recordClientError,
   getClientErrorBuffer,
   clearClientErrorBuffer
-} from "../domains/portal/www/js/crypto_edge.js?v=1796500051";
-import { EventBus, WorkspaceManager } from "../domains/portal/www/js/workspace_manager.js?v=1796500051";
+} from "../domains/portal/www/js/crypto_edge.js?v=1796500052";
+import { EventBus, WorkspaceManager } from "../domains/portal/www/js/workspace_manager.js?v=1796500052";
 import {
   inferComponentFromContext,
   buildReportPayload,
   formatTrackerTicketCardHtml,
   createTrackerDetailModule
-} from "../domains/portal/www/js/modules/tracker_board.js?v=1796500051";
+} from "../domains/portal/www/js/modules/tracker_board.js?v=1796500052";
 import {
   groupContractsByDomain,
   buildDataQueryPayload,
@@ -56,13 +56,13 @@ import {
   renderFeedSubscriptionPreviewNode,
   resolveArtifactContract,
   resolveButtonParams
-} from "../domains/portal/www/js/modules/group_a_rooms_files.js?v=1796500051";
+} from "../domains/portal/www/js/modules/group_a_rooms_files.js?v=1796500052";
 import {
   artifactNeedsHydration,
   primeArtifact,
   getCachedArtifact,
   clearArtifactCaches
-} from "../domains/portal/www/js/modules/artifact_cache.js?v=1796500051";
+} from "../domains/portal/www/js/modules/artifact_cache.js?v=1796500052";
 import {
   createClassExplorerModule,
   resolveClassNodePath,
@@ -70,7 +70,7 @@ import {
   buildHolisticModeSavePayload,
   mountHolisticModeEditor,
   getStarterDataTemplate
-} from "../domains/portal/www/js/modules/class_explorer.js?v=1796500051";
+} from "../domains/portal/www/js/modules/class_explorer.js?v=1796500052";
 import {
   LOCAL_INFERENCE_BACKENDS,
   CLOUD_INFERENCE_BACKENDS,
@@ -85,11 +85,11 @@ import {
   createCognitiveProfileListModule,
   createCognitiveProfileEditorModule,
   createPersonaMechanicsModule
-} from "../domains/portal/www/js/modules/group_c_identity_cognition.js?v=1796500051";
+} from "../domains/portal/www/js/modules/group_c_identity_cognition.js?v=1796500052";
 import {
   createCognitiveEngineListModule,
   createCognitiveEngineEditorModule
-} from "../domains/portal/www/js/modules/cognition_engines.js?v=1796500051";
+} from "../domains/portal/www/js/modules/cognition_engines.js?v=1796500052";
 import {
   isInferenceRoutingSetting,
   isTextGenerationProfile,
@@ -101,7 +101,7 @@ import {
   validateWorkpoolForm,
   createWorkpoolListModule,
   createWorkpoolEditorModule
-} from "../domains/portal/www/js/modules/cognition_workpools.js?v=1796500051";
+} from "../domains/portal/www/js/modules/cognition_workpools.js?v=1796500052";
 import {
   SDLC_STATUS_META,
   SDLC_POLLING_STATUSES,
@@ -112,17 +112,17 @@ import {
   mapTrackerComponentToDomain,
   createSdlcJobsModule,
   createSdlcDetailModule
-} from "../domains/portal/www/js/modules/sdlc_studio.js?v=1796500051";
+} from "../domains/portal/www/js/modules/sdlc_studio.js?v=1796500052";
 import {
   buildTestRunDefaultContext
-} from "../domains/portal/www/js/modules/group_b_workflows.js?v=1796500051";
+} from "../domains/portal/www/js/modules/group_b_workflows.js?v=1796500052";
 import {
   resolveWorkflowCallTarget,
   resolveWorkflowCallInputs,
   setWorkflowCallInput,
   setWorkflowCallTarget,
   validateWorkflowStep
-} from "../domains/portal/www/js/modules/wf_inspector_monitors.js?v=1796500051";
+} from "../domains/portal/www/js/modules/wf_inspector_monitors.js?v=1796500052";
 import {
   isCloudCognitiveProfile,
   buildVirtualEngineSatellites,
@@ -133,12 +133,12 @@ import {
   createChatStreamModule,
   createSanctuaryWingmanModule,
   dispatchPortalWsEvent
-} from "../domains/portal/www/js/modules/core_rooms_admin.js?v=1796500051";
+} from "../domains/portal/www/js/modules/core_rooms_admin.js?v=1796500052";
 import {
   isJsonSchemaObject,
   unwrapSchemaProperties,
   wrapSchemaProperties
-} from "../domains/portal/www/js/modules/wf_inspector_monitors.js?v=1796500051";
+} from "../domains/portal/www/js/modules/wf_inspector_monitors.js?v=1796500052";
 
 function listPortalFiles() {
   const out = [path.resolve("domains/portal/www/index.html")];
@@ -230,7 +230,7 @@ test("Static guard: uniform cache-busters, zero bare await calls, zero unhardene
       if (/\?v=/.test(line)) {
         assert.match(
           line,
-          /\?v=1796500051\b/,
+          /\?v=1796500052\b/,
           `Stale cache-buster at ${rel}:${i + 1}: ${line.trim()}`
         );
       }
@@ -1582,7 +1582,7 @@ test("Batch 5B: SDLC Studio Helpers, Tracker Build Button & Cloud allowed_hosts 
   const sdlcSrc = fs.readFileSync(path.resolve("domains/portal/www/js/modules/sdlc_studio.js"), "utf8");
   assert.ok(!/\bon(click|change|input|submit|blur|focus)=/i.test(sdlcSrc), "sdlc_studio.js must have zero inline handlers");
   assert.ok(!/(32B|14B|Qwen)/i.test(sdlcSrc), "sdlc_studio.js must remain model-agnostic");
-  assert.ok(sdlcSrc.includes("?v=1796500051"));
+  assert.ok(sdlcSrc.includes("?v=1796500052"));
 
   const trackerSrc = fs.readFileSync(path.resolve("domains/portal/www/js/modules/tracker_board.js"), "utf8");
   assert.ok(trackerSrc.includes('id="td-build-wf-btn"'));
@@ -1883,7 +1883,7 @@ test("Batch 5B live hotfix: WebSocket SDLC_JOB_UPDATED & APPROVAL_RESOLVED sync 
   }
 });
 
-test("Batch 5B live hotfix: Workflow Studio JSON Schema unwrapping, Disabled/Enable controls, and ?v=1796500051 wiring", () => {
+test("Batch 5B live hotfix: Workflow Studio JSON Schema unwrapping, Disabled/Enable controls, and ?v=1796500052 wiring", () => {
   const jsonSchema = {
     type: "object",
     required: ["ticket_key"],
@@ -1939,7 +1939,7 @@ test("Batch 5B live hotfix: Workflow Studio JSON Schema unwrapping, Disabled/Ena
   ]) {
     assert.ok(!/\bon(click|change|input|submit|blur|focus)=/i.test(src), `${label} must have zero inline handlers`);
     assert.ok(!/(\b(32B|14B)\b|Qwen)/i.test(src), `${label} must remain model-agnostic`);
-    assert.ok(src.includes("?v=1796500051"), `${label} must use cache-buster ?v=1796500051`);
+    assert.ok(src.includes("?v=1796500052"), `${label} must use cache-buster ?v=1796500052`);
   }
 });
 
@@ -2213,7 +2213,7 @@ test("Batch 5D: Cognitive Workpools split UI helpers, text-only member filter, m
   assert.ok(regSrc.includes('"ui.cognition.workpool_list"'));
   assert.ok(regSrc.includes('"ui.cognition.workpool_editor"'));
   assert.ok(!regSrc.includes('"ui.cognition.workpools"'));
-  assert.ok(regSrc.includes("cognition_workpools.js?v=1796500051"));
+  assert.ok(regSrc.includes("cognition_workpools.js?v=1796500052"));
   assert.ok(wsSrc.includes('{ class_path: "ui.cognition.workpool_list", slot: "left" }'));
   assert.ok(wsSrc.includes('{ class_path: "ui.cognition.workpool_editor", slot: "center" }'));
   assert.ok(wsSrc.includes("focusWorkpoolEditor"));
@@ -2906,7 +2906,7 @@ test("Intra-slot panel order persistence: header ▲/▼ controls, movePanelToSl
   const wmSrc = fs.readFileSync(path.resolve("domains/portal/www/js/workspace_manager.js"), "utf8");
   assert.ok(!/\bon(click|change|input|submit|blur|focus)=/i.test(wmSrc), "workspace_manager.js must have zero inline handlers");
   assert.ok(wmSrc.includes('const isBottomWide = ws.panels.some(p => p.mode !== "floating" && p.slot === "bottom" && p.wide);'), "isBottomWide contract must remain intact");
-  assert.ok(wmSrc.includes("?v=1796500051"), "workspace_manager.js must use cache-buster ?v=1796500051");
+  assert.ok(wmSrc.includes("?v=1796500052"), "workspace_manager.js must use cache-buster ?v=1796500052");
   assert.ok(wmSrc.includes("movePanelToSlot(") && wmSrc.includes("movePanelInSlot(") && wmSrc.includes("getDockedPanelsInSlot("));
 });
 
@@ -3388,14 +3388,14 @@ test("llama_cpp Cognitive Profile payload validation and pure-DOM backend visibi
   }
 });
 
-test("Batch 1 (#95, #109): Portal destructive confirmations, WAN News/Legislation pagination UI, & ?v=1796500051", async () => {
-  // 1. Uniform ?v=1796500051 across Portal HTML & JS + news/legislation WAN cache busters
+test("Batch 1 (#95, #109): Portal destructive confirmations, WAN News/Legislation pagination UI, & ?v=1796500052", async () => {
+  // 1. Uniform ?v=1796500052 across Portal HTML & JS + news/legislation WAN cache busters
   for (const fp of listPortalFiles()) {
     const src = fs.readFileSync(fp, "utf8");
     assert.ok(!src.includes("1796500021"), `Stale ?v=1796500021 reference in ${fp}`);
   }
   const idxHtml = fs.readFileSync(path.resolve("domains/portal/www/index.html"), "utf8");
-  assert.ok(idxHtml.includes("portal_boot.js?v=1796500051"), "index.html must load portal_boot.js?v=1796500051");
+  assert.ok(idxHtml.includes("portal_boot.js?v=1796500052"), "index.html must load portal_boot.js?v=1796500052");
 
   // 2. Behavioral uiConfirm() check on Workpool delete (#wp-del-btn)
   const prevDoc = globalThis.document;
@@ -4702,7 +4702,7 @@ test("Batch 5 (#97): Pure-DOM Scheduled Task UI, ARTIFACTS_UPDATED relay, Schedu
   });
 
   // 4. Pure-DOM renderScheduledTaskPreviewNode + searchable combobox mountScheduledTaskFields + live ARTIFACTS_UPDATED refresh
-  const { renderScheduledTaskPreviewNode, mountScheduledTaskFields } = await import("../domains/portal/www/js/modules/group_a_rooms_files.js?v=1796500051");
+  const { renderScheduledTaskPreviewNode, mountScheduledTaskFields } = await import("../domains/portal/www/js/modules/group_a_rooms_files.js?v=1796500052");
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const { doc } = makeBatch3RealDom();
@@ -4914,12 +4914,12 @@ test("Batch 5 (#97): Pure-DOM Scheduled Task UI, ARTIFACTS_UPDATED relay, Schedu
   assert.ok(!dagSrc.includes("allow_in_glide") && !dagSrc.includes("schedule_execution_policy"), "Scheduled task engine must have zero mode-bleed tokens");
 });
 
-test("Batch 8A (INC-0001): Portal self-service display_name save defers local mutation & blocks non-admin npub/platform sends (?v=1796500051)", async () => {
-  // 1. Uniform ?v=1796500051 and zero ?v=1796500026 left in Portal HTML/JS
+test("Batch 8A (INC-0001): Portal self-service display_name save defers local mutation & blocks non-admin npub/platform sends (?v=1796500052)", async () => {
+  // 1. Uniform ?v=1796500052 and zero ?v=1796500026 left in Portal HTML/JS
   const idxHtml = fs.readFileSync(path.resolve("domains/portal/www/index.html"), "utf8");
   const bootSrc = fs.readFileSync(path.resolve("domains/portal/www/js/portal_boot.js"), "utf8");
   const idCogSrc = fs.readFileSync(path.resolve("domains/portal/www/js/modules/group_c_identity_cognition.js"), "utf8");
-  assert.ok(idxHtml.includes("portal_boot.js?v=1796500051"), "index.html must load portal_boot.js?v=1796500051");
+  assert.ok(idxHtml.includes("portal_boot.js?v=1796500052"), "index.html must load portal_boot.js?v=1796500052");
   assert.ok(!idxHtml.includes("1796500026") && !bootSrc.includes("1796500026") && !idCogSrc.includes("1796500026"));
 
   // 2. portal_boot.js must call unwrapClientOrThrow(client, saveResp) BEFORE client.setDisplayName(nameVal)
@@ -4941,7 +4941,7 @@ test("Batch 8A (INC-0001): Portal self-service display_name save defers local mu
   assert.ok(vcBlock.includes("Non-admin self-updates send only editable profile fields"), "non-admin self-edit must send only avatar_icon, avatar, tagline");
 
   // 4. Functional simulation of persistVisualCard for non-admin self-edit vs admin edit
-  const mod = await import(`../domains/portal/www/js/modules/group_c_identity_cognition.js?v=1796500051`);
+  const mod = await import(`../domains/portal/www/js/modules/group_c_identity_cognition.js?v=1796500052`);
   assert.ok(typeof mod.createPersonaVisualCardModule === "function");
   const prevDoc = globalThis.document;
   const { doc } = makeBatch3RealDom();
@@ -5023,14 +5023,14 @@ test("Batch 8A (INC-0001): Portal self-service display_name save defers local mu
   }
 });
 
-test("Batch 9A: Pure-DOM Sealed Pack Badges, PACK_TAMPERED WS Dispatch, Sealed Node Guards & ?v=1796500051", async () => {
-  // 1. Uniform ?v=1796500051 cache-buster across all Portal HTML/JS/CSS files (zero 1796500028)
+test("Batch 9A: Pure-DOM Sealed Pack Badges, PACK_TAMPERED WS Dispatch, Sealed Node Guards & ?v=1796500052", async () => {
+  // 1. Uniform ?v=1796500052 cache-buster across all Portal HTML/JS/CSS files (zero 1796500028)
   for (const fp of listPortalFiles()) {
     const src = fs.readFileSync(fp, "utf8");
     assert.ok(!src.includes("1796500028"), `Stale ?v=1796500028 reference in ${fp}`);
   }
   const idxHtml = fs.readFileSync(path.resolve("domains/portal/www/index.html"), "utf8");
-  assert.ok(idxHtml.includes("portal_boot.js?v=1796500051"));
+  assert.ok(idxHtml.includes("portal_boot.js?v=1796500052"));
 
   // 2. Pure-DOM verification on ui_chrome.js pack badge helpers (zero innerHTML / XSS-safe)
   const chromeSrc = fs.readFileSync(path.resolve("domains/portal/www/js/ui_chrome.js"), "utf8");
@@ -5105,12 +5105,12 @@ test("Batch 9A: Pure-DOM Sealed Pack Badges, PACK_TAMPERED WS Dispatch, Sealed N
   assert.ok(cxSrc.includes("bus.on(\"pack:tampered\""));
 });
 
-test("Batch 8B (#98): Pure-DOM Token Quota meters, Role/Visual Card quota editors, SEC-13 exclusion & ?v=1796500051", async () => {
-  // 1. Uniform ?v=1796500051 across Portal HTML/JS & zero stale ?v=1796500027
+test("Batch 8B (#98): Pure-DOM Token Quota meters, Role/Visual Card quota editors, SEC-13 exclusion & ?v=1796500052", async () => {
+  // 1. Uniform ?v=1796500052 across Portal HTML/JS & zero stale ?v=1796500027
   const idxHtml = fs.readFileSync(path.resolve("domains/portal/www/index.html"), "utf8");
   const bootJs = fs.readFileSync(path.resolve("domains/portal/www/js/portal_boot.js"), "utf8");
   const gcSrc = fs.readFileSync(path.resolve("domains/portal/www/js/modules/group_c_identity_cognition.js"), "utf8");
-  assert.ok(idxHtml.includes("portal_boot.js?v=1796500051"));
+  assert.ok(idxHtml.includes("portal_boot.js?v=1796500052"));
   assert.ok(idxHtml.includes('id="ident-token-quota-slot"'));
   assert.ok(!idxHtml.includes("1796500027") && !bootJs.includes("1796500027") && !gcSrc.includes("1796500027"));
   assert.ok(bootJs.includes("cognition/quota/status") && bootJs.includes("buildTokenQuotaMeterNode"));
@@ -5122,7 +5122,7 @@ test("Batch 8B (#98): Pure-DOM Token Quota meters, Role/Visual Card quota editor
   const quotaHelpersSrc = gcSrc.slice(quotaHelperStart, quotaHelperEnd);
   assert.equal(/\binnerHTML\b|\bouterHTML\b|\bon[a-z]+\s*=/i.test(quotaHelpersSrc), false);
 
-  const mod = await import("../domains/portal/www/js/modules/group_c_identity_cognition.js?v=1796500051");
+  const mod = await import("../domains/portal/www/js/modules/group_c_identity_cognition.js?v=1796500052");
   assert.equal(mod.formatQuotaInputValue(0), "0");
   assert.equal(mod.formatQuotaInputValue(null), "");
   assert.equal(mod.formatQuotaInputValue(25000), "25000");
@@ -5364,14 +5364,14 @@ test("Batch 8B (#98): Pure-DOM Token Quota meters, Role/Visual Card quota editor
   }
 });
 
-test("Batch 9A: Pure-DOM Sealed Pack Badges, PACK_TAMPERED WS Dispatch, Sealed Node Guards & ?v=1796500051", async () => {
-  // 1. Uniform ?v=1796500051 cache-buster across all Portal HTML/JS/CSS files (zero 1796500028)
+test("Batch 9A: Pure-DOM Sealed Pack Badges, PACK_TAMPERED WS Dispatch, Sealed Node Guards & ?v=1796500052", async () => {
+  // 1. Uniform ?v=1796500052 cache-buster across all Portal HTML/JS/CSS files (zero 1796500028)
   for (const fp of listPortalFiles()) {
     const src = fs.readFileSync(fp, "utf8");
     assert.ok(!src.includes("1796500028"), `Stale ?v=1796500028 reference in ${fp}`);
   }
   const idxHtml = fs.readFileSync(path.resolve("domains/portal/www/index.html"), "utf8");
-  assert.ok(idxHtml.includes("portal_boot.js?v=1796500051"));
+  assert.ok(idxHtml.includes("portal_boot.js?v=1796500052"));
 
   // 2. Pure-DOM verification on ui_chrome.js pack badge helpers (zero innerHTML / XSS-safe)
   const chromeSrc = fs.readFileSync(path.resolve("domains/portal/www/js/ui_chrome.js"), "utf8");
@@ -5447,14 +5447,14 @@ test("Batch 9A: Pure-DOM Sealed Pack Badges, PACK_TAMPERED WS Dispatch, Sealed N
 });
 
 
-test("Batch 9B: Dual-mode EdgeClient OIDC/Schnorr auth, session_revoked WS dispatch, flock_auth.js pure-DOM & ?v=1796500051", async () => {
+test("Batch 9B: Dual-mode EdgeClient OIDC/Schnorr auth, session_revoked WS dispatch, flock_auth.js pure-DOM & ?v=1796500052", async () => {
   const idxHtml = fs.readFileSync(path.resolve("domains/portal/www/index.html"), "utf8");
   const bootSrc = fs.readFileSync(path.resolve("domains/portal/www/js/portal_boot.js"), "utf8");
   const edgeSrc = fs.readFileSync(path.resolve("domains/portal/www/js/crypto_edge.js"), "utf8");
   const coreSrc = fs.readFileSync(path.resolve("domains/portal/www/js/modules/core_rooms_admin.js"), "utf8");
   const flockAuthSrc = fs.readFileSync(path.resolve("sdk/web/flock_auth.js"), "utf8");
 
-  assert.ok(idxHtml.includes("portal_boot.js?v=1796500051"), "index.html must use ?v=1796500051");
+  assert.ok(idxHtml.includes("portal_boot.js?v=1796500052"), "index.html must use ?v=1796500052");
   assert.equal(idxHtml.includes("1796500029"), false, "index.html must not have stale ?v=1796500029");
   assert.ok(idxHtml.includes("id=\"sso-login-btn\"") && idxHtml.includes("id=\"sso-logout-btn\"") && idxHtml.includes("id=\"sso-gate-overlay\"") && idxHtml.includes("id=\"dmz-auth-badge\""));
   assert.ok(bootSrc.includes("await client.initAuth()") && bootSrc.includes("auth:session_revoked"));
@@ -5811,11 +5811,11 @@ test("Batch 9B Finding #11: EdgeClient & FlockAuth fail closed on 5xx, reset on 
   }
 });
 
-test("Batch 10A: Enterprise Portal navigation RBAC, pure-DOM SVG factory, Guardrail 2 labels, & ?v=1796500051", async () => {
-  const { buildNavigationTree } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500051");
-  const { createSvgIcon, iconSpanHtml } = await import("../domains/portal/www/js/svg_icons.js?v=1796500051");
+test("Batch 10A: Enterprise Portal navigation RBAC, pure-DOM SVG factory, Guardrail 2 labels, & ?v=1796500052", async () => {
+  const { buildNavigationTree } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500052");
+  const { createSvgIcon, iconSpanHtml } = await import("../domains/portal/www/js/svg_icons.js?v=1796500052");
 
-  // 1. Uniform ?v=1796500051 across all Portal HTML/JS/CSS & zero stale cache-busters or ops_dark_fallback
+  // 1. Uniform ?v=1796500052 across all Portal HTML/JS/CSS & zero stale cache-busters or ops_dark_fallback
   for (const fp of listPortalFiles()) {
     const src = fs.readFileSync(fp, "utf8");
     assert.ok(!src.includes("1796500030"), `Stale ?v=1796500030 reference in ${fp}`);
@@ -5832,11 +5832,11 @@ test("Batch 10A: Enterprise Portal navigation RBAC, pure-DOM SVG factory, Guardr
   assert.ok(!entCss.includes("ent-ops-dark-fallback"));
   assert.ok(!tokCss.includes("ent-ops-dark-fallback"));
   assert.ok(idxHtml.includes('data-theme="workspace"'), "index.html must explicitly set data-theme=workspace");
-  assert.ok(idxHtml.includes("portal_tokens.css?v=1796500051"), "index.html must load portal_tokens.css?v=1796500051");
-  assert.ok(entHtml.includes("portal_tokens.css?v=1796500051"));
-  assert.ok(entHtml.includes("enterprise_shell.css?v=1796500051"));
-  assert.ok(entHtml.includes("theme_init.js?v=1796500051"));
-  assert.ok(entHtml.includes("enterprise_boot.js?v=1796500051"));
+  assert.ok(idxHtml.includes("portal_tokens.css?v=1796500052"), "index.html must load portal_tokens.css?v=1796500052");
+  assert.ok(entHtml.includes("portal_tokens.css?v=1796500052"));
+  assert.ok(entHtml.includes("enterprise_shell.css?v=1796500052"));
+  assert.ok(entHtml.includes("theme_init.js?v=1796500052"));
+  assert.ok(entHtml.includes("enterprise_boot.js?v=1796500052"));
 
   // 2. Guardrail 2 static concise labels
   const entBootSrc = fs.readFileSync(path.resolve("domains/portal/www/js/enterprise_boot.js"), "utf8");
@@ -5949,14 +5949,14 @@ test("Batch 10B: Run History -> Studio auto-load, Global Wingman Drawer, Phase 2
   const {
     buildNavigationTree,
     EnterpriseShellManager
-  } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500051");
+  } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500052");
   const {
     createWorkflowDirectoryModule,
     createWorkflowDagCanvasModule
-  } = await import("../domains/portal/www/js/modules/group_b_workflows.js?v=1796500051");
+  } = await import("../domains/portal/www/js/modules/group_b_workflows.js?v=1796500052");
   const {
     createWorkflowRunMonitorModule
-  } = await import("../domains/portal/www/js/modules/wf_inspector_monitors.js?v=1796500051");
+  } = await import("../domains/portal/www/js/modules/wf_inspector_monitors.js?v=1796500052");
 
   // Shared minimal DOM + localStorage harness for mounting both pure-DOM and innerHTML modules
   const prevDocDesc = Object.getOwnPropertyDescriptor(globalThis, "document");
@@ -6455,23 +6455,23 @@ test("Batch 10B: Run History -> Studio auto-load, Global Wingman Drawer, Phase 2
   }
 });
 
-test("Batch 10B polish: exact class_path run resolution, brand/wingman SVGs, skill flex-expand, tree_navigator tokens & ?v=1796500051", async () => {
+test("Batch 10B polish: exact class_path run resolution, brand/wingman SVGs, skill flex-expand, tree_navigator tokens & ?v=1796500052", async () => {
   const {
     findWorkflowByTarget,
     matchesRunToWorkflow,
     createWorkflowDirectoryModule,
     createWorkflowDagCanvasModule
-  } = await import("../domains/portal/www/js/modules/group_b_workflows.js?v=1796500051");
+  } = await import("../domains/portal/www/js/modules/group_b_workflows.js?v=1796500052");
   const {
     createWorkflowRunMonitorModule,
     createWorkflowApprovalsModule
-  } = await import("../domains/portal/www/js/modules/wf_inspector_monitors.js?v=1796500051");
+  } = await import("../domains/portal/www/js/modules/wf_inspector_monitors.js?v=1796500052");
   const {
     SVG_ICON_PATHS,
     createSvgIcon,
     createFlockBrandMarkSvg
-  } = await import("../domains/portal/www/js/svg_icons.js?v=1796500051");
-  const { attachUniversalExpandButton } = await import("../domains/portal/www/js/ui_chrome.js?v=1796500051");
+  } = await import("../domains/portal/www/js/svg_icons.js?v=1796500052");
+  const { attachUniversalExpandButton } = await import("../domains/portal/www/js/ui_chrome.js?v=1796500052");
 
   const wfEngineList = {
     class_path: "cognition.engine.list",
@@ -6972,7 +6972,7 @@ test("Batch 10B polish: exact class_path run resolution, brand/wingman SVGs, ski
     assert.equal(opsSrc.includes("Flock-V Substrate"), false, "Redundant Flock-V prefix must be removed from Topology header");
     assert.ok(opsSrc.includes("word-break:break-word;overflow-wrap:anywhere;"), "Hypervisor PORTS / ENDPOINTS must wrap cleanly without clipping");
 
-    // 7. Uniform ?v=1796500051 cache-buster across all Portal files
+    // 7. Uniform ?v=1796500052 cache-buster across all Portal files
     for (const fp of listPortalFiles()) {
       const src = fs.readFileSync(fp, "utf8");
       assert.ok(!src.includes("1796500032"), `Stale ?v=1796500032 reference in ${fp}`);
@@ -6989,9 +6989,9 @@ test("Batch 10B polish: exact class_path run resolution, brand/wingman SVGs, ski
   }
 });
 
-test("Batch 10B final micro-polish: static favicon, Wingman accent, Topology viewport fit, collapsible sidebar sections, chrome SVG cleanup & ?v=1796500051", async () => {
-  const { EnterpriseShellManager } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500051");
-  const { createSvgIcon } = await import("../domains/portal/www/js/svg_icons.js?v=1796500051");
+test("Batch 10B final micro-polish: static favicon, Wingman accent, Topology viewport fit, collapsible sidebar sections, chrome SVG cleanup & ?v=1796500052", async () => {
+  const { EnterpriseShellManager } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500052");
+  const { createSvgIcon } = await import("../domains/portal/www/js/svg_icons.js?v=1796500052");
 
   // 1. Static Brand Favicon & links in enterprise.html + index.html (zero data:image/svg+xml)
   const faviconSvg = fs.readFileSync(path.resolve("domains/portal/www/favicon.svg"), "utf8");
@@ -7002,8 +7002,8 @@ test("Batch 10B final micro-polish: static favicon, Wingman accent, Topology vie
   }
   const entHtml = fs.readFileSync(path.resolve("domains/portal/www/enterprise.html"), "utf8");
   const idxHtml = fs.readFileSync(path.resolve("domains/portal/www/index.html"), "utf8");
-  assert.ok(entHtml.includes('<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1796500051" />'));
-  assert.ok(idxHtml.includes('<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1796500051" />'));
+  assert.ok(entHtml.includes('<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1796500052" />'));
+  assert.ok(idxHtml.includes('<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1796500052" />'));
   assert.equal(entHtml.includes("data:image/svg+xml"), false);
   assert.equal(idxHtml.includes("data:image/svg+xml"), false);
 
@@ -7050,7 +7050,7 @@ test("Batch 10B final micro-polish: static favicon, Wingman accent, Topology vie
     assert.equal(wfMonSrc.includes(oldChrome) || trkSrc.includes(oldChrome) || cogSrc.includes(oldChrome), false, `Leftover chrome emoji '${oldChrome}' must be replaced with SVG`);
   }
 
-  // 5. Uniform ?v=1796500051 across all Portal HTML/JS/CSS
+  // 5. Uniform ?v=1796500052 across all Portal HTML/JS/CSS
   for (const fp of listPortalFiles()) {
     const src = fs.readFileSync(fp, "utf8");
     assert.ok(!src.includes("1796500033"), `Stale ?v=1796500033 reference in ${fp}`);
@@ -7286,7 +7286,7 @@ test("Batch 11A: strict pack script_url allowlist, dynamic loader, stale nav rac
   const {
     EnterpriseShellManager,
     validatePackScriptUrl
-  } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500051");
+  } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500052");
 
   // 1. Zero pack-specific coupling or unsafe DOM in Core registry / shell
   const regSrc = fs.readFileSync(path.resolve("domains/portal/www/js/module_registry.js"), "utf8");
@@ -7539,7 +7539,7 @@ test("Batch 11A: strict pack script_url allowlist, dynamic loader, stale nav rac
   }
 });
 
-test("Batch 11B-1: sealed pack_manifest preservation, Studio pack_seal propagation, SVG icon hydration, Enterprise Wingman env context (?v=1796500051)", async () => {
+test("Batch 11B-1: sealed pack_manifest preservation, Studio pack_seal propagation, SVG icon hydration, Enterprise Wingman env context (?v=1796500052)", async () => {
   const read = (rel) => fs.readFileSync(path.resolve(rel), "utf8");
 
   // 1. Package & Sync Manager keeps pack_manifest verbatim, shows pure-DOM Sealed Pack badge, locks selection + import mode
@@ -7558,7 +7558,7 @@ test("Batch 11B-1: sealed pack_manifest preservation, Studio pack_seal propagati
     "tree navigator must ignore folder/leaf/master toggles while selection is locked");
 
   // 2. Workflow Studio: cloneWorkflowSnapshot propagates pack_seal so Sealed pill + disabled Unlock/Save/Clone render
-  const { cloneWorkflowSnapshot } = await import("../domains/portal/www/js/modules/wf_inspector_monitors.js?v=1796500051");
+  const { cloneWorkflowSnapshot } = await import("../domains/portal/www/js/modules/wf_inspector_monitors.js?v=1796500052");
   const sealedRow = { class_path: "triage.ingest.receive", name: "Ingest", steps_json: [], is_locked: true, pack_seal: { pack_id: "triage", publisher_id: "pub_x" } };
   const snapAuth = cloneWorkflowSnapshot(sealedRow, null, { authoritativeSnapshot: true });
   assert.equal(snapAuth.pack_seal.pack_id, "triage");
@@ -7575,7 +7575,7 @@ test("Batch 11B-1: sealed pack_manifest preservation, Studio pack_seal propagati
   }
 
   // 3. Catalog Browser hydrates registered SVG icon names, keeps emoji as text
-  const { SVG_ICON_PATHS } = await import("../domains/portal/www/js/svg_icons.js?v=1796500051");
+  const { SVG_ICON_PATHS } = await import("../domains/portal/www/js/svg_icons.js?v=1796500052");
   assert.ok(Object.prototype.hasOwnProperty.call(SVG_ICON_PATHS, "activity"));
   const cxSrc = read("domains/portal/www/js/modules/class_explorer.js");
   assert.ok(cxSrc.includes("function customIconHtml(") && cxSrc.includes("isRegisteredSvgIconName(name)") && cxSrc.includes("SVG_ICON_PATHS"));
@@ -7584,7 +7584,7 @@ test("Batch 11B-1: sealed pack_manifest preservation, Studio pack_seal propagati
   assert.ok(cxSrc.includes("!isRegisteredSvgIconName(rawNodeIcon)"), "cytoscape labels must not print literal SVG icon names");
 
   // 4. Enterprise shell: Wingman env context in WorkspaceManager shape + workspace:switched emissions
-  const { EnterpriseShellManager } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500051");
+  const { EnterpriseShellManager } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500052");
   const bus = new EventBus();
   const shell = Object.create(EnterpriseShellManager.prototype);
   shell.bus = bus;
@@ -7636,9 +7636,9 @@ test("Batch 11B-1: sealed pack_manifest preservation, Studio pack_seal propagati
     "Wingman banner must show the Enterprise page name");
 });
 
-test("Batch 11B-3: Package Manager sealed-pack counts, Studio diagonal SVGs, pure-DOM expand pill, & ?v=1796500051", async () => {
+test("Batch 11B-3: Package Manager sealed-pack counts, Studio diagonal SVGs, pure-DOM expand pill, & ?v=1796500052", async () => {
   const read = (rel) => fs.readFileSync(path.resolve(rel), "utf8");
-  const { formatPackageImportSummary } = await import("../domains/portal/www/js/modules/core_rooms_admin.js?v=1796500051");
+  const { formatPackageImportSummary } = await import("../domains/portal/www/js/modules/core_rooms_admin.js?v=1796500052");
 
   const drySealed = formatPackageImportSummary({
     sealed_pack: true,
@@ -7686,7 +7686,7 @@ test("Batch 11C: Pre-Demo Enterprise UI Polish, unified Save, external_ids KV, S
   // Cache-buster bumped cleanly
   const entHtml = read("domains/portal/www/enterprise.html");
   const entBoot = read("domains/portal/www/js/enterprise_boot.js");
-  assert.ok(entHtml.includes("?v=1796500051") && !entHtml.includes("?v=1796500037"));
+  assert.ok(entHtml.includes("?v=1796500052") && !entHtml.includes("?v=1796500037"));
   assert.equal(entHtml.includes("ent-workspace-link"), false, "enterprise.html must omit #ent-workspace-link");
   assert.equal(entBoot.includes("ent-workspace-link"), false, "enterprise_boot.js must omit #ent-workspace-link");
 
@@ -7728,10 +7728,10 @@ test("Batch 11C: Pre-Demo Enterprise UI Polish, unified Save, external_ids KV, S
     adminSrc.includes('bus.on("ROOM_TURN_ERROR", handleWingmanStreamEvent)'), "ROOM_TURN_ERROR handled in dispatcher, Chat Stream, and Wingman");
 });
 
-test("Batch 11D: Identities header, Rooms/Files SVG polish & drawer flush header, no generic robot emoji, System Logs header, Topology active filter, E163 title flash, E164 & ?v=1796500051", async () => {
+test("Batch 11D: Identities header, Rooms/Files SVG polish & drawer flush header, no generic robot emoji, System Logs header, Topology active filter, E163 title flash, E164 & ?v=1796500052", async () => {
   const read = (rel) => fs.readFileSync(path.resolve(rel), "utf8");
 
-  // Cache-buster uniform at ?v=1796500051 (zero 1796500038 in Portal)
+  // Cache-buster uniform at ?v=1796500052 (zero 1796500038 in Portal)
   for (const fp of listPortalFiles()) {
     const s = fs.readFileSync(fp, "utf8");
     assert.equal(s.includes("1796500038"), false, `Stale ?v=1796500038 in ${fp}`);
@@ -7770,7 +7770,7 @@ test("Batch 11D: Identities header, Rooms/Files SVG polish & drawer flush header
   assert.ok(opsSrc.includes('color:var(--text);">${iconSpanHtml("network", { size: 18 })}') && !opsSrc.includes('color:var(--accent-text);">${iconSpanHtml("network", { size: 18 })}'));
   assert.ok(opsSrc.includes('id="fv-toggle-inactive"') && opsSrc.includes("Show Inactive"));
 
-  const { isTopologyWorkerActive } = await import("../domains/portal/www/js/modules/topology_classify.js?v=1796500051");
+  const { isTopologyWorkerActive } = await import("../domains/portal/www/js/modules/topology_classify.js?v=1796500052");
   assert.equal(isTopologyWorkerActive({ tierId: "tier_edge", online: false, isSatellite: true }), true);
   assert.equal(isTopologyWorkerActive({ tierId: "tier_workers", slug: "postgres", online: false, isSatellite: true }), true);
   assert.equal(isTopologyWorkerActive({ tierId: "tier_workers", slug: "qwen4_default", isVirtual: true, isSatellite: true, engine: { enabled: true, is_boot_preset: true, backend: "llama_cpp" } }), true);
@@ -7793,10 +7793,10 @@ test("Batch 11D: Identities header, Rooms/Files SVG polish & drawer flush header
   assert.equal(nrBlock.includes('"revoke_principal_sessions"'), false, "revoke_principal_sessions must be removed from NON_RPC_METHODS");
 });
 
-test("Batch 11E: surface exposure, top-shell info popover, unified Pattern 1/2 headers, floating Studio overflow menu & ?v=1796500051", async () => {
+test("Batch 11E: surface exposure, top-shell info popover, unified Pattern 1/2 headers, floating Studio overflow menu & ?v=1796500052", async () => {
   const read = (rel) => fs.readFileSync(path.resolve(rel), "utf8");
 
-  // 1. Uniform ?v=1796500051 across all Portal files (zero 1796500039)
+  // 1. Uniform ?v=1796500052 across all Portal files (zero 1796500039)
   for (const fp of listPortalFiles()) {
     const s = fs.readFileSync(fp, "utf8");
     assert.equal(s.includes("1796500039"), false, `Stale ?v=1796500039 in ${fp}`);
@@ -7809,7 +7809,7 @@ test("Batch 11E: surface exposure, top-shell info popover, unified Pattern 1/2 h
   const infoTag = entHtml.slice(entHtml.indexOf('id="ent-page-info"'), entHtml.indexOf(">", entHtml.indexOf('id="ent-page-info"')) + 1);
   assert.equal(/\btitle=/.test(infoTag), false, "ent-page-info must omit native title attribute");
 
-  const { PAGE_DESCRIPTIONS, resolvePageDescription } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500051");
+  const { PAGE_DESCRIPTIONS, resolvePageDescription } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500052");
   assert.ok(Object.keys(PAGE_DESCRIPTIONS).length >= 21, "PAGE_DESCRIPTIONS covers all core portal pages (zero pack-specific coupling)");
   assert.ok(resolvePageDescription({ id: "rooms", description: "" }).length > 10);
   assert.equal(resolvePageDescription({ id: "ext_demo", modules: [{ role: "primary", description: "Pack-supplied page description." }] }), "Pack-supplied page description.");
@@ -7843,7 +7843,7 @@ test("Batch 11E: surface exposure, top-shell info popover, unified Pattern 1/2 h
   assert.ok(wfSrc.includes("closeMoreMenu();") && wfSrc.includes("activeMoreMenuCleanup"));
   assert.equal(wfSrc.includes('<div id="wf-more-menu"'), false, "#wf-more-menu must not be nested inside header HTML");
 
-  const { canInvokeWorkflowOnSurface } = await import("../domains/portal/www/js/modules/group_b_workflows.js?v=1796500051");
+  const { canInvokeWorkflowOnSurface } = await import("../domains/portal/www/js/modules/group_b_workflows.js?v=1796500052");
   assert.equal(canInvokeWorkflowOnSurface({ allowed_surfaces: ["edge", "http"] }, "edge").allowed, true);
   assert.equal(canInvokeWorkflowOnSurface({ allowed_surfaces: ["http", "uds"] }, "http").allowed, true);
   const denied = canInvokeWorkflowOnSurface({ allowed_surfaces: ["uds", "cron"] }, "edge");
@@ -7852,11 +7852,11 @@ test("Batch 11E: surface exposure, top-shell info popover, unified Pattern 1/2 h
   assert.equal(canInvokeWorkflowOnSurface({ allowed_surfaces: [] }, "edge").allowed, false);
 });
 
-test("Batch 11E-1: trademark purge, Files detail header padding, SDLC rail header layout, & ?v=1796500051", () => {
+test("Batch 11E-1: trademark purge, Files detail header padding, SDLC rail header layout, & ?v=1796500052", () => {
   const read = (rel) => fs.readFileSync(path.resolve(rel), "utf8");
   const forbiddenBrandRe = new RegExp("pe" + "ga", "i");
 
-  // 1. Uniform ?v=1796500051 (zero 1796500040) & zero forbidden trademark references across Portal + Triage UI
+  // 1. Uniform ?v=1796500052 (zero 1796500040) & zero forbidden trademark references across Portal + Triage UI
   for (const fp of listPortalFiles()) {
     const s = fs.readFileSync(fp, "utf8");
     assert.equal(s.includes("1796500040"), false, `Stale ?v=1796500040 in ${fp}`);
@@ -7879,10 +7879,10 @@ test("Batch 11E-1: trademark purge, Files detail header padding, SDLC rail heade
   assert.ok(sdlcSrc.indexOf('id="sdlc-new-btn"') < sdlcSrc.indexOf('id="sdlc-status-filter"'));
 });
 
-test("Batch 11E-2: Pattern 2 rail header nowrap/shortened labels & ?v=1796500051", () => {
+test("Batch 11E-2: Pattern 2 rail header nowrap/shortened labels & ?v=1796500052", () => {
   const read = (rel) => fs.readFileSync(path.resolve(rel), "utf8");
 
-  // 1. Uniform ?v=1796500051 (zero 1796500041)
+  // 1. Uniform ?v=1796500052 (zero 1796500041)
   for (const fp of listPortalFiles()) {
     const s = fs.readFileSync(fp, "utf8");
     assert.equal(s.includes("1796500041"), false, `Stale ?v=1796500041 in ${fp}`);
@@ -7926,7 +7926,7 @@ test("Batch 13A: Package Manager pure-DOM tabs, semver, CLI builder, & uiConfirm
     computeRegistryPackStatus,
     renderInstalledTrustTab,
     renderRegistryTab,
-  } = await import("../domains/portal/www/js/modules/package_manager_tabs.js?v=1796500051");
+  } = await import("../domains/portal/www/js/modules/package_manager_tabs.js?v=1796500052");
 
   // 1. Pure helpers
   assert.equal(compareSemver("0.14.0", "0.13.0"), 1);
@@ -8122,7 +8122,7 @@ test("Batch 13A: Package Manager pure-DOM tabs, semver, CLI builder, & uiConfirm
     assert.equal(fetchedPack, "acme.future");
 
     // uiConfirm({ requireText }) keeps ok disabled until exact match
-    const { uiConfirm } = await import("../domains/portal/www/js/ui_chrome.js?v=1796500051");
+    const { uiConfirm } = await import("../domains/portal/www/js/ui_chrome.js?v=1796500052");
     const prevOverride = globalThis.__flockUiConfirmOverride;
     delete globalThis.__flockUiConfirmOverride;
     try {
@@ -8165,7 +8165,7 @@ test("Batch 13B: pure-SVG reports viewer, CSV formula guard, sorting, & @media p
     renderSvgLineChart,
     renderSvgDonutChart,
     createReportsViewerModule,
-  } = await import("../domains/portal/www/js/modules/reports_viewer.js?v=1796500051");
+  } = await import("../domains/portal/www/js/modules/reports_viewer.js?v=1796500052");
 
   // 1. OWASP CSV formula-injection neutralization + finite negative numeric preservation + RFC 4180
   assert.equal(sanitizeCsvCell("=SUM(A1:A2)"), "'=SUM(A1:A2)");
@@ -8326,7 +8326,7 @@ test("Batch 13B: pure-SVG reports viewer, CSV formula guard, sorting, & @media p
     assert.deepEqual(calls[1][1], { window: "all" });
     mod.unmount();
 
-    // 4. Print CSS + zero stale ?v=1796500051 across Portal files
+    // 4. Print CSS + zero stale ?v=1796500052 across Portal files
     const entCss = fs.readFileSync(path.resolve("domains/portal/www/css/enterprise_shell.css"), "utf8");
     assert.ok(entCss.includes("@media print") && entCss.includes(".rep-rail"));
     for (const fp of listPortalFiles()) {
@@ -8346,8 +8346,8 @@ test("Batch 14B: smart percent, donut counts, palette tokens, SVG spacing, and E
     renderSvgBarChart,
     renderSvgLineChart,
     renderSvgDonutChart,
-  } = await import("../domains/portal/www/js/modules/reports_viewer.js?v=1796500051");
-  const { EnterpriseShellManager } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500051");
+  } = await import("../domains/portal/www/js/modules/reports_viewer.js?v=1796500052");
+  const { EnterpriseShellManager } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500052");
 
   // 1. Smart percent rounding (never rounds <100% up to 100.0% or tiny non-zero to 0.0%)
   assert.equal(formatSmartPercent(0), "0.0%");
@@ -8569,15 +8569,15 @@ test("Batch 14B: smart percent, donut counts, palette tokens, SVG spacing, and E
   }
 });
 
-test("Batch 15A (E167): Pure-DOM OIDC Invites UI, Desktop ← Reports CSS fix, Smart Pack Registry buttons & ?v=1796500051", async () => {
+test("Batch 15A (E167): Pure-DOM OIDC Invites UI, Desktop ← Reports CSS fix, Smart Pack Registry buttons & ?v=1796500052", async () => {
   const {
     INVITE_STATUS_META,
     computeInviteDisplayStatus,
     validateInviteDraft,
     createIdentityInvitesModule,
-  } = await import("../domains/portal/www/js/modules/identity_invites.js?v=1796500051");
-  const { renderRegistryTab } = await import("../domains/portal/www/js/modules/package_manager_tabs.js?v=1796500051");
-  const { buildNavigationTree } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500051");
+  } = await import("../domains/portal/www/js/modules/identity_invites.js?v=1796500052");
+  const { renderRegistryTab } = await import("../domains/portal/www/js/modules/package_manager_tabs.js?v=1796500052");
+  const { buildNavigationTree } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500052");
 
   // 1. Desktop ← Reports CSS/JS fix
   const repSrc = fs.readFileSync(path.resolve("domains/portal/www/js/modules/reports_viewer.js"), "utf8");
@@ -8769,13 +8769,13 @@ test("Batch 15A (E167): Pure-DOM OIDC Invites UI, Desktop ← Reports CSS fix, S
   assert.ok(bootSrc.includes("history.replaceState") && bootSrc.includes("_pendingInviteToken") && !bootSrc.includes("localStorage.setItem(\"flock_pending_invite"));
 });
 
-test("Batch 15B: Unsealed domain uninstall modal, Records column, Registry Uninstall & public-only invite rooms (?v=1796500051)", async () => {
+test("Batch 15B: Unsealed domain uninstall modal, Records column, Registry Uninstall & public-only invite rooms (?v=1796500052)", async () => {
   const {
     resolveRegistryUnsealedDomain,
     openUninstallDomainModal,
     renderInstalledTrustTab,
     renderRegistryTab,
-  } = await import("../domains/portal/www/js/modules/package_manager_tabs.js?v=1796500051");
+  } = await import("../domains/portal/www/js/modules/package_manager_tabs.js?v=1796500052");
 
   // 1. Q3=A domain resolution
   assert.equal(resolveRegistryUnsealedDomain({ pack_id: "community.weather" }), "community");
@@ -8917,15 +8917,15 @@ test("Batch 15B: Unsealed domain uninstall modal, Records column, Registry Unins
   }
 });
 
-test("Batch 15C: Mobile SSO initAuth retry, single 403 CSRF re-probe, My Profile OIDC/KV helpers & all 8 master_detail mobile drill-downs (?v=1796500051)", async () => {
-  const { EdgeClient } = await import("../domains/portal/www/js/crypto_edge.js?v=1796500051");
+test("Batch 15C: Mobile SSO initAuth retry, single 403 CSRF re-probe, My Profile OIDC/KV helpers & all 8 master_detail mobile drill-downs (?v=1796500052)", async () => {
+  const { EdgeClient } = await import("../domains/portal/www/js/crypto_edge.js?v=1796500052");
   const {
     shouldHideSchnorrProfileControls,
     extractExternalIdRows,
     buildExternalIdsPayload,
     renderProfileExternalIdsSlot,
-  } = await import("../domains/portal/www/js/ui_chrome.js?v=1796500051");
-  const { EnterpriseShellManager } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500051");
+  } = await import("../domains/portal/www/js/ui_chrome.js?v=1796500052");
+  const { EnterpriseShellManager } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500052");
 
   const makeEl = (tag) => {
     const classes = new Set();
@@ -9268,5 +9268,424 @@ test("Batch 15C: Mobile SSO initAuth retry, single 403 CSRF re-probe, My Profile
     globalThis.fetch = prevFetch;
     globalThis.localStorage = prevLS;
     globalThis.document = prevDoc;
+  }
+});
+
+test("Batch 15D: Protocol-Aware Profile Menu, Topbar Declutter, Mobile Search Stacking, & Multi-Pane Mobile Drill-Down", async () => {
+  const {
+    computeProfileMenuState,
+    renderProfileMenu,
+    shouldShowSsoGatePairButton,
+    handleProfileMenuKeydown
+  } = await import("../domains/portal/www/js/profile_menu.js?v=1796500052");
+  const { EdgeClient } = await import("../domains/portal/www/js/crypto_edge.js?v=1796500052");
+  const { EnterpriseShellManager } = await import("../domains/portal/www/js/enterprise_shell.js?v=1796500052");
+
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  const prevLS = globalThis.localStorage;
+
+  const lsMap = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  };
+
+  function makeClassList(el) {
+    const set = new Set();
+    const syncFromStr = (str) => {
+      set.clear();
+      for (const p of String(str || "").split(/\s+/)) if (p) set.add(p);
+    };
+    return {
+      _syncFromStr: syncFromStr,
+      add(...cls) { cls.forEach((c) => { if (c) set.add(c); }); },
+      remove(...cls) { cls.forEach((c) => set.delete(c)); },
+      toggle(c, force) {
+        if (force === true) { set.add(c); return true; }
+        if (force === false) { set.delete(c); return false; }
+        if (set.has(c)) { set.delete(c); return false; }
+        set.add(c);
+        return true;
+      },
+      contains: (c) => set.has(c),
+      toString: () => Array.from(set).join(" "),
+    };
+  }
+
+  function makeEl(tagName = "div") {
+    const listeners = {};
+    const attrs = {};
+    const el = {
+      tagName: String(tagName || "div").toUpperCase(),
+      children: [],
+      childNodes: [],
+      dataset: {},
+      style: {},
+      attrs,
+      listeners,
+      parentNode: null,
+      textContent: "",
+      disabled: false,
+      focused: false,
+      classList: null,
+      get firstChild() { return el.children[0] || null; },
+      get className() { return el.classList.toString(); },
+      set className(v) { el.classList._syncFromStr(v); },
+      get id() { return attrs.id || ""; },
+      set id(v) { attrs.id = String(v); },
+      focus() { el.focused = true; mockDoc.activeElement = el; },
+      setAttribute(k, v) {
+        attrs[k] = String(v);
+        if (k === "class") el.className = v;
+        if (k === "id") el.id = v;
+        if (k.startsWith("data-")) {
+          const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+          el.dataset[camel] = String(v);
+        }
+      },
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      appendChild(child) {
+        if (!child) return child;
+        if (child.tagName === "#FRAGMENT") {
+          for (const ch of child.children.splice(0)) el.appendChild(ch);
+          return child;
+        }
+        child.parentNode = el;
+        el.children.push(child);
+        el.childNodes.push(child);
+        return child;
+      },
+      insertBefore(node, ref) {
+        const idx = el.children.indexOf(ref);
+        node.parentNode = el;
+        if (idx >= 0) {
+          el.children.splice(idx, 0, node);
+          el.childNodes.splice(idx, 0, node);
+        } else {
+          el.appendChild(node);
+        }
+        return node;
+      },
+      prepend(node) {
+        node.parentNode = el;
+        el.children.unshift(node);
+        el.childNodes.unshift(node);
+      },
+      replaceChildren(...items) {
+        el.children.length = 0;
+        el.childNodes.length = 0;
+        items.forEach((x) => el.appendChild(x));
+      },
+      addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+      removeEventListener(type, fn) {
+        if (listeners[type]) listeners[type] = listeners[type].filter((f) => f !== fn);
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (node) => {
+          for (const ch of node.children || []) {
+            if (
+              (sel === '[role="menuitem"]' && ch.getAttribute?.("role") === "menuitem") ||
+              (sel === ".ent-mobile-detail-tab" && ch.classList?.contains?.("ent-mobile-detail-tab")) ||
+              (sel.startsWith("#") && ch.id === sel.slice(1))
+            ) {
+              out.push(ch);
+            }
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+    };
+    el.classList = makeClassList(el);
+    return el;
+  }
+
+  const backRef = { actionsEl: null };
+  const mockDoc = {
+    title: "FlockV",
+    hidden: false,
+    activeElement: null,
+    createElement: (t) => makeEl(t),
+    createElementNS: (_ns, t) => makeEl(t),
+    createDocumentFragment: () => makeEl("#FRAGMENT"),
+    createTextNode: (txt) => ({ nodeType: 3, textContent: String(txt || "") }),
+    addEventListener() {},
+    removeEventListener() {},
+    getElementById: (id) => (id === "ent-mobile-back-btn" ? (backRef.actionsEl?.querySelector("#ent-mobile-back-btn") || null) : null),
+  };
+  globalThis.document = mockDoc;
+
+  try {
+    // 1. All 7 protocol/session states in computeProfileMenuState()
+    const pureOidcAuth = computeProfileMenuState({
+      authMode: "oidc", serverAuthMode: "oidc", oidcEnabled: true, disableLegacySchnorr: true,
+      principalId: "ident_alice", displayName: "Alice", role: "member",
+    });
+    assert.deepEqual(pureOidcAuth.items.map((i) => i.id), ["profile", "logout"]);
+    assert.equal(pureOidcAuth.header.authBadge.label, "Enterprise SSO");
+
+    const pureOidcUnauth = computeProfileMenuState({
+      authMode: "unauthenticated", serverAuthMode: "oidc", oidcEnabled: true, disableLegacySchnorr: true,
+      principalId: "guest", displayName: "Guest", role: "guest",
+    });
+    assert.deepEqual(pureOidcUnauth.items.map((i) => i.id), ["sso_login"]);
+    assert.equal(pureOidcUnauth.header.authBadge.label, "SSO Required");
+
+    const pureSchnorrGuest = computeProfileMenuState({
+      authMode: "schnorr", serverAuthMode: "schnorr", oidcEnabled: false, disableLegacySchnorr: false,
+      principalId: "guest", displayName: "Visitor", role: "guest",
+    });
+    assert.deepEqual(pureSchnorrGuest.items.map((i) => i.id), ["profile", "pair"]);
+    assert.equal(pureSchnorrGuest.items[1].pairMode, "generate");
+    assert.equal(pureSchnorrGuest.header.authBadge.label, "Local Auth");
+
+    const pureSchnorrMember = computeProfileMenuState({
+      authMode: "schnorr", serverAuthMode: "schnorr", oidcEnabled: false, disableLegacySchnorr: false,
+      principalId: "ident_bob", displayName: "Bob", role: "member",
+    });
+    assert.deepEqual(pureSchnorrMember.items.map((i) => i.id), ["profile", "pair"]);
+    assert.equal(pureSchnorrMember.items[1].pairMode, "claim");
+
+    const breakGlassAdmin = computeProfileMenuState({
+      authMode: "oidc", serverAuthMode: "schnorr", oidcEnabled: false, disableLegacySchnorr: false,
+      principalId: "principal_operator", displayName: "Operator", role: "admin",
+    });
+    assert.deepEqual(breakGlassAdmin.items.map((i) => i.id), ["profile", "pair", "logout"]);
+    assert.equal(breakGlassAdmin.items[1].pairMode, "claim");
+    assert.equal(breakGlassAdmin.header.authBadge.label, "Break-Glass Session");
+
+    const hybridLocalGuest = computeProfileMenuState({
+      authMode: "schnorr", serverAuthMode: "hybrid", oidcEnabled: true, disableLegacySchnorr: false,
+      principalId: "guest", displayName: "Guest", role: "guest",
+    });
+    assert.deepEqual(hybridLocalGuest.items.map((i) => i.id), ["profile", "sso_login", "pair"]);
+    assert.equal(hybridLocalGuest.items[2].pairMode, "generate");
+
+    const hybridSsoAdmin = computeProfileMenuState({
+      authMode: "oidc", serverAuthMode: "hybrid", oidcEnabled: true, disableLegacySchnorr: false,
+      principalId: "ident_admin", displayName: "Admin", role: "admin",
+    });
+    assert.deepEqual(hybridSsoAdmin.items.map((i) => i.id), ["profile", "pair", "logout"]);
+    assert.equal(hybridSsoAdmin.items[1].pairMode, "claim");
+
+    const hybridSsoGuest = computeProfileMenuState({
+      authMode: "oidc", serverAuthMode: "hybrid", oidcEnabled: true, disableLegacySchnorr: false,
+      principalId: "guest", displayName: "SSO Guest", role: "guest",
+    });
+    assert.deepEqual(hybridSsoGuest.items.map((i) => i.id), ["profile", "switch_to_pairing", "logout"]);
+
+    // 2. SSO gate fallback button gating
+    assert.equal(shouldShowSsoGatePairButton({ disableLegacySchnorr: false, serverAuthMode: "hybrid" }), true);
+    assert.equal(shouldShowSsoGatePairButton({ disableLegacySchnorr: false, serverAuthMode: "schnorr" }), true);
+    assert.equal(shouldShowSsoGatePairButton({ disableLegacySchnorr: true, serverAuthMode: "hybrid" }), false);
+    assert.equal(shouldShowSsoGatePairButton({ disableLegacySchnorr: false, serverAuthMode: "oidc" }), false);
+
+    // 3. Pure-DOM renderProfileMenu + click dispatch + keyboard nav / Escape focus return
+    const menuEl = makeEl("div");
+    const triggerEl = makeEl("button");
+    const triggered = [];
+    let closedCount = 0;
+    const { itemButtons } = renderProfileMenu(menuEl, {
+      authMode: "schnorr", serverAuthMode: "hybrid", oidcEnabled: true, disableLegacySchnorr: false,
+      principalId: "guest", displayName: "Visitor", role: "guest",
+    }, {
+      handleAction: (item) => triggered.push(item.id),
+    });
+    assert.equal(itemButtons.length, 3);
+    itemButtons[1].listeners.click[0]({ stopPropagation() {} });
+    assert.deepEqual(triggered, ["sso_login"]);
+
+    itemButtons[0].focus();
+    handleProfileMenuKeydown({ key: "ArrowDown", preventDefault() {}, stopPropagation() {} }, {
+      menuEl, triggerEl, closeMenu: () => { closedCount += 1; },
+    });
+    assert.equal(mockDoc.activeElement, itemButtons[1]);
+    handleProfileMenuKeydown({ key: "End", preventDefault() {}, stopPropagation() {} }, {
+      menuEl, triggerEl, closeMenu: () => { closedCount += 1; },
+    });
+    assert.equal(mockDoc.activeElement, itemButtons[2]);
+    handleProfileMenuKeydown({ key: "ArrowDown", preventDefault() {}, stopPropagation() {} }, {
+      menuEl, triggerEl, closeMenu: () => { closedCount += 1; },
+    });
+    assert.equal(mockDoc.activeElement, itemButtons[0]);
+    handleProfileMenuKeydown({ key: "ArrowUp", preventDefault() {}, stopPropagation() {} }, {
+      menuEl, triggerEl, closeMenu: () => { closedCount += 1; },
+    });
+    assert.equal(mockDoc.activeElement, itemButtons[2]);
+    handleProfileMenuKeydown({ key: "Home", preventDefault() {}, stopPropagation() {} }, {
+      menuEl, triggerEl, closeMenu: () => { closedCount += 1; },
+    });
+    assert.equal(mockDoc.activeElement, itemButtons[0]);
+    handleProfileMenuKeydown({ key: "Escape", preventDefault() {}, stopPropagation() {} }, {
+      menuEl, triggerEl, closeMenu: () => { closedCount += 1; },
+    });
+    assert.equal(closedCount, 1);
+    assert.equal(triggerEl.focused, true);
+
+    // 4. logoutOidc({ skipIdpRedirect: true }) skips end_session_url redirect and reloads
+    const navCalls = [];
+    let reloadCount = 0;
+    globalThis.window = {
+      location: {
+        assign: (u) => navCalls.push(String(u)),
+        reload: () => { reloadCount += 1; },
+      },
+    };
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, end_session_url: "https://idp.example.com/logout" }),
+    });
+    const cli = new EdgeClient();
+    cli.authMode = "oidc";
+    cli.csrfToken = "csrf_abc";
+    await cli.logoutOidc({ skipIdpRedirect: true });
+    assert.deepEqual(navCalls, []);
+    assert.equal(reloadCount, 1);
+    assert.equal(cli.csrfToken, "");
+
+    cli.authMode = "oidc";
+    cli.csrfToken = "csrf_def";
+    await cli.logoutOidc();
+    assert.deepEqual(navCalls, ["https://idp.example.com/logout"]);
+    assert.equal(reloadCount, 1);
+
+    // 5. HTML / CSS / JS static contract checks
+    const entHtml = fs.readFileSync(path.resolve("domains/portal/www/enterprise.html"), "utf8");
+    assert.ok(entHtml.includes('id="ent-profile-wrap"'));
+    assert.ok(entHtml.includes('id="ent-profile-menu"'));
+    assert.ok(entHtml.includes('id="sso-gate-pair-btn"'));
+    assert.ok(entHtml.includes('id="ent-theme-toggle"'));
+    assert.ok(entHtml.includes('id="dmz-auth-badge"'));
+    for (const removedId of ["open-pair-btn", "sso-login-btn", "sso-logout-btn", "ent-mobile-pair-btn", "ent-mobile-logout-btn"]) {
+      assert.equal(entHtml.includes(`id="${removedId}"`), false, `enterprise.html must remove #${removedId}`);
+    }
+
+    const idxHtml = fs.readFileSync(path.resolve("domains/portal/www/index.html"), "utf8");
+    for (const keptId of ["open-pair-btn", "sso-login-btn", "sso-logout-btn"]) {
+      assert.ok(idxHtml.includes(`id="${keptId}"`), `index.html (Docking Workspace) must keep #${keptId}`);
+    }
+
+    const cssSrc = fs.readFileSync(path.resolve("domains/portal/www/css/enterprise_shell.css"), "utf8");
+    const topbarBlock = cssSrc.slice(cssSrc.indexOf(".ent-topbar {"), cssSrc.indexOf(".ent-topbar-left {"));
+    assert.ok(topbarBlock.includes("z-index: 85;"), ".ent-topbar must raise z-index above .ent-page-hdr (40)");
+    const mobSlice = cssSrc.slice(cssSrc.indexOf("@media (max-width: 960px)"));
+    assert.ok(mobSlice.includes("z-index: 86;"), "mobile search overlay must sit at z-index: 86");
+    assert.equal(mobSlice.includes("#open-pair-btn"), false, "stale #open-pair-btn CSS rule must be removed");
+    assert.equal(mobSlice.includes("#sso-logout-btn"), false, "stale #sso-logout-btn CSS rule must be removed");
+    assert.ok(mobSlice.includes('.ent-layout-personas-3pane[data-mobile-pane="detail"][data-mobile-detail-pane="detail"]'));
+    assert.ok(mobSlice.includes('.ent-layout-studio-3pane[data-mobile-pane="detail"][data-mobile-detail-pane="primary"]'));
+    assert.ok(mobSlice.includes('.ent-layout-personas-2pane > .ent-mobile-detail-tabs'));
+
+    const gcSrc = fs.readFileSync(path.resolve("domains/portal/www/js/modules/group_c_identity_cognition.js"), "utf8");
+    assert.ok(gcSrc.includes("display:flex;align-items:center;justify-content:flex-start;gap:6px;"), "#vc-oidc-slot header must align left");
+
+    // 6. Live multi-pane mobile drill-down for personas (3pane <-> 2pane) and workflows (studio_3pane)
+    const handlers = {};
+    const bus = {
+      sharedState: {},
+      on(ev, fn) { (handlers[ev] ||= []).push(fn); return () => { handlers[ev] = (handlers[ev] || []).filter((f) => f !== fn); }; },
+      emit(ev, payload) { for (const fn of [...(handlers[ev] || [])]) fn(payload); },
+      getState(k) { return bus.sharedState[k]; },
+      setState(k, v) { bus.sharedState[k] = v; },
+    };
+    const multiModules = [
+      { class_path: "ui.identity.directory", title: "Directory", enabled: true, nav: { section: "s", section_label: "S", section_order: 1, page: "personas", page_label: "Identities", page_icon: "users", page_order: 1, layout: "studio_3pane", role: "master" } },
+      { class_path: "ui.identity.visual_card", title: "Visual Card", enabled: true, nav: { section: "s", section_label: "S", section_order: 1, page: "personas", page_label: "Identities", page_icon: "users", page_order: 2, layout: "studio_3pane", role: "primary" } },
+      { class_path: "ui.identity.mechanics", title: "Mechanics", enabled: true, nav: { section: "s", section_label: "S", section_order: 1, page: "personas", page_label: "Identities", page_icon: "users", page_order: 3, layout: "studio_3pane", role: "detail" } },
+      { class_path: "ui.workflow.directory", title: "WF Dir", enabled: true, nav: { section: "s", section_label: "S", section_order: 1, page: "workflows", page_label: "Workflows", page_icon: "git-branch", page_order: 1, layout: "studio_3pane", role: "master" } },
+      { class_path: "ui.workflow.dag_canvas", title: "DAG", enabled: true, nav: { section: "s", section_label: "S", section_order: 1, page: "workflows", page_label: "Workflows", page_icon: "git-branch", page_order: 2, layout: "studio_3pane", role: "primary" } },
+      { class_path: "ui.workflow.step_inspector", title: "Inspector", enabled: true, nav: { section: "s", section_label: "S", section_order: 1, page: "workflows", page_label: "Workflows", page_icon: "git-branch", page_order: 3, layout: "studio_3pane", role: "detail" } },
+    ];
+    const stageEl = makeEl("main");
+    const actionsEl = makeEl("div");
+    backRef.actionsEl = actionsEl;
+    const shell = new EnterpriseShellManager({
+      client: { principalId: "principal_operator", role: "admin", authMode: "schnorr", capabilities: ["*"], uiModules: multiModules },
+      bus,
+      shellEl: makeEl("div"),
+      navEl: makeEl("nav"),
+      stageEl,
+      pageTitleEl: makeEl("h1"),
+      pageSectionEl: makeEl("span"),
+      pageActionsEl: actionsEl,
+      drawerBackdropEl: makeEl("div"),
+      drawerEl: makeEl("aside"),
+      drawerTitleEl: makeEl("div"),
+      drawerBodyEl: makeEl("div"),
+      drawerCloseBtn: makeEl("button"),
+    });
+    for (const m of multiModules) shell.registerModule(m.class_path, m.class_path, () => ({ mount() {}, unmount() {} }));
+    shell.rebuildNavigation();
+
+    // Personas: starts in master; selecting persona drills down with visible detail tabs
+    shell.navigateToPage("personas");
+    let wrap = stageEl.children[0];
+    let backBtn = actionsEl.querySelector("#ent-mobile-back-btn");
+    assert.equal(wrap.dataset.mobilePane, "master");
+    assert.equal(backBtn.children[1].textContent, "Identities");
+    let tabBtns = wrap.querySelectorAll(".ent-mobile-detail-tab");
+    assert.equal(tabBtns.length, 2);
+    assert.equal(tabBtns[0].children[1].textContent, "Visual Card");
+    assert.equal(tabBtns[1].children[1].textContent, "Mechanics");
+
+    bus.emit("state:activeIdentity", { principal_id: "ident_robin", type: "persona" });
+    assert.equal(wrap.dataset.mobilePane, "detail");
+    assert.equal(wrap.className, "ent-layout-personas-3pane");
+    assert.equal(wrap.children[0].classList.contains("is-hidden"), false);
+
+    tabBtns[1].listeners.click[0]();
+    assert.equal(wrap.dataset.mobileDetailPane, "detail");
+    assert.equal(tabBtns[1].getAttribute("aria-selected"), "true");
+
+    // Switching to human user collapses to 2pane, hides detail tabs, forces primary
+    bus.emit("state:activeIdentity", { principal_id: "ident_alice", type: "user" });
+    assert.equal(wrap.className, "ent-layout-personas-2pane");
+    assert.equal(wrap.children[0].classList.contains("is-hidden"), true);
+    assert.equal(wrap.dataset.mobileDetailPane, "primary");
+
+    backBtn.listeners.click[0]();
+    assert.equal(wrap.dataset.mobilePane, "master");
+
+    // Workflows: studio_3pane drill-down via .wf-dir-item click + tab toggle + back
+    shell.navigateToPage("workflows");
+    wrap = stageEl.children[0];
+    backBtn = actionsEl.querySelector("#ent-mobile-back-btn");
+    assert.equal(wrap.className, "ent-layout-studio-3pane");
+    assert.equal(wrap.dataset.mobilePane, "master");
+    assert.equal(backBtn.children[1].textContent, "Workflows");
+    tabBtns = wrap.querySelectorAll(".ent-mobile-detail-tab");
+    assert.equal(tabBtns[0].children[1].textContent, "DAG Canvas");
+    assert.equal(tabBtns[1].children[1].textContent, "Step Inspector");
+
+    const wfMaster = wrap.children.find((c) => c.dataset?.role === "master");
+    // Empty master click MUST NOT drill down
+    wfMaster.listeners.click[0]({ target: { closest: () => null } });
+    assert.equal(wrap.dataset.mobilePane, "master");
+    // .wf-dir-item click drills down to detail/primary
+    wfMaster.listeners.click[0]({
+      target: { closest: (sel) => (sel.includes(".wf-dir-item") ? {} : null) },
+    });
+    assert.equal(wrap.dataset.mobilePane, "detail");
+    assert.equal(wrap.dataset.mobileDetailPane, "primary");
+    tabBtns[1].listeners.click[0]();
+    assert.equal(wrap.dataset.mobileDetailPane, "detail");
+    backBtn.listeners.click[0]();
+    assert.equal(wrap.dataset.mobilePane, "master");
+    bus.emit("state:activeWorkflow", { class_path: "system.mode.status" });
+    assert.equal(wrap.dataset.mobilePane, "detail");
+
+    shell.destroy();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.fetch = prevFetch;
+    globalThis.localStorage = prevLS;
   }
 });

@@ -2,8 +2,8 @@
 // FlockV Enterprise Business Portal Shell & Catalog-Driven Capability Router
 // Pure DOM element construction with createElementNS SVGs.
 
-import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500051";
-import { createSvgIcon } from "./svg_icons.js?v=1796500051";
+import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500052";
+import { createSvgIcon } from "./svg_icons.js?v=1796500052";
 
 export const PAGE_DESCRIPTIONS = Object.freeze({
   rooms: "Real-time rooms, direct messages, persona turns, and collaborative artifacts.",
@@ -336,7 +336,9 @@ export class EnterpriseShellManager {
     this.wingmanOpen = false;
     this.mobileSidebarOpen = false;
     this.mobilePaneMode = "detail";
+    this.mobileDetailPane = "primary";
     this._activeLayoutWrap = null;
+    this._mobileDetailTabsEl = null;
     this._mobilePaneUnsubs = [];
     this._escapeKeyHandler = null;
     this._mobileBackdropHandler = null;
@@ -415,6 +417,7 @@ export class EnterpriseShellManager {
       try { this._mobilePaneUnsubs.pop()(); } catch (_) {}
     }
     this._activeLayoutWrap = null;
+    this._mobileDetailTabsEl = null;
   }
 
   setMobileSidebarOpen(open) {
@@ -457,6 +460,30 @@ export class EnterpriseShellManager {
 
   toggleMobilePaneMode() {
     return this.setMobilePaneMode(this.mobilePaneMode === "master" ? "detail" : "master");
+  }
+
+  setMobileDetailPane(paneRole) {
+    const clean = paneRole === "detail" ? "detail" : "primary";
+    this.mobileDetailPane = clean;
+    if (this._activeLayoutWrap) {
+      if (this._activeLayoutWrap.dataset) {
+        this._activeLayoutWrap.dataset.mobileDetailPane = clean;
+      }
+      if (typeof this._activeLayoutWrap.setAttribute === "function") {
+        this._activeLayoutWrap.setAttribute("data-mobile-detail-pane", clean);
+      }
+    }
+    if (this._mobileDetailTabsEl) {
+      const tabBtns = Array.from(this._mobileDetailTabsEl.querySelectorAll?.(".ent-mobile-detail-tab") || []);
+      for (const btn of tabBtns) {
+        const isActive = btn.dataset?.detailPane === clean;
+        btn.classList?.toggle?.("active", isActive);
+        if (typeof btn.setAttribute === "function") {
+          btn.setAttribute("aria-selected", isActive ? "true" : "false");
+        }
+      }
+    }
+    return clean;
   }
 
   syncMobileApprovalsButton() {
@@ -1299,7 +1326,13 @@ export class EnterpriseShellManager {
     });
 
     this.stageEl.replaceChildren(layoutWrap);
-    if (layoutClass === "ent-layout-master-detail") {
+    const isDrilldownLayout = (
+      layoutClass === "ent-layout-master-detail" ||
+      layoutClass === "ent-layout-personas-3pane" ||
+      layoutClass === "ent-layout-personas-2pane" ||
+      layoutClass === "ent-layout-studio-3pane"
+    );
+    if (isDrilldownLayout) {
       this._activeLayoutWrap = layoutWrap;
       const MOBILE_MD_CONFIG = {
         rooms: { backLabel: "Rooms", stateKey: "activeRoomId", events: ["state:activeRoomId"] },
@@ -1309,9 +1342,60 @@ export class EnterpriseShellManager {
         engines: { backLabel: "Engines", stateKey: "activeCognitiveEngine", events: ["state:activeCognitiveEngine"] },
         profiles: { backLabel: "Profiles", stateKey: "activeCognitiveProfile", events: ["state:activeCognitiveProfile"] },
         skills: { backLabel: "Skills", stateKey: "activeSkill", events: ["state:activeSkill"] },
-        workpools: { backLabel: "Workpools", stateKey: "activeWorkpool", events: ["state:activeWorkpool"] }
+        workpools: { backLabel: "Workpools", stateKey: "activeWorkpool", events: ["state:activeWorkpool"] },
+        personas: {
+          backLabel: "Identities",
+          stateKey: "activeIdentity",
+          events: ["state:activeIdentity"],
+          detailTabs: [
+            { role: "primary", label: "Visual Card", icon: "user" },
+            { role: "detail", label: "Mechanics", icon: "sliders" }
+          ]
+        },
+        workflows: {
+          backLabel: "Workflows",
+          stateKey: "activeWorkflow",
+          events: ["state:activeWorkflow", "workflow:select_by_id"],
+          detailTabs: [
+            { role: "primary", label: "DAG Canvas", icon: "git-branch" },
+            { role: "detail", label: "Step Inspector", icon: "sliders" }
+          ]
+        }
       };
       const pageCfg = MOBILE_MD_CONFIG[page.id] || { backLabel: "List", stateKey: "", events: ["class_explorer:select"] };
+      if (Array.isArray(pageCfg.detailTabs) && pageCfg.detailTabs.length >= 2) {
+        const tabsEl = document.createElement("div");
+        tabsEl.className = "ent-mobile-detail-tabs";
+        tabsEl.setAttribute("role", "tablist");
+        tabsEl.setAttribute("aria-label", "Detail View");
+        for (const tab of pageCfg.detailTabs) {
+          const tBtn = document.createElement("button");
+          tBtn.type = "button";
+          tBtn.className = "ent-mobile-detail-tab";
+          tBtn.setAttribute("role", "tab");
+          tBtn.dataset.detailPane = tab.role;
+          tBtn.setAttribute("data-detail-pane", tab.role);
+          const tIco = createSvgIcon(tab.icon || "layers", { size: 13 });
+          if (tIco) tBtn.appendChild(tIco);
+          const tLbl = document.createElement("span");
+          tLbl.textContent = tab.label;
+          tBtn.appendChild(tLbl);
+          tBtn.addEventListener("click", () => this.setMobileDetailPane(tab.role));
+          tabsEl.appendChild(tBtn);
+        }
+        if (typeof layoutWrap.prepend === "function") {
+          layoutWrap.prepend(tabsEl);
+        } else if (layoutWrap.firstChild && typeof layoutWrap.insertBefore === "function") {
+          layoutWrap.insertBefore(tabsEl, layoutWrap.firstChild);
+        } else if (Array.isArray(layoutWrap.children)) {
+          layoutWrap.children.unshift(tabsEl);
+          tabsEl.parentNode = layoutWrap;
+        } else if (typeof layoutWrap.appendChild === "function") {
+          layoutWrap.appendChild(tabsEl);
+        }
+        this._mobileDetailTabsEl = tabsEl;
+        this.setMobileDetailPane("primary");
+      }
       const initialPane = (page.id === "rooms" || page.id === "tracker")
         ? (Boolean(this.bus?.getState?.(pageCfg.stateKey)) ? "detail" : "master")
         : "master";
@@ -1346,8 +1430,11 @@ export class EnterpriseShellManager {
       if (masterPaneEl && typeof masterPaneEl.addEventListener === "function") {
         const onMasterClick = (e) => {
           if (e?.target?.closest?.(".room-star-btn, .room-leave-btn, .btn-danger, [data-no-drilldown]")) return;
-          const hit = e?.target?.closest?.(".room-btn, .tb-ticket-row, [data-ticket-key], .sdlc-job-row, [data-job-id], .tree-node-row, [data-engine-id], [data-wp-id], [data-rid], [data-skid], [data-pid]");
-          if (hit) this.setMobilePaneMode("detail");
+          const hit = e?.target?.closest?.(".room-btn, .wf-dir-item, .tb-ticket-row, [data-ticket-key], .sdlc-job-row, [data-job-id], .tree-node-row, [data-engine-id], [data-wp-id], [data-rid], [data-skid], [data-pid]");
+          if (hit) {
+            if (this._mobileDetailTabsEl) this.setMobileDetailPane("primary");
+            this.setMobilePaneMode("detail");
+          }
         };
         masterPaneEl.addEventListener("click", onMasterClick);
         this._mobilePaneUnsubs.push(() => masterPaneEl.removeEventListener("click", onMasterClick));
@@ -1359,6 +1446,10 @@ export class EnterpriseShellManager {
         const isPersona = Boolean(ident && ident.type === "persona");
         layoutWrap.className = isPersona ? "ent-layout-personas-3pane" : "ent-layout-personas-2pane";
         if (mechanicsPane) mechanicsPane.style.display = isPersona ? "" : "none";
+        if (this._mobileDetailTabsEl) {
+          this._mobileDetailTabsEl.classList?.toggle?.("is-hidden", !isPersona);
+          if (!isPersona) this.setMobileDetailPane("primary");
+        }
       };
       syncPersonasLayout(this.bus?.getState?.("activeIdentity") || null);
       if (this.bus && typeof this.bus.on === "function") {

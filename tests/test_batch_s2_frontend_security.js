@@ -192,6 +192,7 @@ describe('Batch S2 Frontend XSS, CSP, Media Validation & Polish #2', () => {
       'domains/portal/www/js/module_registry.js',
       'domains/portal/www/js/enterprise_shell.js',
       'domains/portal/www/js/enterprise_boot.js',
+      'domains/portal/www/js/profile_menu.js',
       'domains/portal/www/js/ui_chrome.js',
       'domains/portal/www/js/modules/package_manager_tabs.js',
       'domains/portal/www/js/modules/reports_viewer.js',

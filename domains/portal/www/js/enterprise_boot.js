@@ -8,11 +8,16 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "./crypto_edge.js?v=1796500051";
-import { EventBus } from "./workspace_manager.js?v=1796500051";
-import { EnterpriseShellManager } from "./enterprise_shell.js?v=1796500051";
-import { registerAllPortalModules } from "./module_registry.js?v=1796500051";
-import { createFlockBrandMarkSvg, createSvgIcon } from "./svg_icons.js?v=1796500051";
+} from "./crypto_edge.js?v=1796500052";
+import { EventBus } from "./workspace_manager.js?v=1796500052";
+import { EnterpriseShellManager } from "./enterprise_shell.js?v=1796500052";
+import { registerAllPortalModules } from "./module_registry.js?v=1796500052";
+import { createFlockBrandMarkSvg, createSvgIcon } from "./svg_icons.js?v=1796500052";
+import {
+  renderProfileMenu,
+  shouldShowSsoGatePairButton,
+  handleProfileMenuKeydown
+} from "./profile_menu.js?v=1796500052";
 import {
   uiAlert,
   uiConfirm,
@@ -20,17 +25,17 @@ import {
   extractExternalIdRows,
   buildExternalIdsPayload,
   renderProfileExternalIdsSlot
-} from "./ui_chrome.js?v=1796500051";
+} from "./ui_chrome.js?v=1796500052";
 import {
   initGlobalShellSearch,
   initRoomStreamWebSocket,
   refreshPendingApprovals
-} from "./modules/core_rooms_admin.js?v=1796500051";
-import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500051";
+} from "./modules/core_rooms_admin.js?v=1796500052";
+import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500052";
 import {
   initTrackerReportModal,
   openTrackerReportModal
-} from "./modules/tracker_board.js?v=1796500051";
+} from "./modules/tracker_board.js?v=1796500052";
 
 const client = new EdgeClient();
 const bus = new EventBus();
@@ -181,13 +186,8 @@ function hydrateStaticShellIcons() {
   };
   mkLabelBtn(document.getElementById("ent-wingman-btn"), "wingman", "Wingman");
   mkLabelBtn(document.getElementById("open-tracker-report-btn"), "bug", "Report");
-  mkLabelBtn(document.getElementById("open-pair-btn"), "key", "Pair Device");
-  mkLabelBtn(document.getElementById("sso-login-btn"), "log-in", "Sign In");
-  mkLabelBtn(document.getElementById("sso-logout-btn"), "log-out", "Sign Out");
   mkUtilBtn(document.getElementById("ent-mobile-mode-btn"), "sliders", "Mode");
   mkUtilBtn(document.getElementById("ent-mobile-report-btn"), "bug", "Report Issue");
-  mkUtilBtn(document.getElementById("ent-mobile-pair-btn"), "key", "Pair Device");
-  mkUtilBtn(document.getElementById("ent-mobile-logout-btn"), "log-out", "Sign Out");
 }
 
 function applyThemeState(theme, accent) {
@@ -280,10 +280,102 @@ async function persistUiPreferences() {
   }
 }
 
+const profileWrapEl = document.getElementById("ent-profile-wrap");
+const profileMenuEl = document.getElementById("ent-profile-menu");
+const PAIR_AFTER_LOGOUT_KEY = "flock_open_pair_after_logout";
+
+function closeMobileSearch() {
+  document.getElementById("ent-shell")?.classList.remove("mobile-search-open");
+  document.getElementById("ent-mobile-search-btn")?.setAttribute("aria-expanded", "false");
+}
+
+function closeProfileMenu() {
+  if (profileWrapEl) profileWrapEl.classList.remove("is-open");
+  document.getElementById("identity-pill")?.setAttribute("aria-expanded", "false");
+}
+
+function openProfileMenu({ focusFirst = false } = {}) {
+  if (!profileWrapEl || !profileMenuEl) return;
+  shell.setMobileSidebarOpen(false);
+  closeMobileSearch();
+  const modePop = document.getElementById("system-mode-popover");
+  if (modePop) modePop.style.display = "none";
+  refreshProfileMenu();
+  profileWrapEl.classList.add("is-open");
+  document.getElementById("identity-pill")?.setAttribute("aria-expanded", "true");
+  if (focusFirst) {
+    const firstItem = profileMenuEl.querySelector?.('[role="menuitem"]');
+    firstItem?.focus?.();
+  }
+}
+
+function toggleProfileMenu({ focusFirst = false } = {}) {
+  if (profileWrapEl?.classList.contains("is-open")) {
+    closeProfileMenu();
+  } else {
+    openProfileMenu({ focusFirst });
+  }
+}
+
+function openPairModal(modeOverride = null) {
+  const modal = document.getElementById("pair-modal");
+  const isGuest = !client.principalId || client.principalId === "guest" || client.role === "guest";
+  const showGenerate = modeOverride === "generate"
+    ? true
+    : (modeOverride === "claim" ? false : isGuest);
+  const genSec = document.getElementById("pair-generate-section");
+  const claimSec = document.getElementById("pair-claim-section");
+  if (genSec) genSec.style.display = showGenerate ? "block" : "none";
+  if (claimSec) claimSec.style.display = showGenerate ? "none" : "block";
+  if (modal) modal.style.display = "flex";
+}
+
+async function handleSwitchToDevicePairing() {
+  const ok = await uiConfirm({
+    title: "Switch to Device Pairing?",
+    message: "This will sign out of your current FlockV SSO guest session on this browser and open the device pairing dialog so you can link an existing device.",
+    confirmLabel: "Sign Out & Pair"
+  });
+  if (!ok) return;
+  try {
+    sessionStorage.setItem(PAIR_AFTER_LOGOUT_KEY, "1");
+  } catch (_) {}
+  try {
+    await client.logoutOidc({ skipIdpRedirect: true });
+  } catch (err) {
+    try { sessionStorage.removeItem(PAIR_AFTER_LOGOUT_KEY); } catch (_) {}
+    showPortalToast(err?.message || "Failed signing out for pairing.", true);
+  }
+}
+
+function refreshProfileMenu() {
+  if (!profileMenuEl) return;
+  renderProfileMenu(profileMenuEl, client, {
+    handleAction: async (item) => {
+      closeProfileMenu();
+      if (!item) return;
+      if (item.id === "profile") {
+        openIdentityModal();
+      } else if (item.id === "sso_login") {
+        client.loginOidc(null, _pendingInviteToken);
+      } else if (item.id === "pair") {
+        openPairModal(item.pairMode || null);
+      } else if (item.id === "switch_to_pairing") {
+        await handleSwitchToDevicePairing();
+      } else if (item.id === "logout") {
+        try {
+          await client.logoutOidc();
+        } catch (err) {
+          showPortalToast(err?.message || "Failed signing out", true);
+        }
+      }
+    }
+  });
+}
+
 function syncAuthChrome() {
   const isOidcSess = client.authMode === "oidc";
   const isUnauth = client.authMode === "unauthenticated";
-  const legacyBlocked = Boolean(isOidcSess || client.disableLegacySchnorr);
 
   // Guardrail 2: static, concise corporate auth status labels
   const badgeEl = document.getElementById("dmz-auth-badge");
@@ -301,24 +393,9 @@ function syncAuthChrome() {
     badgeEl.replaceChildren(createSvgIcon(icoName, { size: 12 }), document.createTextNode(labelText));
   }
 
-  const pairBtn = document.getElementById("open-pair-btn");
-  if (pairBtn) pairBtn.style.display = legacyBlocked ? "none" : "";
-  const mPairBtn = document.getElementById("ent-mobile-pair-btn");
-  if (mPairBtn) mPairBtn.style.display = legacyBlocked ? "none" : "";
-
-  const ssoLoginBtn = document.getElementById("sso-login-btn");
-  if (ssoLoginBtn) {
-    const showLogin = isUnauth || (client.oidcEnabled && !isOidcSess);
-    ssoLoginBtn.style.display = showLogin ? "" : "none";
-  }
-
-  const ssoLogoutBtn = document.getElementById("sso-logout-btn");
-  if (ssoLogoutBtn) {
-    ssoLogoutBtn.style.display = isOidcSess ? "" : "none";
-  }
-  const mLogoutBtn = document.getElementById("ent-mobile-logout-btn");
-  if (mLogoutBtn) {
-    mLogoutBtn.style.display = isOidcSess ? "" : "none";
+  const gatePairBtn = document.getElementById("sso-gate-pair-btn");
+  if (gatePairBtn) {
+    gatePairBtn.style.display = shouldShowSsoGatePairButton(client) ? "" : "none";
   }
 
   const gateOverlay = document.getElementById("sso-gate-overlay");
@@ -327,6 +404,7 @@ function syncAuthChrome() {
     gateOverlay.style.display = (isUnauth || showForInviteOrErr) ? "flex" : "none";
   }
   renderSsoGateBanner();
+  refreshProfileMenu();
 
   shell.syncGlobalWingmanButton();
 }
@@ -334,8 +412,9 @@ function syncAuthChrome() {
 function updateIdentityPill() {
   const pill = document.getElementById("identity-pill");
   if (pill) {
+    const chev = createSvgIcon("chevron-down", { size: 12, className: "ent-user-pill-chev" });
     if (client.authMode === "unauthenticated") {
-      pill.replaceChildren(createSvgIcon("lock", { size: 14 }), document.createTextNode(" Sign In"));
+      pill.replaceChildren(createSvgIcon("lock", { size: 14 }), document.createTextNode(" Sign In"), chev);
     } else {
       const avatarSpan = document.createElement("span");
       avatarSpan.textContent = unwrapAvatarIcon(client.avatarIcon) || "👤";
@@ -345,9 +424,10 @@ function updateIdentityPill() {
       const roleSpan = document.createElement("span");
       roleSpan.className = "ent-role-chip";
       roleSpan.textContent = client.role || "guest";
-      pill.replaceChildren(avatarSpan, nameSpan, roleSpan);
+      pill.replaceChildren(avatarSpan, nameSpan, roleSpan, chev);
     }
   }
+  refreshProfileMenu();
   const canReport = Boolean(client.role && client.role !== "guest" && client.authMode !== "unauthenticated");
   const reportBtn = document.getElementById("open-tracker-report-btn");
   if (reportBtn) reportBtn.style.display = canReport ? "" : "none";
@@ -612,6 +692,7 @@ document.getElementById("ent-mobile-menu-btn")?.addEventListener("click", () => 
 document.getElementById("ent-mobile-search-btn")?.addEventListener("click", () => {
   const shellEl = document.getElementById("ent-shell");
   if (!shellEl) return;
+  closeProfileMenu();
   shell.setMobileSidebarOpen(false);
   const opening = shellEl.classList.toggle("mobile-search-open");
   const btn = document.getElementById("ent-mobile-search-btn");
@@ -621,8 +702,7 @@ document.getElementById("ent-mobile-search-btn")?.addEventListener("click", () =
   }
 });
 document.getElementById("global-shell-search-results")?.addEventListener("click", () => {
-  document.getElementById("ent-shell")?.classList.remove("mobile-search-open");
-  document.getElementById("ent-mobile-search-btn")?.setAttribute("aria-expanded", "false");
+  closeMobileSearch();
 });
 document.getElementById("ent-mobile-mode-btn")?.addEventListener("click", () => {
   shell.setMobileSidebarOpen(false);
@@ -634,22 +714,14 @@ document.getElementById("ent-mobile-report-btn")?.addEventListener("click", () =
   shell.setMobileSidebarOpen(false);
   openTrackerReportModal();
 });
-document.getElementById("ent-mobile-pair-btn")?.addEventListener("click", () => {
-  shell.setMobileSidebarOpen(false);
-  document.getElementById("open-pair-btn")?.click();
-});
-document.getElementById("ent-mobile-logout-btn")?.addEventListener("click", async () => {
-  shell.setMobileSidebarOpen(false);
-  try {
-    await client.logoutOidc();
-  } catch (err) {
-    showPortalToast(err?.message || "Failed signing out", true);
-  }
-});
 
-// SSO Auth Buttons
-document.getElementById("sso-login-btn")?.addEventListener("click", () => client.loginOidc(null, _pendingInviteToken));
+// SSO Gate Buttons
 document.getElementById("sso-gate-login-btn")?.addEventListener("click", () => client.loginOidc(null, _pendingInviteToken));
+document.getElementById("sso-gate-pair-btn")?.addEventListener("click", () => {
+  _gateDismissed = true;
+  syncAuthChrome();
+  openPairModal("generate");
+});
 document.getElementById("sso-gate-dismiss-btn")?.addEventListener("click", async () => {
   const hadSessionLost = Boolean(_sessionLostMessage);
   _gateDismissed = true;
@@ -661,24 +733,9 @@ document.getElementById("sso-gate-dismiss-btn")?.addEventListener("click", async
     await boot();
   }
 });
-document.getElementById("sso-logout-btn")?.addEventListener("click", async () => {
-  try {
-    await client.logoutOidc();
-  } catch (err) {
-    showPortalToast(err?.message || "Failed signing out", true);
-  }
-});
 
 // Pairing Modal (Schnorr / Hybrid fallback)
 const pairModal = document.getElementById("pair-modal");
-document.getElementById("open-pair-btn")?.addEventListener("click", () => {
-  const isGuest = !client.principalId || client.principalId === "guest" || client.role === "guest";
-  const genSec = document.getElementById("pair-generate-section");
-  const claimSec = document.getElementById("pair-claim-section");
-  if (genSec) genSec.style.display = isGuest ? "block" : "none";
-  if (claimSec) claimSec.style.display = isGuest ? "none" : "block";
-  if (pairModal) pairModal.style.display = "flex";
-});
 document.getElementById("close-pair-btn")?.addEventListener("click", () => {
   if (pairModal) pairModal.style.display = "none";
 });
@@ -776,13 +833,46 @@ function openIdentityModal() {
 }
 
 const identityPillEl = document.getElementById("identity-pill");
-identityPillEl?.addEventListener("click", openIdentityModal);
+identityPillEl?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleProfileMenu({ focusFirst: false });
+});
 identityPillEl?.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" || e.key === " ") {
+  if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") {
     e.preventDefault();
-    openIdentityModal();
+    openProfileMenu({ focusFirst: true });
+  } else if (e.key === "Escape") {
+    closeProfileMenu();
   }
 });
+profileMenuEl?.addEventListener("keydown", (e) => {
+  handleProfileMenuKeydown(e, {
+    menuEl: profileMenuEl,
+    triggerEl: identityPillEl,
+    closeMenu: closeProfileMenu
+  });
+});
+document.addEventListener("click", (e) => {
+  if (profileWrapEl && !profileWrapEl.contains(e.target)) {
+    closeProfileMenu();
+  }
+  const shellEl = document.getElementById("ent-shell");
+  if (shellEl?.classList.contains("mobile-search-open")) {
+    const searchWrap = shellEl.querySelector?.(".ent-topbar-search");
+    const searchBtn = document.getElementById("ent-mobile-search-btn");
+    const insideSearch = Boolean(searchWrap && searchWrap.contains(e.target));
+    const insideBtn = Boolean(searchBtn && searchBtn.contains(e.target));
+    if (!insideSearch && !insideBtn) closeMobileSearch();
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && profileWrapEl?.classList.contains("is-open")) {
+    e.preventDefault();
+    e.stopPropagation();
+    closeProfileMenu();
+    identityPillEl?.focus?.();
+  }
+}, true);
 document.getElementById("ident-cancel-btn")?.addEventListener("click", () => {
   if (identModal) identModal.style.display = "none";
 });
@@ -1007,6 +1097,14 @@ async function boot() {
   reconcileUiPreferences();
   updateIdentityPill();
   syncAuthChrome();
+  try {
+    if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(PAIR_AFTER_LOGOUT_KEY) === "1") {
+      sessionStorage.removeItem(PAIR_AFTER_LOGOUT_KEY);
+      if (!client.disableLegacySchnorr && client.authMode === "schnorr") {
+        openPairModal("generate");
+      }
+    }
+  } catch (_) {}
   shell.loadStickySelections();
   shell.rebuildNavigation();
   refreshSystemMode();

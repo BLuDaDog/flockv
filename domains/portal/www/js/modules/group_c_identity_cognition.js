@@ -13,8 +13,8 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500051";
-import { buildInferenceTargetOptionsHtml } from "./cognition_workpools.js?v=1796500051";
+} from "../crypto_edge.js?v=1796500052";
+import { buildInferenceTargetOptionsHtml } from "./cognition_workpools.js?v=1796500052";
 import {
   LOCAL_INFERENCE_BACKENDS,
   CLOUD_INFERENCE_BACKENDS,
@@ -26,9 +26,9 @@ import {
   filterDiscoveredModelsForBackend,
   hostMatchesAllowedHosts,
   buildCognitiveEngineSavePayload
-} from "./cognition_engines.js?v=1796500051";
-import { attachUniversalExpandButton, uiConfirm, uiPrompt, uiToast } from "../ui_chrome.js?v=1796500051";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500051";
+} from "./cognition_engines.js?v=1796500052";
+import { attachUniversalExpandButton, uiConfirm, uiPrompt, uiToast } from "../ui_chrome.js?v=1796500052";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500052";
 
 export {
   LOCAL_INFERENCE_BACKENDS,
@@ -758,7 +758,7 @@ export function createPersonaVisualCardModule({ client, bus }) {
       oBox.style.cssText = "padding:10px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;gap:7px;";
       const oHdr = document.createElement("div");
       oHdr.className = "sec-hdr";
-      oHdr.style.cssText = "display:flex;align-items:center;gap:5px;";
+      oHdr.style.cssText = "display:flex;align-items:center;justify-content:flex-start;gap:6px;";
       const sIco = createSvgIcon("shield-check", { size: 12 });
       if (sIco) oHdr.appendChild(sIco);
       oHdr.appendChild(document.createTextNode("ENTERPRISE SSO / OIDC BINDING"));
