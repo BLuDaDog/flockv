@@ -1,0 +1,11 @@
+{
+  "substrate": "identity",
+  "active_driver": "secp256k1",
+  "drivers": {
+    "secp256k1": {
+      "class": "substrate.identity.drivers.secp256k1_driver.Secp256k1Driver",
+      "db_socket_path": "/tmp/flock_ipc/database.sock",
+      "node_nsec_path": "/flockvos/config/node_nsec"
+    }
+  }
+}

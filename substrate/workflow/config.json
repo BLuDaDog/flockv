@@ -1,0 +1,21 @@
+{
+  "substrate": "workflow",
+  "active_driver": "dag_engine",
+  "drivers": {
+    "dag_engine": {
+      "class": "substrate.workflow.drivers.dag_engine_driver.DagEngineDriver",
+      "db_socket_path": "/tmp/flock_ipc/database.sock",
+      "inference_socket_path": "/tmp/flock_ipc/inference.sock",
+      "hypervisor_socket_path": "/tmp/flock_ipc/hypervisor.sock",
+      "bus": {
+        "class": "substrate.ekv.drivers.composite_ekv_driver.CompositeEkvDriver",
+        "url": "env:FLOCK_STATE_URL"
+      },
+      "state_url": "env:FLOCK_STATE_URL",
+      "writable_paths": [
+        "/data/rooms",
+        "/tmp/flock_workspaces"
+      ]
+    }
+  }
+}

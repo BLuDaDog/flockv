@@ -1,0 +1,24 @@
+# FlockV Core Python Runtime Image
+FROM python:3.11.15-slim
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       ca-certificates \
+       curl \
+       git \
+       libssl3t64 \
+       netbase \
+       openssl \
+       tzdata \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-core.txt /app/requirements.txt
+
+RUN pip install --no-cache-dir -r /app/requirements.txt \
+    && mkdir -p /ipc /app_dir/workspaces /app_dir/data
+
+ENV PYTHONPATH=/app
+
+CMD ["python3"]

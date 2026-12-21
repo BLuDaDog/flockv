@@ -1,0 +1,284 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* FlockV Semantic Design System Tokens (Enterprise Light, Enterprise Dark, Legacy Workspace IDE) */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-main: #eef2f6;
+  --bg-canvas: #eef2f6;
+  --bg-panel: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-elevated: #f8fafc;
+  --bg-subtle: #f1f5f9;
+  --bg-input: #ffffff;
+  --bg-hover: rgba(15, 23, 42, 0.05);
+  --bg-code: #f1f5f9;
+  --bg-code-hdr: #e8edf3;
+  --bg-sidebar: #e8edf3;
+  --bg-topbar: #ffffff;
+  --bg-backdrop: rgba(15, 23, 42, 0.45);
+  --bg-assistant: #f8fafc;
+
+  --border: #cbd5e1;
+  --border-strong: #94a3b8;
+  --border-subtle: #dbe2ea;
+
+  --text: #0f172a;
+  --text-secondary: #334155;
+  --muted: #64748b;
+  --text-inverse: #ffffff;
+  --code-text: #1e293b;
+  --inline-code-text: #be123c;
+  --inline-code-bg: #f1f5f9;
+
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-text: #0f766e;
+  --accent-fg: #ffffff;
+  --accent-subtle: rgba(15, 118, 110, 0.08);
+  --accent-soft: rgba(15, 118, 110, 0.10);
+  --accent-border: rgba(15, 118, 110, 0.35);
+
+  --status-success: #047857;
+  --status-success-bg: #ecfdf5;
+  --status-success-border: #a7f3d0;
+  --status-warn: #b45309;
+  --status-warn-bg: #fffbeb;
+  --status-warn-border: #fde68a;
+  --status-danger: #b91c1c;
+  --status-danger-bg: #fef2f2;
+  --status-danger-border: #fecaca;
+  --status-info: #0369a1;
+  --status-info-bg: #f0f9ff;
+  --status-info-border: #bae6fd;
+  --status-purple: #6d28d9;
+  --status-purple-bg: #f5f3ff;
+  --status-purple-border: #ddd6fe;
+
+  --chat-author: #0f766e;
+  --chat-assistant-author: #334155;
+  --chat-mention-bg: #f0fdfa;
+  --chat-mention-border: #99f6e4;
+  --chat-mention-text: #0f766e;
+
+  --dag-grid-dot: rgba(15, 23, 42, 0.11);
+  --dag-canvas-bg: #eef2f6;
+  --dag-card-selected-bg: var(--accent-soft);
+  --dag-ingress-selected-bg: #ecfdf5;
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-main: #0f172a;
+  --bg-canvas: #0f172a;
+  --bg-panel: #111827;
+  --bg-surface: #111827;
+  --bg-card: #1e293b;
+  --bg-elevated: #1e293b;
+  --bg-subtle: #172033;
+  --bg-input: #0f172a;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-code: #0b1120;
+  --bg-code-hdr: #0e1422;
+  --bg-sidebar: #0b1120;
+  --bg-topbar: #111827;
+  --bg-backdrop: rgba(2, 6, 23, 0.72);
+  --bg-assistant: #172033;
+
+  --border: #263248;
+  --border-strong: #334155;
+  --border-subtle: #1e293b;
+
+  --text: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --muted: #94a3b8;
+  --text-inverse: #0f172a;
+  --code-text: #e2e8f0;
+  --inline-code-text: #f472b6;
+  --inline-code-bg: rgba(15, 23, 42, 0.85);
+
+  --accent: #14b8a6;
+  --accent-hover: #2dd4bf;
+  --accent-text: #2dd4bf;
+  --accent-fg: #042f2e;
+  --accent-subtle: rgba(20, 184, 166, 0.11);
+  --accent-soft: rgba(20, 184, 166, 0.14);
+  --accent-border: rgba(20, 184, 166, 0.42);
+
+  --status-success: #34d399;
+  --status-success-bg: rgba(16, 185, 129, 0.14);
+  --status-success-border: rgba(16, 185, 129, 0.40);
+  --status-warn: #fbbf24;
+  --status-warn-bg: rgba(245, 158, 11, 0.14);
+  --status-warn-border: rgba(245, 158, 11, 0.42);
+  --status-danger: #f87171;
+  --status-danger-bg: rgba(239, 68, 68, 0.16);
+  --status-danger-border: rgba(239, 68, 68, 0.45);
+  --status-info: #38bdf8;
+  --status-info-bg: rgba(56, 189, 248, 0.14);
+  --status-info-border: rgba(56, 189, 248, 0.40);
+  --status-purple: #a78bfa;
+  --status-purple-bg: rgba(139, 92, 246, 0.16);
+  --status-purple-border: rgba(139, 92, 246, 0.42);
+
+  --chat-author: #38bdf8;
+  --chat-assistant-author: #a5b4fc;
+  --chat-mention-bg: rgba(56, 189, 248, 0.16);
+  --chat-mention-border: rgba(56, 189, 248, 0.42);
+  --chat-mention-text: #7dd3fc;
+
+  --dag-grid-dot: rgba(148, 163, 184, 0.14);
+  --dag-canvas-bg: #0b1120;
+  --dag-card-selected-bg: #1e293b;
+  --dag-ingress-selected-bg: rgba(16, 185, 129, 0.16);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="workspace"] {
+  color-scheme: dark;
+  --bg-main: #0b0f19;
+  --bg-canvas: #0b0f19;
+  --bg-panel: #111827;
+  --bg-surface: #111827;
+  --bg-card: #161f33;
+  --bg-elevated: #0e1422;
+  --bg-subtle: #0e1422;
+  --bg-input: #0f172a;
+  --bg-hover: rgba(255, 255, 255, 0.04);
+  --bg-code: #0b0f19;
+  --bg-code-hdr: #0e1422;
+  --bg-sidebar: #0e1422;
+  --bg-topbar: #111827;
+  --bg-backdrop: rgba(5, 8, 15, 0.8);
+  --bg-assistant: #141d33;
+
+  --border: #263147;
+  --border-strong: #334155;
+  --border-subtle: rgba(148, 163, 184, 0.16);
+
+  --text: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --muted: #94a3b8;
+  --text-inverse: #ffffff;
+  --code-text: #e2e8f0;
+  --inline-code-text: #f472b6;
+  --inline-code-bg: rgba(15, 23, 42, 0.85);
+
+  --accent: #6366f1;
+  --accent-hover: #4f46e5;
+  --accent-text: #a5b4fc;
+  --accent-fg: #ffffff;
+  --accent-subtle: rgba(99, 102, 241, 0.12);
+  --accent-soft: rgba(99, 102, 241, 0.18);
+  --accent-border: rgba(99, 102, 241, 0.42);
+
+  --status-success: #6ee7b7;
+  --status-success-bg: rgba(16, 185, 129, 0.15);
+  --status-success-border: rgba(16, 185, 129, 0.45);
+  --status-warn: #fcd34d;
+  --status-warn-bg: rgba(245, 158, 11, 0.16);
+  --status-warn-border: rgba(245, 158, 11, 0.5);
+  --status-danger: #fca5a5;
+  --status-danger-bg: rgba(239, 68, 68, 0.18);
+  --status-danger-border: rgba(239, 68, 68, 0.5);
+  --status-info: #38bdf8;
+  --status-info-bg: rgba(56, 189, 248, 0.14);
+  --status-info-border: rgba(56, 189, 248, 0.42);
+  --status-purple: #a5b4fc;
+  --status-purple-bg: rgba(99, 102, 241, 0.18);
+  --status-purple-border: rgba(99, 102, 241, 0.45);
+
+  --chat-author: #38bdf8;
+  --chat-assistant-author: #a5b4fc;
+  --chat-mention-bg: rgba(56, 189, 248, 0.16);
+  --chat-mention-border: rgba(56, 189, 248, 0.42);
+  --chat-mention-text: #7dd3fc;
+
+  --dag-grid-dot: rgba(255, 255, 255, 0.07);
+  --dag-canvas-bg: #111827;
+  --dag-card-selected-bg: #1e293b;
+  --dag-ingress-selected-bg: #102820;
+
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.8);
+}
+
+/* Optional corporate brand accent overrides (driven by http.portal.brand_accent) */
+:root[data-theme="light"][data-accent="blue"] {
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-text: #1d4ed8;
+  --accent-subtle: rgba(29, 78, 216, 0.08);
+  --accent-soft: rgba(29, 78, 216, 0.10);
+  --accent-border: rgba(29, 78, 216, 0.35);
+  --chat-author: #1d4ed8;
+}
+:root[data-theme="dark"][data-accent="blue"] {
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-text: #60a5fa;
+  --accent-fg: #ffffff;
+  --accent-subtle: rgba(59, 130, 246, 0.12);
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-border: rgba(59, 130, 246, 0.42);
+}
+
+:root[data-theme="light"][data-accent="indigo"] {
+  --accent: #4338ca;
+  --accent-hover: #3730a3;
+  --accent-text: #4338ca;
+  --accent-subtle: rgba(67, 56, 202, 0.08);
+  --accent-soft: rgba(67, 56, 202, 0.10);
+  --accent-border: rgba(67, 56, 202, 0.35);
+  --chat-author: #4338ca;
+}
+:root[data-theme="dark"][data-accent="indigo"] {
+  --accent: #6366f1;
+  --accent-hover: #818cf8;
+  --accent-text: #a5b4fc;
+  --accent-fg: #ffffff;
+  --accent-subtle: rgba(99, 102, 241, 0.12);
+  --accent-soft: rgba(99, 102, 241, 0.16);
+  --accent-border: rgba(99, 102, 241, 0.42);
+}
+
+:root[data-theme="light"][data-accent="emerald"] {
+  --accent: #047857;
+  --accent-hover: #065f46;
+  --accent-text: #047857;
+  --accent-subtle: rgba(4, 120, 87, 0.08);
+  --accent-soft: rgba(4, 120, 87, 0.10);
+  --accent-border: rgba(4, 120, 87, 0.35);
+  --chat-author: #047857;
+}
+:root[data-theme="dark"][data-accent="emerald"] {
+  --accent: #10b981;
+  --accent-hover: #34d399;
+  --accent-text: #34d399;
+  --accent-fg: #022c22;
+  --accent-subtle: rgba(16, 185, 129, 0.12);
+  --accent-soft: rgba(16, 185, 129, 0.16);
+  --accent-border: rgba(16, 185, 129, 0.42);
+}
+
+/* Inline pure-DOM SVG icon slot */
+.flock-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -0.15em;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.flock-ico svg {
+  display: block;
+}

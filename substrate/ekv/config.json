@@ -1,0 +1,9 @@
+{
+  "active_driver": "redis",
+  "drivers": {
+    "redis": {
+      "class": "substrate.ekv.drivers.composite_ekv_driver.CompositeEkvDriver",
+      "url": "env:FLOCK_STATE_URL"
+    }
+  }
+}

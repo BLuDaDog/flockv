@@ -1,0 +1,301 @@
+# DOC 5: WORKFLOW DAG STATE MACHINE, EXECUTION PAYLOADS & CANVAS BLOCKS
+
+---
+
+### 1. The Workflow Engine Invariants
+
+The `workflow` substrate is the nervous system of Flock OS. It is a strictly asynchronous, non-blocking Directed Acyclic Graph (DAG) state coordinator.
+
+1. **Coordinator, Not Compute Executor**: The `workflow` daemon evaluates DAG branching, resolves inputs, and manages execution checkpoints. It offloads actual matrix multiplication, shell container execution, or SQL queries to target substrates via IPC or remote mesh dispatches.
+
+
+2. **Initiator Sovereignty (Hub-and-Spoke Topology)**: The node initiating a workflow run acts as the sole orchestrator of record for the full lifecycle of that execution. It dispatches stateless tasks to worker nodes and awaits replies. Worker nodes execute discrete steps and return results to the orchestrator; they do not evaluate downstream DAG branches.
+3. **Stateless Step Payloads**: Step execution envelopes are self-contained. Worker nodes require zero prior DAG history, ambient memory, or background EKV synchronization to complete a step.
+4. **Declarative Block Topology**: Workflows are declared as immutable JSON structures containing typed execution blocks. Block parameters resolve dependencies through template variables (`${run.context.*}`, `${step.<step_id>.output.*}`).
+
+---
+
+### 2. Workflow Execution State Machine
+
+A workflow run transitions through explicit lifecycle states persisted at transactional commit boundaries in PostgreSQL (`workflow_runs` table):
+
+```text
+               ┌─────────────┐
+               │   QUEUED    │
+               └──────┬──────┘
+                      │ on_start()
+                      ▼
+               ┌─────────────┐
+        ┌─────►│   RUNNING   │◄──────────────┐
+        │      └──────┬──────┘               │
+        │             │                      │
+        │             ├──────────────────────┼──────────────────────┐
+        │             │                      │                      │
+        │             ▼                      │                      ▼
+        │   ┌──────────────────┐             │             ┌──────────────────┐
+        │   │  Step Dispatched │             │             │    TERMINAL:     │
+        │   └─────────┬────────┘             │             │      FAILED      │
+        │             │                      │             └──────────────────┘
+        │      Step Completed?               │                      ▲
+        │      ┌──────┴──────┐               │                      │
+        │     YES            NO              │                      │
+        │      │              │              │                      │
+        │      ▼              ▼              │                      │
+        │  Advance Step   HITL Gate?         │                      │
+        │  Index in DB    ┌───┴───┐          │                      │
+        │                 YES     NO         │                      │
+        │                  │       │         │                      │
+        │                  │       └─────────┼──────────────────────┤
+        │                  ▼                 │                      │
+        │         ┌──────────────────┐       │                      │
+        │         │    SUSPENDED     │       │                      │
+        │         │ (Awaiting Sig)   │       │                      │
+        │         └────────┬─────────┘       │                      │
+        │                  │                 │                      │
+        │            Approval Event          │                      │
+        │             Received?              │                      │
+        │             ┌────┴────┐            │                      │
+        │          APPROVED  REJECTED/EXPIRED│                      │
+        │             │         │            │                      │
+        └─────────────┘         └────────────┴──────────────────────┘
+
+```
+
+#### State Definitions
+
+* **`queued`**: Run record created and validated against its registered schema. Awaiting an available executor worker thread in the local workflow daemon.
+* **`running`**: State machine active. Evaluating current step dependencies and awaiting return frames from target substrates.
+* **`suspended`**: Execution halted at an interactive approval gate (`ApprovalRequiredException` / Code `2001`). The run state, step index, and parameter hash are committed to PostgreSQL. Zero CPU cycles or worker threads are locked while awaiting the approval signature.
+* **`completed`**: All DAG leaf nodes evaluated successfully. Final output payloads compiled and rendered.
+* **`failed`**: A step threw an unhandled exception, exceeded maximum retry budgets, or an approval request was rejected/expired.
+* **`cancelled`**: An operator or higher-priority trigger explicitly commanded `workflow.cancel_run`.
+
+---
+
+### 3. Canonical Workflow Schema Definition
+
+Stored in the `workflows` table (`dag_steps` JSONB column):
+
+```json
+{
+  "workflow_id": "wf_code_review_pipeline",
+  "version": 1,
+  "tag": "code_review",
+  "name": "Automated Code Review & Build Pipeline",
+  "description": "Analyzes git diff, generates AST verification, and runs containerized unit tests.",
+  "render_mode": "standard",
+  "default_role": "admin",
+  "dag_steps": [
+    {
+      "step_id": "step_extract_diff",
+      "name": "Extract Git Diff",
+      "type": "service_dispatch",
+      "target_substrate": "hypervisor",
+      "target_routing": {
+        "mode": "local"
+      },
+      "action": "hypervisor.spawn_container",
+      "params": {
+        "image": "alpine/git:latest",
+        "command": ["git", "diff", "HEAD~1"],
+        "mount_workspace": true
+      },
+      "timeout_seconds": 30,
+      "on_failure": "abort"
+    },
+    {
+      "step_id": "step_analyze_ast",
+      "name": "Analyze AST & Security",
+      "type": "cognitive_turn",
+      "depends_on": ["step_extract_diff"],
+      "target_substrate": "inference",
+      "target_routing": {
+        "mode": "ecosystem",
+        "ecosystem_id": "eco_home_cluster",
+        "capability": "profile:heavy_reasoning",
+        "fallback_nodes": ["node_desktop_3070"]
+      },
+      "action": "inference.generate",
+      "params": {
+        "model_profile": "heavy_reasoning",
+        "system_prompt": "You are a senior security and AST validation engineer. Review the provided git diff for vulnerabilities, memory leaks, and contract violations.",
+        "user_prompt": "Review the following patch:\n\n${step.step_extract_diff.output.stdout}",
+        "temperature": 0.2,
+        "max_tokens": 4096
+      },
+      "timeout_seconds": 120,
+      "on_failure": "abort"
+    },
+    {
+      "step_id": "step_gate_deployment",
+      "name": "Deploy Approval Gate",
+      "type": "approval_gate",
+      "depends_on": ["step_analyze_ast"],
+      "target_substrate": "identity",
+      "target_routing": {
+        "mode": "local"
+      },
+      "action": "identity.assert_role",
+      "params": {
+        "required_role": "admin",
+        "summary": "Authorize containerized build execution following AST review approval."
+      },
+      "timeout_seconds": 600,
+      "on_failure": "abort"
+    },
+    {
+      "step_id": "step_run_test_suite",
+      "name": "Execute Test Container",
+      "type": "service_dispatch",
+      "depends_on": ["step_gate_deployment"],
+      "target_substrate": "hypervisor",
+      "target_routing": {
+        "mode": "local"
+      },
+      "action": "hypervisor.spawn_container",
+      "params": {
+        "image": "python:3.11-slim",
+        "command": ["pytest", "-v", "tests/"],
+        "mount_workspace": true
+      },
+      "timeout_seconds": 180,
+      "on_failure": "abort"
+    }
+  ]
+}
+
+```
+
+---
+
+### 4. Canonical Canvas Block Types
+
+The canvas editor exposes 5 typed building blocks:
+
+#### 4.1 Cognitive Turn Block (`cognitive_turn`)
+
+* **Role**: Executes LLM prompt evaluation, token streaming, and reasoning chains.
+* **Target Substrate**: `inference`.
+* **Configurable Attributes**:
+* `target_routing`: Local host, explicit node, or dynamic Ecosystem capability profile (`profile:heavy_reasoning`, `profile:fast_orchestrator`).
+* `system_prompt`: Static instruction or template string.
+* `user_prompt`: Input payload, supporting variable interpolation.
+* `temperature`, `top_p`, `max_tokens`: Sampling controls.
+* `attached_skills`: Array of declarative skill packs exposing tools to the model during the turn.
+
+
+
+#### 4.2 Service Dispatch Block (`service_dispatch`)
+
+* **Role**: Invokes concrete RPC methods on operational substrates (`hypervisor`, `database`, `http`, `nostr`).
+* **Target Substrate**: Any non-workflow substrate.
+* **Configurable Attributes**:
+* `target_substrate`: The destination domain.
+* `action`: Dot-delimited action slug (e.g., `hypervisor.spawn_container`, `http.request`).
+* `params`: Key-value argument dictionary passed to the substrate driver.
+
+
+
+#### 4.3 Approval Gate Block (`approval_gate`)
+
+* **Role**: Enforces Human-in-the-Loop (HITL) checkpoints.
+* **Target Substrate**: `identity` / local orchestrator.
+* **Configurable Attributes**:
+* `required_role`: Minimum authorization tier (`admin`, `member`).
+* `summary`: Text rendered on the operator approval card.
+* `timeout_seconds`: Lifetime of the pending approval window before triggering `APPROVAL_EXPIRED` (Code `2003`).
+
+
+
+#### 4.4 Condition / Branch Block (`condition`)
+
+* **Role**: Evaluates boolean predicates over previous step outputs or context variables to select downstream DAG edges.
+* **Target Substrate**: Evaluated directly in-process by `workflow`.
+* **Configurable Attributes**:
+* `expression`: Boolean expression (e.g., `${step.step_run_test_suite.output.exit_code} == 0`).
+* `on_true`: Next step identifier to execute.
+* `on_false`: Alternate step identifier or terminal branch.
+
+
+
+#### 4.5 Transform Block (`transform`)
+
+* **Role**: In-memory data shaping, JSON slicing, text extraction, or regex matching between steps.
+* **Target Substrate**: Evaluated directly in-process by `workflow`.
+* **Configurable Attributes**:
+* `input_data`: Source variable reference.
+* `operations`: Array of declarative transforms (`json_extract`, `regex_match`, `string_template`).
+
+
+
+---
+
+### 5. Step Execution Payload & Context Resolution
+
+When the orchestrator advances to a step, it compiles all variable bindings into a single, self-contained dispatch payload before touching IPC or the network.
+
+#### 5.1 The Step Dispatch Frame
+
+Sent across UDS (if local) or sealed inside Nostr Kind 20001 (if remote):
+
+```json
+{
+  "trace_id": "trc_99a8b7c6d5e4f3a2",
+  "run_id": "run_01j8m4n1a2b3c4d5e6f7g8h9j0",
+  "step_id": "step_analyze_ast",
+  
+  "orchestrator_node": "node_server_primary",
+  "executor_node": "node_desktop_3070",
+  
+  "substrate": "inference",
+  "action": "inference.generate",
+  
+  "resolved_params": {
+    "model": "Qwen/Qwen2.5-Coder-32B-Instruct-AWQ",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are a senior security and AST validation engineer. Review the provided git diff for vulnerabilities, memory leaks, and contract violations."
+      },
+      {
+        "role": "user",
+        "content": "Review the following patch:\n\n--- a/sdk/primitives.py\n+++ b/sdk/primitives.py\n@@ -12,3 +12,4 @@\n+import os\n"
+      }
+    ],
+    "temperature": 0.2,
+    "max_tokens": 4096
+  }
+}
+
+```
+
+#### 5.2 Context Variable Resolution Rules
+
+Variables in step parameter definitions are evaluated hierarchically immediately prior to step dispatch:
+
+$$\text{Resolution Order: } \text{Step Outputs} \longrightarrow \text{Run Context} \longrightarrow \text{Trigger Event} \longrightarrow \text{Environment}$$
+
+1. `${step.<step_id>.output.<field>}`: Resolves against the JSON return payload of an earlier completed step declared in `depends_on`.
+2. `${run.context.<field>}`: Resolves against the run-level context dictionary.
+3. `${trigger.<field>}`: Resolves against parameters supplied by the initiating event (e.g., room chat turn, webhook body, cron event).
+4. If a referenced variable cannot be resolved, the step terminates immediately with error code `1001` (`INVALID_PARAMS`), failing the run.
+
+---
+
+### 6. Render Modes & Chat Room Delivery Invariants
+
+When workflows are triggered from collaborative room channels (`room:{room_id}`), the `render_mode` declared on the workflow definition dictates how intermediate execution progress and final outputs are rendered into the interface:
+
+| `render_mode` | Initial Running Card Created? | Step Checkpoint Updates? | Terminal Delivery Format | Typical Use Case |
+| --- | --- | --- | --- | --- |
+| **`standard`** | **YES** | Updates checklist card in-place via mutating message events. | Status card transitions to completed; final output appends to card. | Multi-stage build pipelines, code generation, diagnostics. |
+| **`output_only`** | **NO** | Zero intermediate cards emitted to the room message log. | Terminal step output is posted as a clean, standard conversational turn (`role="assistant"`). | Conversational persona responses, fast tool lookups, Q&A. |
+| **`card`** | **YES** | Updates checklist card in-place. | Preserves the visual execution card with expand/collapse telemetry metadata. | Interactive approval gates, deployments, system reports. |
+
+#### Invariant for `output_only` Workflows
+
+To maintain clean chat transcripts during conversational turns:
+
+* The workflow daemon **MUST NOT** insert a placeholder `"RUNNING"` card into the database `messages` table.
+* The workflow engine coordinates the steps silently in memory and Tier 2 tables.
+* Upon terminal completion, the engine inserts solely the final output text as a normal chat message from the associated identity, avoiding intermediate markdown checklist artifacts in the room history.

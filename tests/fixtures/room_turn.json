@@ -1,0 +1,307 @@
+{
+  "workflow_id": "wf_room_orchestration",
+  "tag": "room_turn",
+  "name": "Room Cognitive Turn",
+  "description": "Unified declarative room and sanctuary turn execution with identity resolution and cognitive dispatch.",
+  "allowed_surfaces": [
+    "bus",
+    "edge"
+  ],
+  "event_channel": "room:*:events",
+  "steps_json": [
+    {
+      "id": "fetch_room_meta",
+      "type": "service_dispatch",
+      "action": "database.query",
+      "params": {
+        "query": "SELECT node_id AS room_id, title AS name, data->>'type' AS type, data->>'default_persona_id' AS default_persona_id FROM catalog_nodes WHERE kind = 'room' AND node_id = $1::text;",
+        "params": [
+          "{{ run.context.room_id }}"
+        ]
+      },
+      "substrate": "database",
+      "depends_on": []
+    },
+    {
+      "id": "embed_turn",
+      "type": "service_dispatch",
+      "action": "inference.embed",
+      "params": {
+        "text": "{{ run.context.message.content | default(run.context.content) | default(run.context.input_text) }}",
+        "model": "bge-small-en-v1.5"
+      },
+      "substrate": "inference",
+      "on_error": "continue",
+      "depends_on": []
+    },
+    {
+      "id": "fetch_context_anchors",
+      "type": "service_dispatch",
+      "action": "database.query",
+      "params": {
+        "query": "WITH salient AS (SELECT message_id, role, author_principal_id, content, created_at, CASE WHEN ($2::text IS NOT NULL AND $2::text != '') THEN (1 - (embedding <=> ($2::text)::vector)) ELSE 1.0 END AS score, 'salient' AS tier FROM messages WHERE room_id = ANY($1::text[]) AND embedding IS NOT NULL AND ($2::text IS NOT NULL AND $2::text != '') ORDER BY CASE WHEN ($2::text IS NOT NULL AND $2::text != '') THEN embedding <=> ($2::text)::vector ELSE 0.0 END ASC LIMIT 5), recent AS (SELECT message_id, role, author_principal_id, content, created_at, 1.0 AS score, 'recent' AS tier FROM messages WHERE room_id = ANY($1::text[]) ORDER BY created_at DESC LIMIT 3), combined AS (SELECT * FROM salient UNION ALL SELECT * FROM recent), deduplicated AS (SELECT DISTINCT ON (message_id) message_id, role, author_principal_id, content, created_at, tier FROM combined ORDER BY message_id, score DESC) SELECT string_agg('[' || CASE WHEN role = 'user' THEN 'User: ' || author_principal_id ELSE 'Assistant: ' || author_principal_id END || ']: ' || content, E'\\n' ORDER BY created_at ASC) AS transcript FROM (SELECT * FROM deduplicated ORDER BY created_at ASC) sub;",
+        "params": [
+          "{{ run.context.room_ids if (run.context.room_ids is defined and run.context.room_ids and run.context.room_ids is sequence and run.context.room_ids is not string) else [run.context.room_id] }}",
+          "{{ (steps.embed_turn.output | default(steps.embed_turn) | default('')) if not (steps.embed_turn.error is defined and steps.embed_turn.error) else '' }}"
+        ]
+      },
+      "substrate": "database",
+      "depends_on": [
+        "embed_turn"
+      ]
+    },
+    {
+      "id": "fetch_room_history",
+      "type": "transform",
+      "mapping": {
+        "transcript": "{{ (steps.fetch_context_anchors.output[0].transcript if steps.fetch_context_anchors.output else '') | default('') }}"
+      },
+      "output_key": "transcript_obj",
+      "depends_on": [
+        "fetch_context_anchors"
+      ]
+    },
+    {
+      "id": "fetch_room_anchors",
+      "type": "service_dispatch",
+      "action": "database.query",
+      "params": {
+        "query": "SELECT data->>'topic' AS topic, data->'referents' AS referents, data->>'summary' AS summary, (data->>'saliency_weight')::float AS saliency FROM catalog_nodes WHERE kind = 'context_anchor' AND parent_class_path = ANY(ARRAY(SELECT 'context.' || unnest($1::text[]))) ORDER BY (data->>'saliency_weight')::float DESC LIMIT 4;",
+        "params": [
+          "{{ run.context.room_ids if (run.context.room_ids is defined and run.context.room_ids and run.context.room_ids is sequence and run.context.room_ids is not string) else [run.context.room_id] }}"
+        ]
+      },
+      "substrate": "database",
+      "depends_on": []
+    },
+    {
+      "id": "extract_mentions",
+      "type": "transform",
+      "operations": [
+        {
+          "type": "regex_findall",
+          "input": "{{ run.context.message.content | default(run.context.content) | default(run.context.input_text) | default('') }}",
+          "pattern": "@([a-zA-Z0-9_.-]+)"
+        }
+      ],
+      "output_key": "mentions",
+      "depends_on": [
+        "fetch_room_meta"
+      ]
+    },
+    {
+      "id": "check_room_policy",
+      "mode": "distinct",
+      "type": "switch",
+      "cases": [
+        {
+          "id": "missing_room",
+          "target": "room_not_found",
+          "expression": "len(steps.fetch_room_meta.output) == 0"
+        },
+        {
+          "id": "has_mention",
+          "target": "resolve_mentioned_identity",
+          "expression": "{{ (steps.extract_mentions.mentions | length > 0) if steps.extract_mentions.mentions else False }}"
+        },
+        {
+          "id": "sanctuary_policy",
+          "target": "resolve_sanctuary_identity",
+          "expression": "steps.fetch_room_meta.output[0].type == 'sanctuary'"
+        }
+      ],
+      "default": "workflow_terminal",
+      "depends_on": [
+        "extract_mentions"
+      ]
+    },
+    {
+      "id": "room_not_found",
+      "type": "fail",
+      "error": "Room not found: {{ run.context.room_id }}",
+      "depends_on": [
+        "check_room_policy"
+      ]
+    },
+    {
+      "id": "resolve_mentioned_identity",
+      "type": "service_dispatch",
+      "action": "database.query",
+      "params": {
+        "query": "SELECT node_id AS principal_id, title AS display_name, kind AS type, data AS metadata, (kind = 'persona') AS is_persona, data->>'biography' AS biography, data->'cadence' AS cadence FROM catalog_nodes WHERE kind IN ('persona', 'user') AND (node_id = $1::text OR lower(node_id) = lower($1::text) OR lower(title) = lower($1::text) OR node_id = 'ident_' || lower($1::text) OR lower($1::text) = ANY(SELECT lower(jsonb_array_elements_text(CASE WHEN jsonb_typeof(data->'aliases') = 'array' THEN data->'aliases' ELSE '[]'::jsonb END)))) LIMIT 1;",
+        "params": [
+          "{{ steps.extract_mentions.mentions[0] }}"
+        ]
+      },
+      "substrate": "database",
+      "depends_on": [
+        "check_room_policy",
+        "fetch_context_anchors",
+        "fetch_room_history",
+        "fetch_room_anchors"
+      ]
+    },
+    {
+      "id": "resolve_sanctuary_identity",
+      "type": "service_dispatch",
+      "action": "database.query",
+      "params": {
+        "query": "SELECT node_id AS principal_id, title AS display_name, kind AS type, data AS metadata, (kind = 'persona') AS is_persona, data->>'biography' AS biography, data->'cadence' AS cadence FROM catalog_nodes WHERE kind IN ('persona', 'user') AND (node_id = $1::text OR lower(node_id) = lower($1::text) OR lower(title) = lower($1::text) OR node_id = 'ident_' || lower($1::text) OR lower($1::text) = ANY(SELECT lower(jsonb_array_elements_text(CASE WHEN jsonb_typeof(data->'aliases') = 'array' THEN data->'aliases' ELSE '[]'::jsonb END)))) LIMIT 1;",
+        "params": [
+          "{{ steps.fetch_room_meta.output[0].default_persona_id | default('robin') }}"
+        ]
+      },
+      "substrate": "database",
+      "depends_on": [
+        "check_room_policy",
+        "fetch_context_anchors",
+        "fetch_room_history",
+        "fetch_room_anchors"
+      ]
+    },
+    {
+      "id": "workflow_terminal",
+      "type": "transform",
+      "mapping": {
+        "outcome": "ambient_chatter_ignored"
+      },
+      "output_key": "turn_outcome",
+      "depends_on": [
+        "check_room_policy"
+      ]
+    },
+    {
+      "id": "dispatch_persona_turn",
+      "type": "service_dispatch",
+      "action": "workflow.trigger_run",
+      "params": {
+        "sync": true,
+        "context": {
+          "content": "{{ run.context.message.content | default(run.context.content) | default(run.context.input_text) }}",
+          "room_id": "{{ run.context.room_id }}",
+          "identity": "{{ steps.resolve_mentioned_identity.output[0] | default(steps.resolve_sanctuary_identity.output[0]) }}",
+          "input_text": "{{ run.context.message.content | default(run.context.content) | default(run.context.input_text) }}",
+          "persona_id": "{{ (steps.resolve_mentioned_identity.output[0] | default(steps.resolve_sanctuary_identity.output[0])).principal_id | default('ident_robin') }}",
+          "author_principal_id": "{{ run.context.message.author_principal_id | default(run.context.author_principal_id) | default(run.context.user_id) | default('principal_operator') }}",
+          "transcript": "{{ (steps.fetch_context_anchors.output[0].transcript if steps.fetch_context_anchors.output else (steps.fetch_room_history.transcript_obj.transcript | default(steps.fetch_room_history.output[0].transcript | default('')))) | default('') }}",
+          "memory_anchors": "{{ (steps.fetch_room_anchors.output | tojson) if steps.fetch_room_anchors.output else '' }}"
+        },
+        "tag_or_id": "agent.cognitive_core"
+      },
+      "substrate": "workflow",
+      "output_key": "reply",
+      "depends_on": [
+        "resolve_sanctuary_identity",
+        "resolve_mentioned_identity"
+      ]
+    },
+    {
+      "id": "persist_assistant_turn",
+      "type": "service_dispatch",
+      "action": "database.query",
+      "params": {
+        "query": "INSERT INTO messages (room_id, author_principal_id, role, content) VALUES ($1::text, $2::text, 'assistant', $3::text) RETURNING message_id, created_at;",
+        "params": [
+          "{{ run.context.room_id }}",
+          "{{ (steps.resolve_mentioned_identity.output[0] | default(steps.resolve_sanctuary_identity.output[0])).principal_id | default('ident_robin') }}",
+          "{{ steps.dispatch_persona_turn.output.reply.reply | default(steps.dispatch_persona_turn.output.reply) | default(steps.dispatch_persona_turn.reply.reply) | default(steps.dispatch_persona_turn.reply) | default('System operational.') }}"
+        ]
+      },
+      "substrate": "database",
+      "depends_on": [
+        "dispatch_persona_turn"
+      ]
+    },
+    {
+      "id": "broadcast_stream_reply",
+      "type": "bus_publish",
+      "channel": "room:{{ run.context.room_id }}:stream",
+      "message": {
+        "data": {
+          "role": "assistant",
+          "sender": "{{ (steps.resolve_mentioned_identity.output[0] | default(steps.resolve_sanctuary_identity.output[0])).display_name | default('Robin') }}",
+          "content": "{{ steps.dispatch_persona_turn.output.reply.reply | default(steps.dispatch_persona_turn.output.reply) | default(steps.dispatch_persona_turn.reply.reply) | default(steps.dispatch_persona_turn.reply) | default('System operational.') }}",
+          "created_at": "{{ steps.persist_assistant_turn.output[0].created_at if steps.persist_assistant_turn.output else (steps.persist_assistant_turn[0].created_at | default('')) }}",
+          "message_id": "{{ steps.persist_assistant_turn.output[0].message_id if steps.persist_assistant_turn.output else (steps.persist_assistant_turn[0].message_id | default('')) }}",
+          "author_principal_id": "{{ (steps.resolve_mentioned_identity.output[0] | default(steps.resolve_sanctuary_identity.output[0])).principal_id | default('ident_robin') }}"
+        },
+        "type": "ROOM_MESSAGE",
+        "room_id": "{{ run.context.room_id }}"
+      },
+      "depends_on": [
+        "persist_assistant_turn"
+      ]
+    },
+    {
+      "id": "incr_turn_count",
+      "type": "ephemeral_state",
+      "op": "incr",
+      "key": "room:{{ run.context.room_id }}:turn_count",
+      "output_key": "turn_count",
+      "condition": "{{ run.context.sift_enabled is not defined or run.context.sift_enabled }}",
+      "depends_on": [
+        "broadcast_stream_reply"
+      ]
+    },
+    {
+      "id": "update_last_active_ts",
+      "type": "ephemeral_state",
+      "op": "set",
+      "key": "room:{{ run.context.room_id }}:last_active_ts",
+      "value": "{{ current_epoch() }}",
+      "condition": "{{ run.context.sift_enabled is not defined or run.context.sift_enabled }}",
+      "depends_on": [
+        "incr_turn_count"
+      ]
+    },
+    {
+      "id": "evaluate_sift_trigger",
+      "type": "switch",
+      "cases": [
+        {
+          "id": "sift_due",
+          "target": "reset_turn_count",
+          "expression": "(steps.incr_turn_count.turn_count | default(steps.incr_turn_count.output) | default(0) | int) >= 5"
+        }
+      ],
+      "default": "turn_complete",
+      "depends_on": [
+        "update_last_active_ts"
+      ]
+    },
+    {
+      "id": "turn_complete",
+      "type": "transform",
+      "mapping": {
+        "status": "completed"
+      },
+      "output_key": "turn_status",
+      "depends_on": [
+        "evaluate_sift_trigger"
+      ]
+    },
+    {
+      "id": "reset_turn_count",
+      "type": "ephemeral_state",
+      "op": "set",
+      "key": "room:{{ run.context.room_id }}:turn_count",
+      "value": "0",
+      "depends_on": [
+        "evaluate_sift_trigger"
+      ]
+    },
+    {
+      "id": "trigger_sift_context",
+      "type": "workflow_call",
+      "tag_or_id": "room.context.sift",
+      "inputs": {
+        "room_id": "{{ run.context.room_id }}",
+        "window_size": 10
+      },
+      "detached": true,
+      "depends_on": [
+        "reset_turn_count"
+      ]
+    }
+  ]
+}

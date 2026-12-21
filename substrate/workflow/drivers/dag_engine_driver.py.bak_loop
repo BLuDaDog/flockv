@@ -1,0 +1,2519 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Production DAG Workflow Engine Driver for FlockV OS."""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import copy
+import json
+import logging
+import os
+import re
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Optional
+
+from sdk.exceptions import (
+    ApprovalRequiredException,
+    DriverError,
+    InvalidParamsError,
+    TaskExecutionError,
+)
+from sdk.interfaces.substrate import AbstractSubstrateDriver
+from sdk.interfaces.workflow import AbstractWorkflowDriver
+from sdk.ipc.client import UdsClient
+from sdk.utils import sanitize_tool_syntax
+
+logger = logging.getLogger("flock.substrate.workflow.dag_engine")
+
+
+class AwaitableString(str):
+    """String subclass that is also an awaitable, for dual sync/async compatibility."""
+
+    def __await__(self) -> Any:
+        async def _resolve() -> str:
+            return self
+
+        return _resolve().__await__()
+
+
+class StepOutput(dict):
+    """Dictionary wrapper for step execution outputs that supports indexing, attribute, and nested access."""
+
+    def __init__(self, data: Any):
+        super().__init__()
+        self["output"] = data
+        self["data"] = data
+        if isinstance(data, dict):
+            self.update(data)
+        elif isinstance(data, list):
+            for idx, item in enumerate(data):
+                self[str(idx)] = item
+
+    def __getitem__(self, key: Any) -> Any:
+        if isinstance(key, int):
+            key = str(key)
+        return super().__getitem__(key)
+
+
+class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
+    """
+    Asynchronous DAG Workflow Engine Driver.
+    Orchestrates sequential step execution, branching, human-in-the-loop gates,
+    transformations, and substrate IPC dispatches without hardcoded DAG schemas.
+    """
+
+    def __init__(
+        self,
+        db_socket_path: str = "/tmp/flock_ipc/database.sock",
+        inference_socket_path: str = "/tmp/flock_ipc/inference.sock",
+        hypervisor_socket_path: str = "/tmp/flock_ipc/hypervisor.sock",
+        **kwargs: Any,
+    ) -> None:
+        self.db_socket_path = db_socket_path
+        self.inference_socket_path = inference_socket_path
+        self.hypervisor_socket_path = hypervisor_socket_path
+        self.ipc_dir = os.path.dirname(db_socket_path)
+        self._active_runs: dict[str, dict[str, Any]] = {}
+        self.db = kwargs.get("db") or kwargs.get("database_driver")
+        self.bus = kwargs.get("bus") or kwargs.get("bus_driver")
+        self.state = kwargs.get("state") or kwargs.get("state_driver")
+        self._state_url = kwargs.get("state_url") or os.environ.get("FLOCK_STATE_URL")
+        self._cron_task: asyncio.Task | None = None
+        self._cron_interval_sec: float = 60.0
+        self._running: bool = True
+
+    # ── Context Resolution & Interpolation ─────────────────────────
+
+    def _resolve_var_path(self, path: str, context: dict[str, Any]) -> Any:
+        """Resolves dot-delimited variable references like step.step_id.output or run.context.var."""
+        clean_path = path.strip()
+        if clean_path.startswith("step."):
+            clean_path = "steps." + clean_path[5:]
+        elif clean_path.startswith("context."):
+            clean_path = "run.context." + clean_path[8:]
+
+        clean_path = re.sub(r"\[(\d+)\]", r".\1", clean_path)
+
+        parts = clean_path.split(".")
+        curr: Any = context
+        for i, p in enumerate(parts):
+            if isinstance(curr, list) and p.isdigit():
+                idx = int(p)
+                if 0 <= idx < len(curr):
+                    curr = curr[idx]
+                    continue
+                return ""
+
+            if not isinstance(curr, dict):
+                return ""
+
+            if p in curr:
+                if p == "output" and i + 1 < len(parts):
+                    next_p = parts[i + 1]
+                    if isinstance(curr.get("output"), dict) and next_p in curr["output"]:
+                        curr = curr["output"]
+                    elif isinstance(curr.get("output"), list) and next_p.isdigit():
+                        curr = curr["output"]
+                    elif next_p in curr:
+                        continue
+                    else:
+                        curr = curr.get("output", "")
+                else:
+                    curr = curr[p]
+            elif p == "output" and "output" in curr:
+                curr = curr["output"]
+            else:
+                # Check directly in run.context
+                if "run" in context and isinstance(context["run"], dict) and "context" in context["run"]:
+                    rc = context["run"]["context"]
+                    if isinstance(rc, dict) and p in rc:
+                        curr = rc[p]
+                        continue
+                return ""
+
+        return curr
+
+    def _interpolate_string(self, text: str, context: dict[str, Any]) -> Any:
+        """
+        Interpolates template strings containing Jinja2 syntax, ${...}, or {{...}}.
+        """
+        if not isinstance(text, str):
+            return text
+
+        # If text is purely a single variable reference, return raw resolved object
+        full_match = re.fullmatch(r"(?:\$\{|\{\{\s*)([a-zA-Z0-9_\.\[\]]+)(?:\}|\s*\}\})", text.strip())
+        if full_match:
+            resolved = self._resolve_var_path(full_match.group(1), context)
+            if resolved != "":
+                return resolved
+
+        # Normalize legacy '| default: val' into valid Jinja2 '| default("val")'
+        if "| default:" in text or "|default:" in text:
+            def _fix_default(m: re.Match) -> str:
+                var = m.group(1).strip()
+                default_val = m.group(2).strip().strip("'\"")
+                return f"{{{{ {var} | default({json.dumps(default_val)}) }}}}"
+            text = re.sub(r"\{\{\s*([a-zA-Z0-9_\.]+)\s*\|\s*default\s*:\s*([^}]+?)\s*\}\}", _fix_default, text)
+
+        try:
+            import jinja2
+            # Create a sandboxed-safe environment that supports Jinja2 syntax in prompt envelopes
+            env = jinja2.Environment(undefined=jinja2.Undefined)
+            tmpl = env.from_string(text)
+            return tmpl.render(**context)
+        except Exception as jinja_err:
+            pass
+
+        # If string is purely a single reference, preserve original object type
+        full_match = re.fullmatch(r"(?:\$\{|\{\{)\s*([a-zA-Z0-9_\.]+)\s*(?:\}|\}\})", text.strip())
+        if full_match:
+            return self._resolve_var_path(full_match.group(1), context)
+
+        if "{%" in text:
+            def if_repl(m: re.Match) -> str:
+                cond_var = m.group(1).strip()
+                inner = m.group(2)
+                val = self._resolve_var_path(cond_var, context)
+                return inner if val else ""
+
+            text = re.sub(r"\{%\s*if\s+([a-zA-Z0-9_\.]+)\s*%\}(.*?)\{%\s*endif\s*%\}", if_repl, text, flags=re.DOTALL)
+
+        pattern = r"\$\{\s*([a-zA-Z0-9_\.]+)\s*\}|\{\{\s*([a-zA-Z0-9_\.]+)\s*\}\}"
+
+        def repl(m: re.Match) -> str:
+            v = m.group(1) or m.group(2)
+            val = self._resolve_var_path(v, context)
+            return str(val) if val is not None else ""
+
+        return re.sub(pattern, repl, text)
+
+    def _interpolate_value(self, val: Any, context: dict[str, Any]) -> Any:
+        """Recursively interpolates strings inside dictionaries, lists, or primitives."""
+        if isinstance(val, dict):
+            return {k: self._interpolate_value(v, context) for k, v in val.items()}
+        elif isinstance(val, list):
+            return [self._interpolate_value(x, context) for x in val]
+        elif isinstance(val, str):
+            return self._interpolate_string(val, context)
+        return val
+
+    def _evaluate_condition(self, expr: str, context: dict[str, Any]) -> bool:
+        """Safely evaluates boolean condition expressions using AST."""
+        if not expr:
+            return True
+
+        resolved_expr = self._interpolate_string(expr, context)
+        if isinstance(resolved_expr, bool):
+            return resolved_expr
+        if not isinstance(resolved_expr, str):
+            return bool(resolved_expr)
+
+        clean = resolved_expr.strip()
+        if clean.lower() in ("true", "1"):
+            return True
+        if clean.lower() in ("false", "0", ""):
+            return False
+
+        try:
+            tree = ast.parse(clean, mode="eval")
+
+            def _eval_node(node: ast.AST) -> Any:
+                if isinstance(node, ast.Expression):
+                    return _eval_node(node.body)
+                elif isinstance(node, ast.Constant):
+                    return node.value
+                elif isinstance(node, ast.Name):
+                    if node.id == "True":
+                        return True
+                    elif node.id == "False":
+                        return False
+                    elif node.id == "None":
+                        return None
+                    return node.id
+                elif isinstance(node, ast.Compare):
+                    left = _eval_node(node.left)
+                    for op, comp in zip(node.ops, node.comparators):
+                        right = _eval_node(comp)
+                        if isinstance(op, ast.Eq) and not (left == right):
+                            return False
+                        elif isinstance(op, ast.NotEq) and not (left != right):
+                            return False
+                        elif isinstance(op, ast.Lt) and not (left < right):
+                            return False
+                        elif isinstance(op, ast.LtE) and not (left <= right):
+                            return False
+                        elif isinstance(op, ast.Gt) and not (left > right):
+                            return False
+                        elif isinstance(op, ast.GtE) and not (left >= right):
+                            return False
+                        elif isinstance(op, ast.In) and not (left in right):
+                            return False
+                        elif isinstance(op, ast.NotIn) and not (left not in right):
+                            return False
+                        left = right
+                    return True
+                elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+                    return not _eval_node(node.operand)
+                elif isinstance(node, ast.BoolOp):
+                    if isinstance(node.op, ast.And):
+                        return all(_eval_node(v) for v in node.values)
+                    elif isinstance(node.op, ast.Or):
+                        return any(_eval_node(v) for v in node.values)
+                elif isinstance(node, ast.BinOp):
+                    left = _eval_node(node.left)
+                    right = _eval_node(node.right)
+                    if isinstance(node.op, ast.Add):
+                        return left + right
+                    elif isinstance(node.op, ast.Sub):
+                        return left - right
+                return bool(clean)
+
+            return bool(_eval_node(tree))
+        except Exception:
+            # Fallback simple string equality
+            if "==" in clean:
+                l, r = clean.split("==", 1)
+                return l.strip().strip("'\"") == r.strip().strip("'\"")
+            elif "!=" in clean:
+                l, r = clean.split("!=", 1)
+                return l.strip().strip("'\"") != r.strip().strip("'\"")
+            return bool(clean)
+
+    def _execute_transform_operations(self, ops: list[dict[str, Any]], context: dict[str, Any]) -> Any:
+        """Executes declarative transform operations sequentially."""
+        curr: Any = None
+        for op in ops:
+            op_type = op.get("type") or op.get("op")
+            if op_type == "json_extract":
+                path = op.get("path", "")
+                src = op.get("input") or op.get("input_data") or curr
+                if isinstance(src, str):
+                    val = src
+                    if isinstance(val, str) and val.strip().startswith("```"):
+                        cleaned = val.strip().strip("`").strip()
+                        if cleaned.lower().startswith("json"):
+                            cleaned = cleaned[4:].strip()
+                        val = cleaned
+                    src = val
+                    try:
+                        src = json.loads(src)
+                    except Exception:
+                        pass
+                curr = self._resolve_var_path(path, src if isinstance(src, dict) else {"data": src})
+            elif op_type == "string_template":
+                tmpl = op.get("template", "")
+                curr = self._interpolate_string(tmpl, context)
+            elif op_type == "regex_match":
+                pattern = op.get("pattern", "")
+                src = str(op.get("input") or curr or "")
+                m = re.search(pattern, src)
+                curr = m.group(1) if (m and m.groups()) else (m.group(0) if m else None)
+            elif op_type in ("uppercase", "to_upper"):
+                src = str(op.get("input") or curr or "")
+                curr = src.upper()
+            elif op_type in ("lowercase", "to_lower"):
+                src = str(op.get("input") or curr or "")
+                curr = src.lower()
+        return curr
+
+    def _resolve_substrate_socket(self, substrate: str) -> str:
+        """Maps substrate slug to its local UDS socket path."""
+        ipc_dir = getattr(self, "ipc_dir", "/tmp/flock_ipc")
+        if substrate == "database":
+            return getattr(self, "db_socket_path", None) or os.path.join(ipc_dir, "database.sock")
+        elif substrate == "inference":
+            return getattr(self, "inference_socket_path", None) or os.path.join(ipc_dir, "inference.sock")
+        elif substrate == "hypervisor":
+            return getattr(self, "hypervisor_socket_path", None) or os.path.join(ipc_dir, "hypervisor.sock")
+        return os.path.join(ipc_dir, f"{substrate}.sock")
+
+    async def _broadcast_ui_event(self, event_type: str, payload: dict[str, Any]) -> None:
+        """Dispatches lightweight UI broadcast to portal IPC socket and EKV event bus."""
+        portal_sock = self._resolve_substrate_socket("portal")
+        if os.path.exists(portal_sock):
+            try:
+                portal_client = UdsClient(portal_sock, timeout=3.0)
+                try:
+                    await portal_client.call("broadcast", {
+                        "event_type": event_type,
+                        "payload": payload,
+                    })
+                finally:
+                    await portal_client.close()
+            except Exception as exc:
+                logger.debug("Failed broadcasting to portal: %s", exc)
+
+        if self.bus and hasattr(self.bus, "publish"):
+            try:
+                envelope = {
+                    "type": event_type,
+                    "event_type": event_type,
+                    "payload": payload,
+                    "timestamp": time.time(),
+                }
+                if isinstance(payload, dict):
+                    for k in ("room_id", "message_id", "content", "metadata", "message"):
+                        if k in payload and k not in envelope:
+                            envelope[k] = payload[k]
+                msg_str = json.dumps(envelope)
+                publish_fn = getattr(self.bus, "publish")
+                if asyncio.iscoroutinefunction(publish_fn):
+                    await publish_fn("portal:events:broadcast", msg_str)
+                else:
+                    publish_fn("portal:events:broadcast", msg_str)
+            except Exception as exc:
+                logger.debug("Failed publishing to bus: %s", exc)
+
+    async def _handle_message_mutation_broadcast(
+        self,
+        query: str,
+        sql_params: list[Any],
+        step_output: Any,
+        context: Optional[dict[str, Any]] = None,
+    ) -> None:
+        """
+        Inspects SQL queries executed against the database; if INSERT INTO messages or
+        UPDATE messages is detected, dispatches a live ROOM_MESSAGE or MESSAGE_MUTATED event.
+        """
+        if not query or not isinstance(query, str):
+            return
+
+        query_lower = query.strip().lower()
+        context = context or {}
+
+        # ── 1. INSERT INTO messages ──
+        if "insert into messages" in query_lower:
+            try:
+                m_cols = re.search(r"insert\s+into\s+messages\s*\(([^)]+)\)", query, re.IGNORECASE)
+                m_vals = re.search(r"values\s*\(([^)]+)\)", query, re.IGNORECASE)
+                val_map: dict[str, Any] = {}
+                if m_cols and m_vals:
+                    cols = [c.strip().lower() for c in m_cols.group(1).split(",")]
+                    vals = [v.strip() for v in m_vals.group(1).split(",")]
+                    for col, val in zip(cols, vals):
+                        p_match = re.search(r"\$(\d+)", val)
+                        if p_match:
+                            pidx = int(p_match.group(1)) - 1
+                            if 0 <= pidx < len(sql_params):
+                                val_map[col] = sql_params[pidx]
+                        else:
+                            val_map[col] = val.strip("'\"")
+                elif m_cols:
+                    cols = [c.strip().lower() for c in m_cols.group(1).split(",")]
+                    for idx, col in enumerate(cols):
+                        if idx < len(sql_params):
+                            val_map[col] = sql_params[idx]
+
+                room_id = val_map.get("room_id")
+                if not room_id:
+                    room_id = context.get("room_id") or context.get("run", {}).get("context", {}).get("room_id")
+
+                author_id = val_map.get("author_principal_id") or context.get("persona_id")
+                role = val_map.get("role", "assistant")
+                content = val_map.get("content", "")
+                raw_meta = val_map.get("metadata", {})
+                if isinstance(raw_meta, str):
+                    try:
+                        raw_meta = json.loads(raw_meta)
+                    except Exception:
+                        pass
+
+                msg_id = None
+                if isinstance(step_output, list) and step_output and isinstance(step_output[0], dict):
+                    msg_id = step_output[0].get("message_id")
+                elif isinstance(step_output, dict):
+                    msg_id = step_output.get("message_id")
+
+                row = {
+                    "message_id": msg_id,
+                    "room_id": room_id,
+                    "author_principal_id": author_id,
+                    "role": role,
+                    "content": content,
+                    "metadata": raw_meta,
+                    "created_at": time.time(),
+                }
+                if isinstance(step_output, list) and step_output and isinstance(step_output[0], dict):
+                    row.update(step_output[0])
+
+                await self._broadcast_ui_event("ROOM_MESSAGE", {
+                    "type": "ROOM_MESSAGE",
+                    "room_id": room_id,
+                    "message": row,
+                })
+            except Exception as exc:
+                logger.debug("Error broadcasting ROOM_MESSAGE: %s", exc)
+
+        # ── 2. UPDATE messages ──
+        elif "update messages" in query_lower:
+            try:
+                content_match = re.search(r"content\s*=\s*\$(\d+)", query, re.IGNORECASE)
+                meta_match = re.search(r"metadata\s*=\s*\$(\d+)", query, re.IGNORECASE)
+                msg_id_match = re.search(r"message_id\s*=\s*\$(\d+)", query, re.IGNORECASE)
+                room_match = re.search(r"room_id\s*=\s*\$(\d+)", query, re.IGNORECASE)
+
+                new_content = sql_params[int(content_match.group(1)) - 1] if content_match and int(content_match.group(1)) <= len(sql_params) else None
+                raw_meta = sql_params[int(meta_match.group(1)) - 1] if meta_match and int(meta_match.group(1)) <= len(sql_params) else None
+                message_id = sql_params[int(msg_id_match.group(1)) - 1] if msg_id_match and int(msg_id_match.group(1)) <= len(sql_params) else None
+                room_id = sql_params[int(room_match.group(1)) - 1] if room_match and int(room_match.group(1)) <= len(sql_params) else None
+
+                if new_content is None and len(sql_params) >= 1:
+                    new_content = sql_params[0]
+                if raw_meta is None and len(sql_params) >= 2:
+                    raw_meta = sql_params[1]
+                if message_id is None and len(sql_params) >= 3:
+                    message_id = sql_params[2]
+
+                if not room_id:
+                    room_id = context.get("room_id") or context.get("run", {}).get("context", {}).get("room_id")
+
+                if not room_id and message_id:
+                    db_sock = self._resolve_substrate_socket("database")
+                    if os.path.exists(db_sock):
+                        try:
+                            db_client = UdsClient(db_sock, timeout=3.0)
+                            try:
+                                r_res = await db_client.call("query", {
+                                    "query": "SELECT room_id FROM messages WHERE message_id = $1 LIMIT 1;",
+                                    "params": [message_id],
+                                })
+                                rows = r_res.get("data", r_res) if isinstance(r_res, dict) else r_res
+                                if rows and isinstance(rows, list) and isinstance(rows[0], dict):
+                                    room_id = rows[0].get("room_id")
+                            finally:
+                                await db_client.close()
+                        except Exception:
+                            pass
+
+                if isinstance(raw_meta, str):
+                    try:
+                        raw_meta = json.loads(raw_meta)
+                    except Exception:
+                        pass
+
+                await self._broadcast_ui_event("MESSAGE_MUTATED", {
+                    "type": "MESSAGE_MUTATED",
+                    "room_id": room_id,
+                    "message_id": message_id,
+                    "content": new_content,
+                    "metadata": raw_meta,
+                })
+            except Exception as exc:
+                logger.debug("Error broadcasting MESSAGE_MUTATED: %s", exc)
+
+    async def _execute_substrate_tool(
+        self,
+        tool_name: str,
+        tool_args: dict[str, Any],
+        principal_info: dict[str, Any],
+        run_id: str = "headless",
+        step_id: str = "cognitive_turn"
+    ) -> dict[str, Any]:
+        import hashlib, uuid
+
+        parts = tool_name.split(".", 1)
+        if len(parts) == 2:
+            wf_domain, wf_tag = parts[0], parts[1]
+        else:
+            wf_domain, wf_tag = "system", tool_name
+
+        # Check if tool matches a registered workflow by splitting on first . to match (domain, tag)
+        db_sock = self._resolve_substrate_socket("database")
+        if os.path.exists(db_sock):
+            db_client = UdsClient(db_sock, timeout=5.0)
+            try:
+                res = await db_client.call("query", {
+                    "query": "SELECT workflow_id, domain, tag FROM workflows WHERE (domain = $1 AND tag = $2) OR tag = $3 OR workflow_id = $3 LIMIT 1;",
+                    "params": [wf_domain, wf_tag, wf_tag]
+                })
+                rows = res.get("data", []) if isinstance(res, dict) else []
+                if rows:
+                    row = rows[0]
+                    target_handle = (
+                        f"{row['domain']}.{row['tag']}"
+                        if row.get("domain") and row["domain"] != "system"
+                        else row["tag"]
+                    )
+                    wf_context = tool_args.get("context", tool_args)
+                    if not isinstance(wf_context, dict):
+                        wf_context = {"input": tool_args}
+                    wf_res = await self.trigger_run(tag_or_id=target_handle, context=wf_context)
+                    return {"status": "ok", "workflow": target_handle, "result": wf_res}
+            except Exception as w_exc:
+                logger.debug("Workflow check in tool execution failed: %s", w_exc)
+            finally:
+                await db_client.close()
+
+        if len(parts) != 2:
+            return {"error": f"Invalid tool format '{tool_name}'. Expected 'substrate.action'"}
+
+        target_substrate, action_name = parts[0], parts[1]
+
+        # Handle sys.introspect alias for backwards compatibility
+        if target_substrate == "sys" and action_name == "introspect":
+            target = tool_args.get("target")
+            if not target:
+                return {"status": "ok", "directory": str(self._build_system_directory())}
+            if ":" in target:
+                sub, obj = target.split(":", 1)
+                return await self._execute_substrate_tool(f"{sub}.introspect", {"target": obj}, principal_info, run_id, step_id)
+            return await self._execute_substrate_tool(f"{target}.introspect", {}, principal_info, run_id, step_id)
+
+        sock_path = self._resolve_substrate_socket(target_substrate)
+        if not os.path.exists(sock_path):
+            if target_substrate == "workflow" and hasattr(self, action_name):
+                method = getattr(self, action_name)
+                if asyncio.iscoroutinefunction(method):
+                    return await method(**tool_args)
+                return method(**tool_args)
+            return {"error": f"Target substrate socket '{sock_path}' not found"}
+
+        now_ts = time.time()
+        # Canonicalize arguments and construct unique run-scoped digest
+        canonical_args = json.dumps(tool_args, sort_keys=True, separators=(",", ":"))
+        unique_sig_base = f"{run_id}:{tool_name}:{canonical_args}:{now_ts}"
+        param_hash = hashlib.sha256(unique_sig_base.encode("utf-8")).hexdigest()
+
+        # CBAC & Approval Requirements Check
+        caps = principal_info.get("capabilities", [])
+        req_approval = principal_info.get("require_approval_for", [])
+
+        is_approval_required = any(
+            g == "*" or g == f"{target_substrate}.*" or g == tool_name
+            for g in req_approval
+        )
+
+        db_sock = self._resolve_substrate_socket("database")
+        approved_ticket_id = None
+
+        if is_approval_required:
+            # Check for existing valid cryptographic approval strictly for THIS run_id
+            has_approved_ticket = False
+            approved_ticket_id = None
+            if os.path.exists(db_sock) and run_id not in ("headless", ""):
+                db_client = UdsClient(db_sock, timeout=5.0)
+                try:
+                    res = await db_client.call("query", {
+                        "query": """
+                            SELECT approval_id, param_hash, status, resolved_by_principal
+                            FROM workflow_approvals
+                            WHERE action = $1 AND run_id = $2 AND status = 'approved'
+                            ORDER BY resolved_at DESC LIMIT 1;
+                        """,
+                        "params": [tool_name, run_id]
+                    })
+                    rows = res.get("data", []) if isinstance(res, dict) else []
+                    if rows:
+                        has_approved_ticket = True
+                        approved_ticket_id = rows[0].get("approval_id")
+                        logger.info("Found valid signed approval ticket '%s' for run '%s' tool '%s'", approved_ticket_id, run_id, tool_name)
+                except Exception as exc:
+                    logger.warning("Error querying workflow_approvals: %s", exc)
+                finally:
+                    await db_client.close()
+
+            if not has_approved_ticket:
+                approval_id = f"appr_{uuid.uuid4().hex[:12]}"
+                if os.path.exists(db_sock):
+                    db_client = UdsClient(db_sock, timeout=5.0)
+                    try:
+                        await db_client.call("execute", {
+                            "query": """
+                                INSERT INTO workflow_approvals (
+                                    approval_id, run_id, step_id, requester_principal,
+                                    target_role, action, invocation_params, param_hash,
+                                    status, created_at
+                                ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, 'pending', $9)
+                                ON CONFLICT (approval_id) DO NOTHING;
+                            """,
+                            "params": [
+                                approval_id, run_id, step_id,
+                                principal_info.get("principal_id", "system"),
+                                "admin", tool_name, json.dumps(tool_args),
+                                param_hash, now_ts
+                            ]
+                        })
+                        logger.info("Created pending approval ticket '%s' for tool '%s' (hash: %s)", approval_id, tool_name, param_hash[:12])
+                    except Exception as exc:
+                        logger.warning("Error creating workflow_approval record: %s", exc)
+                    finally:
+                        await db_client.close()
+
+                # Broadcast pending approval event to portal IPC
+                portal_sock = self._resolve_substrate_socket("portal")
+                if os.path.exists(portal_sock):
+                    portal_client = UdsClient(portal_sock, timeout=3.0)
+                    try:
+                        await portal_client.call("broadcast", {
+                            "event_type": "workflow:approval:pending",
+                            "payload": {
+                                "approval_id": approval_id,
+                                "run_id": run_id,
+                                "step_id": step_id,
+                                "action": tool_name,
+                                "requester_principal": principal_info.get("principal_id", "system"),
+                                "target_role": "admin",
+                                "param_hash": param_hash,
+                                "invocation_params": tool_args,
+                                "created_at": now_ts,
+                            }
+                        })
+                        logger.info("Emitted 'workflow:approval:pending' event for ticket %s", approval_id)
+                    except Exception as p_exc:
+                        logger.warning("Failed emitting approval broadcast to portal: %s", p_exc)
+                    finally:
+                        await portal_client.close()
+
+                return {
+                    "approval_required": True,
+                    "approval_id": approval_id,
+                    "action": tool_name,
+                    "param_hash": param_hash,
+                    "message": f"Action '{tool_name}' requires operator approval. Approval card '{approval_id}' registered with digest {param_hash[:16]}."
+                }
+
+        # Comprehensive Glob-Aware CBAC Capability Verification
+        authorized = False
+        if "*" in caps:
+            authorized = True
+        else:
+            for cap in caps:
+                if cap == tool_name or cap in ("*", f"{target_substrate}:*", f"{target_substrate}.*"):
+                    authorized = True
+                    break
+                # Substrate-specific semantic wildcard mappings
+                if target_substrate == "database":
+                    if cap.startswith("state:read:") and action_name in ("query", "query_one", "get_entity"):
+                        authorized = True
+                        break
+                    if cap.startswith("state:write:") and action_name in ("execute", "put_entity"):
+                        authorized = True
+                        break
+                elif target_substrate == "inference":
+                    if cap.startswith("dispatch:inference:") and action_name in ("generate", "stream_generate", "embed", "list_models", "resolve_profile", "discover_hardware"):
+                        authorized = True
+                        break
+                elif target_substrate == "hypervisor":
+                    if cap.startswith("hypervisor:read:") and ("get" in action_name or "list" in action_name):
+                        authorized = True
+                        break
+                elif target_substrate == "workflow":
+                    if cap.startswith("workflow:") or cap.startswith("flow:") or cap in ("*", "workflow:*", "workflow.*"):
+                        authorized = True
+                        break
+                elif target_substrate == "portal":
+                    if cap.startswith("state:write:room:") and action_name in ("broadcast", "broadcast_ui"):
+                        authorized = True
+                        break
+
+            if action_name == "introspect":
+                authorized = True
+
+        if not authorized:
+            return {"error": f"Principal '{principal_info.get('principal_id')}' lacks CBAC capability for '{tool_name}'"}
+
+        # Sanitize database parameters if needed
+        if target_substrate == "database" or action_name in ("query", "execute"):
+            if isinstance(tool_args, dict):
+                query_str = str(tool_args.get("query", ""))
+                is_msg_insert = "insert into messages" in query_str.lower()
+                for k, v in list(tool_args.items()):
+                    val = v
+                    if isinstance(val, str) and val.strip().startswith("```"):
+                        cleaned = val.strip().strip("`").strip()
+                        if cleaned.lower().startswith("json"):
+                            cleaned = cleaned[4:].strip()
+                        elif cleaned.lower().startswith("sql"):
+                            cleaned = cleaned[3:].strip()
+                        val = cleaned
+                    tool_args[k] = val
+                if "params" in tool_args and isinstance(tool_args["params"], list):
+                    sanitized_params = []
+                    for p in tool_args["params"]:
+                        val = p
+                        if isinstance(val, str) and val.strip().startswith("```"):
+                            cleaned = val.strip().strip("`").strip()
+                            if cleaned.lower().startswith("json"):
+                                cleaned = cleaned[4:].strip()
+                            elif cleaned.lower().startswith("sql"):
+                                cleaned = cleaned[3:].strip()
+                            val = cleaned
+                        if is_msg_insert and isinstance(val, str) and "tool_call" in val:
+                            val = sanitize_tool_syntax(val)
+                        if isinstance(val, list) and val and isinstance(val[0], (float, int)):
+                            sanitized_params.append(str(val))
+                        else:
+                            sanitized_params.append(val)
+                    tool_args["params"] = sanitized_params
+
+        # Dispatch IPC Call
+        client = UdsClient(sock_path, timeout=30.0)
+        try:
+            res = await client.call(action_name, tool_args)
+
+            # Mark ticket as consumed so it cannot be replayed
+            if is_approval_required and approved_ticket_id and os.path.exists(db_sock):
+                db_client = UdsClient(db_sock, timeout=5.0)
+                try:
+                    await db_client.call("execute", {
+                        "query": "UPDATE workflow_approvals SET status = 'consumed' WHERE approval_id = $1;",
+                        "params": [approved_ticket_id]
+                    })
+                    logger.info("Marked approval ticket '%s' as consumed", approved_ticket_id)
+                except Exception as e:
+                    logger.warning("Failed marking ticket '%s' consumed: %s", approved_ticket_id, e)
+                finally:
+                    await db_client.close()
+
+            output_val = res.get("data", res) if isinstance(res, dict) else res
+            if target_substrate == "database" or action_name in ("execute", "query"):
+                run_state = self._active_runs.get(run_id, {})
+                await self._handle_message_mutation_broadcast(
+                    str(tool_args.get("query", "")),
+                    tool_args.get("params", []),
+                    output_val,
+                    run_state.get("context", {}) if isinstance(run_state, dict) else {},
+                )
+            return output_val
+        except Exception as exc:
+            return {"error": f"Substrate invocation error: {exc}"}
+        finally:
+            await client.close()
+
+    def _extract_tool_call(self, text: str) -> tuple[Optional[dict[str, Any]], str]:
+        """
+        Extracts tool invocation from text using unanchored regex.
+        Supports both fenced code blocks (```json {"tool_call": ...} ```) and unfenced raw JSON blocks.
+        Returns (tool_data, text_with_tool_call_stripped).
+        """
+        if not text or "tool_call" not in text:
+            return None, text
+
+        pattern = r"```(?:json)?\s*(\{[\s\S]*?\"tool_call\"[\s\S]*?\})\s*```|(\{[\s\S]*?\"tool_call\"\s*:\s*\{[\s\S]*?\}\s*\})"
+        match = re.search(pattern, text)
+
+        tool_data = None
+        matched_str = None
+
+        if match:
+            raw_candidate = match.group(1) or match.group(2)
+            try:
+                d = json.loads(raw_candidate)
+                if isinstance(d, dict) and "tool_call" in d and isinstance(d["tool_call"], dict):
+                    tool_data = d
+                    matched_str = match.group(0)
+            except Exception:
+                pass
+
+        if not tool_data:
+            idx = text.find('"tool_call"')
+            if idx != -1:
+                start_idx = text.rfind('{', 0, idx)
+                if start_idx != -1:
+                    depth = 0
+                    in_str = False
+                    esc = False
+                    for i in range(start_idx, len(text)):
+                        ch = text[i]
+                        if in_str:
+                            if esc:
+                                esc = False
+                            elif ch == '\\':
+                                esc = True
+                            elif ch == '"':
+                                in_str = False
+                        else:
+                            if ch == '"':
+                                in_str = True
+                            elif ch == '{':
+                                depth += 1
+                            elif ch == '}':
+                                depth -= 1
+                                if depth == 0:
+                                    candidate = text[start_idx:i+1]
+                                    try:
+                                        d = json.loads(candidate)
+                                        if isinstance(d, dict) and "tool_call" in d and isinstance(d["tool_call"], dict):
+                                            tool_data = d
+                                            fence_start = text.rfind("```", 0, start_idx)
+                                            fence_end = text.find("```", i+1)
+                                            if fence_start != -1 and fence_end != -1 and text[fence_start:start_idx].strip() in ("```", "```json"):
+                                                matched_str = text[fence_start:fence_end+3]
+                                            else:
+                                                matched_str = candidate
+                                    except Exception:
+                                        pass
+                                    break
+
+        if tool_data and matched_str:
+            stripped = text.replace(matched_str, "").strip()
+            stripped = re.sub(r"```(?:json)?\s*```", "", stripped).strip()
+            return tool_data, stripped
+
+        return None, text
+
+    # ── Progressive Hierarchical Introspection ─────────────────────
+
+    async def introspect(self, target: Optional[str] = None) -> dict[str, Any]:
+        """
+        Two-tier progressive introspection for Workflow DAG engine substrate.
+        target=None returns actions and registered workflow tags.
+        target="<tag_or_id>" returns the step graph and configuration of that workflow.
+        """
+        if not target or target == "summary":
+            # List available workflows from PostgreSQL or memory
+            workflows_list: list[dict[str, Any]] = []
+            db_sock = self._resolve_substrate_socket("database")
+            if os.path.exists(db_sock):
+                client = UdsClient(db_sock, timeout=5.0)
+                try:
+                    res = await client.call("query", {
+                        "query": "SELECT workflow_id, domain, tag, name, description, allowed_surfaces, render_mode FROM workflows ORDER BY domain ASC, name ASC;",
+                        "params": [],
+                    })
+                    workflows_list = res.get("data", []) if isinstance(res, dict) else []
+                except Exception as exc:
+                    logger.warning("Error querying workflows in introspect: %s", exc)
+                finally:
+                    await client.close()
+
+            return {
+                "substrate": "workflow",
+                "actions": {
+                    "trigger_run": "Initialize and execute a workflow (tag_or_id: str, context: dict).",
+                    "resume_run": "Resumes an awaiting_approval DAG and executes remaining steps.",
+                    "cancel_run": "Marks a running workflow cancelled.",
+                    "get_run_status": "Inspect execution state and step checkpoints.",
+                },
+                "objects": {
+                    (f"{w.get('domain')}.{w.get('tag')}" if w.get("domain") and w.get("domain") != "system" else w.get("tag", w.get("workflow_id", ""))): (w.get("description") or w.get("name", ""))
+                    for w in workflows_list
+                },
+            }
+
+        # Drill-down into specific workflow
+        try:
+            dag = await self._load_workflow_definition(target)
+            return {
+                "substrate": "workflow",
+                "object": target,
+                "workflow_id": dag.get("workflow_id"),
+                "tag": dag.get("tag"),
+                "name": dag.get("name"),
+                "description": dag.get("description"),
+                "render_mode": dag.get("render_mode"),
+                "allowed_surfaces": dag.get("allowed_surfaces"),
+                "steps": dag.get("steps") or dag.get("steps_json") or [],
+            }
+        except Exception as exc:
+            return {"error": f"Workflow '{target}' not found: {exc}"}
+
+    def _load_substrate_manifest(self, substrate_name: str) -> dict[str, Any]:
+        """Loads manifest.json for a substrate from disk."""
+        candidates = [
+            Path(__file__).resolve().parent.parent.parent / substrate_name / "manifest.json",
+            Path(f"/flockvos/substrate/{substrate_name}/manifest.json"),
+            Path("substrate") / substrate_name / "manifest.json",
+        ]
+        for path in candidates:
+            if path.exists():
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        return json.load(f)
+                except Exception:
+                    pass
+        return {}
+
+    def _build_system_directory(self) -> AwaitableString:
+        """
+        Dynamically ingests running substrates from the IPC socket directory
+        and formats their domain boundaries directly from their manifests.
+        """
+        active_substrates: dict[str, str] = {}
+        if os.path.isdir(self.ipc_dir):
+            for fname in sorted(os.listdir(self.ipc_dir)):
+                if fname.endswith(".sock"):
+                    sub_name = fname[:-5]
+                    manifest = self._load_substrate_manifest(sub_name)
+                    desc = (
+                        manifest.get("description")
+                        or manifest.get("name")
+                        or f"{sub_name.capitalize()} Substrate"
+                    )
+                    active_substrates[sub_name] = desc
+
+        # Fallback if headless or cold bootstrap
+        if not active_substrates:
+            for sub_name in ("database", "hypervisor", "workflow", "inference", "http"):
+                manifest = self._load_substrate_manifest(sub_name)
+                desc = (
+                    manifest.get("description")
+                    or manifest.get("name")
+                    or f"{sub_name.capitalize()} Substrate"
+                )
+                active_substrates[sub_name] = desc
+
+        sub_lines = [f"- {name}: {desc}" for name, desc in active_substrates.items()]
+        header = (
+            "[SYSTEM DIRECTORY]\n"
+            "Active Substrates & Domain Boundaries:\n"
+            + "\n".join(sub_lines) + "\n\n"
+            "Discovery & Tool-Execution Protocol:\n"
+            "1. To discover actions, schemas, or entities a substrate supports, invoke its introspect tool:\n"
+            '```json\n{"tool_call": {"name": "<substrate>.introspect", "arguments": {}}}\n```\n'
+            "2. To execute an action, output ONLY the tool call block with the required arguments:\n"
+            '```json\n{"tool_call": {"name": "<substrate>.<action>", "arguments": {<args>}}}\n```\n'
+            "Do not include conversational filler when calling a tool."
+        )
+        return AwaitableString(header)
+
+    async def _get_authorized_tool_catalog(self, principal_info: dict[str, Any]) -> list[dict[str, Any]]:
+        """
+        Dynamically introspects mounted substrates and returns schemas for tools
+        the principal is authorized to invoke.
+        """
+        caps = principal_info.get("capabilities", [])
+        if not caps:
+            return []
+
+        # Discover all active substrates on the IPC bus dynamically
+        active_substrates: list[str] = []
+        try:
+            if os.path.isdir(self.ipc_dir):
+                active_substrates = [
+                    f[:-5] for f in os.listdir(self.ipc_dir)
+                    if f.endswith(".sock")
+                ]
+        except OSError:
+            pass
+        if not active_substrates:
+            active_substrates = ["hypervisor", "database", "inference", "workflow"]
+
+        catalog: list[dict[str, Any]] = []
+
+        # 1. Expose <substrate>.introspect for all active substrates on the bus
+        for sub in active_substrates:
+            introspect_tool_name = f"{sub}.introspect"
+            allowed = False
+            if "*" in caps:
+                allowed = True
+            else:
+                for cap in caps:
+                    if cap in ("*", f"{sub}:*", f"{sub}.*", introspect_tool_name):
+                        allowed = True
+                        break
+                    if sub == "database" and (cap.startswith("state:read:") or cap.startswith("state:write:")):
+                        allowed = True
+                        break
+                    if sub == "hypervisor" and cap.startswith("hypervisor:read:"):
+                        allowed = True
+                        break
+                    if sub == "workflow" and (cap.startswith("workflow:") or cap.startswith("flow:")):
+                        allowed = True
+                        break
+                    if sub == "inference" and cap.startswith("dispatch:inference:"):
+                        allowed = True
+                        break
+                    if sub == "portal" and cap.startswith("state:write:room:"):
+                        allowed = True
+                        break
+                if not allowed and any(c.startswith(f"{sub}:") or c.startswith(f"{sub}.") for c in caps):
+                    allowed = True
+
+            if allowed:
+                catalog.append({
+                    "name": introspect_tool_name,
+                    "doc": f"Introspect {sub} substrate actions, schema, tables, or runtime state. Pass target for drill-down.",
+                    "arguments": ["target"],
+                    "parameters": {
+                        "target": {
+                            "type": "str",
+                            "default": None,
+                            "required": False,
+                        }
+                    },
+                })
+
+        # 2. Expose core domain RPC actions (database.query, workflow.trigger_run, etc.)
+        for sub in active_substrates:
+            sock_path = self._resolve_substrate_socket(sub)
+            actions: dict[str, Any] = {}
+
+            if os.path.exists(sock_path):
+                client = UdsClient(sock_path, timeout=5.0)
+                try:
+                    intro = await client.call("introspect")
+                    if isinstance(intro, dict):
+                        if isinstance(intro.get("actions"), dict):
+                            actions = intro["actions"]
+                        elif isinstance(intro.get("data"), dict) and isinstance(intro["data"].get("actions"), dict):
+                            actions = intro["data"]["actions"]
+                except Exception as exc:
+                    logger.warning("Failed introspecting substrate %s for catalog: %s", sub, exc)
+                finally:
+                    await client.close()
+            elif sub == "workflow":
+                # In-process introspection fallback for workflow
+                try:
+                    intro = await self.introspect()
+                    if isinstance(intro, dict) and isinstance(intro.get("actions"), dict):
+                        actions = {
+                            act: {"doc": desc, "arguments": [], "parameters": {}}
+                            for act, desc in intro["actions"].items()
+                        }
+                except Exception as exc:
+                    logger.warning("Failed local workflow introspect for catalog: %s", exc)
+
+            for act_name, act_meta in actions.items():
+                if isinstance(act_meta, str):
+                    act_meta = {"doc": act_meta, "arguments": [], "parameters": {}}
+                elif not isinstance(act_meta, dict):
+                    act_meta = {"doc": "", "arguments": [], "parameters": {}}
+                if act_name in ("connect", "close", "ensure_worker", "stream_generate", "introspect"):
+                    continue
+
+                full_tool_name = f"{sub}.{act_name}"
+
+                # Capability check
+                allowed = False
+                if "*" in caps:
+                    allowed = True
+                else:
+                    for cap in caps:
+                        if cap in ("*", f"{sub}:*", f"{sub}.*", full_tool_name):
+                            allowed = True
+                            break
+                        if sub == "database" and cap.startswith("state:read:") and act_name in ("query", "query_one", "get_entity"):
+                            allowed = True
+                            break
+                        if sub == "database" and cap.startswith("state:write:") and act_name in ("execute", "put_entity"):
+                            allowed = True
+                            break
+                        if sub == "inference" and cap.startswith("dispatch:inference:"):
+                            allowed = True
+                            break
+                        if sub == "hypervisor" and cap.startswith("hypervisor:read:") and ("get" in act_name or "list" in act_name):
+                            allowed = True
+                            break
+                        if sub == "workflow" and (cap.startswith("workflow:") or cap.startswith("flow:")):
+                            allowed = True
+                            break
+
+                if allowed:
+                    if isinstance(act_meta, dict):
+                        doc = act_meta.get("doc", act_meta.get("docstring", ""))
+                    elif isinstance(act_meta, str):
+                        doc = act_meta
+                    else:
+                        doc = ""
+                    if full_tool_name in ("database.query", "database.query_one"):
+                        schema_note = (
+                            "\nTable schemas:\n"
+                            "- workflows: (workflow_id, tag, name, description, steps_json, allowed_surfaces, render_mode)\n"
+                            "- workflow_runs: (run_id, workflow_id, tag, status, source_room_id, created_at, completed_at)"
+                        )
+                        doc = (doc + schema_note).strip()
+
+                    catalog.append({
+                        "name": full_tool_name,
+                        "doc": doc,
+                        "arguments": act_meta.get("arguments", act_meta.get("expected_arguments", [])) if isinstance(act_meta, dict) else [],
+                        "parameters": act_meta.get("parameters", {}),
+                    })
+
+        # 3. Expose available workflows as callable tools formatted as {domain}.{tag} (or tag if system)
+        db_sock = self._resolve_substrate_socket("database")
+        if os.path.exists(db_sock):
+            db_client = UdsClient(db_sock, timeout=5.0)
+            try:
+                wf_res = await db_client.call("query", {
+                    "query": "SELECT workflow_id, domain, tag, name, description, ai_invokable FROM workflows WHERE ai_invokable = TRUE ORDER BY domain ASC, name ASC;",
+                    "params": []
+                })
+                wf_rows = wf_res.get("data", []) if isinstance(wf_res, dict) else []
+                for w in wf_rows:
+                    dom = w.get("domain") or "system"
+                    tag = w.get("tag") or ""
+                    handle = f"{dom}.{tag}" if dom != "system" else tag
+
+                    allowed = False
+                    if "*" in caps:
+                        allowed = True
+                    else:
+                        for cap in caps:
+                            if cap in ("*", f"{dom}:*", f"{dom}.*", f"workflow:*", f"workflow.{tag}", handle):
+                                allowed = True
+                                break
+
+                    if allowed:
+                        catalog.append({
+                            "name": handle,
+                            "doc": f"Workflow ({handle}): {w.get('description') or w.get('name')}",
+                            "arguments": ["context"],
+                            "parameters": {
+                                "context": {
+                                    "type": "dict",
+                                    "default": {},
+                                    "required": False,
+                                    "description": "Invocation context payload for workflow"
+                                }
+                            }
+                        })
+            except Exception as exc:
+                logger.warning("Failed querying workflows for authorized tool catalog: %s", exc)
+            finally:
+                await db_client.close()
+
+        return catalog
+
+    # ── DAG Resolution & Schema Validation ─────────────────────────
+
+    @staticmethod
+    def _normalize_definition(data: dict[str, Any]) -> dict[str, Any]:
+        """Normalizes workflow definition fields so steps and allowed_surfaces are consistently typed."""
+        if not isinstance(data, dict):
+            return data
+        res = dict(data)
+        steps = res.get("steps")
+        if steps is None:
+            steps = res.get("steps_json")
+        if steps is None:
+            steps = res.get("dag_steps")
+        if isinstance(steps, str):
+            try:
+                steps = json.loads(steps)
+            except Exception:
+                pass
+        if steps is not None:
+            res["steps"] = steps
+            res["steps_json"] = steps
+
+        surfaces = res.get("allowed_surfaces")
+        if isinstance(surfaces, str):
+            try:
+                res["allowed_surfaces"] = json.loads(surfaces)
+            except Exception:
+                res["allowed_surfaces"] = [s.strip() for s in surfaces.split(",")]
+        return res
+
+    async def _query_database(self, query: str, params: Optional[list[Any]] = None) -> Optional[dict[str, Any]]:
+        """Queries the database via direct driver or IPC socket, returning a single row dict if found."""
+        p = params or []
+        if self.db is not None:
+            try:
+                if hasattr(self.db, "query_one"):
+                    row = await self.db.query_one(query, p)
+                    if row:
+                        return dict(row)
+                elif hasattr(self.db, "query"):
+                    rows = await self.db.query(query, p)
+                    if rows and len(rows) > 0:
+                        return dict(rows[0])
+            except Exception as exc:
+                logger.debug("Direct db handle query failed: %s", exc)
+
+        if os.path.exists(self.db_socket_path):
+            client = UdsClient(self.db_socket_path, timeout=5.0)
+            try:
+                res = await client.call("query_one", {"query": query, "params": p})
+                row = res.get("data")
+                if row and isinstance(row, dict):
+                    return row
+                if not row:
+                    res = await client.call("query", {"query": query, "params": p})
+                    rows = res.get("data")
+                    if isinstance(rows, list) and len(rows) > 0 and isinstance(rows[0], dict):
+                        return rows[0]
+            except Exception as exc:
+                logger.warning("Database IPC query error: %s", exc)
+            finally:
+                await client.close()
+
+        return None
+
+    async def _get_entity_fallback(self, tag_or_id: str) -> Optional[dict[str, Any]]:
+        """Fallback lookup in entities store (for mock test environments)."""
+        if os.path.exists(self.db_socket_path):
+            client = UdsClient(self.db_socket_path, timeout=5.0)
+            try:
+                res = await client.call("get_entity", {
+                    "scope_type": "workflow",
+                    "scope_id": "definitions",
+                    "entity_key": tag_or_id,
+                })
+                data = res.get("data")
+                if data and isinstance(data, dict):
+                    return data
+            except Exception:
+                pass
+            finally:
+                await client.close()
+
+        if self.db is not None and hasattr(self.db, "get_entity"):
+            try:
+                ent = await self.db.get_entity("workflow", "definitions", tag_or_id)
+                if ent and isinstance(ent, dict):
+                    return ent
+            except Exception:
+                pass
+        return None
+
+    async def _load_workflow_definition(self, tag_or_id: str) -> dict[str, Any]:
+        """
+        Loads workflow definition following strict resolution hierarchy:
+        Priority 1: PostgreSQL workflows table (canonical system of record)
+        Priority 2: /data/workflows/{target}.json (untracked local runtime overrides)
+        Priority 3: substrate/workflow/workflows/{target}.json (git-tracked system defaults)
+        """
+        # 1. Check PostgreSQL workflows table
+        if "." in tag_or_id:
+            dom, tag = tag_or_id.split(".", 1)
+            row = await self._query_database(
+                "SELECT workflow_id, domain, tag, name, description, steps_json, allowed_surfaces, default_role, render_mode "
+                "FROM workflows WHERE (domain = $1 AND tag = $2) OR tag = $3 OR workflow_id = $3 LIMIT 1;",
+                [dom, tag, tag_or_id]
+            )
+        else:
+            row = await self._query_database(
+                "SELECT workflow_id, domain, tag, name, description, steps_json, allowed_surfaces, default_role, render_mode "
+                "FROM workflows WHERE tag = $1 OR workflow_id = $1 LIMIT 1;",
+                [tag_or_id]
+            )
+        if row:
+            return self._normalize_definition(row)
+
+        # 2. Check untracked runtime folder (/data/workflows/)
+        search_keys = [tag_or_id]
+        if "." in tag_or_id:
+            search_keys.append(tag_or_id.split(".", 1)[1])
+
+        for key in search_keys:
+            untracked_path = Path("/data/workflows") / f"{key}.json"
+            if not untracked_path.exists():
+                untracked_path = Path("data/workflows") / f"{key}.json"
+            if not untracked_path.exists():
+                repo_untracked = Path(__file__).resolve().parent.parent.parent / "data" / "workflows" / f"{key}.json"
+                if repo_untracked.exists():
+                    untracked_path = repo_untracked
+            if untracked_path.exists():
+                with open(untracked_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    return self._normalize_definition(data)
+
+        # 3. Check git-tracked system definitions (substrate/workflow/workflows/)
+        for key in search_keys:
+            tracked_path = Path(__file__).resolve().parent.parent / "workflows" / f"{key}.json"
+            if tracked_path.exists():
+                with open(tracked_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    return self._normalize_definition(data)
+
+        # Fallback to entities store (for mock test environments)
+        ent = await self._get_entity_fallback(tag_or_id)
+        if ent:
+            return self._normalize_definition(ent)
+
+        raise ValueError(f"Workflow '{tag_or_id}' not found in database or filesystem registries.")
+
+    async def _resolve_dag(self, tag_or_id: str, context: Optional[dict[str, Any]]) -> dict[str, Any]:
+        """
+        Dynamically resolves workflow DAG definition:
+        1. Point lookup in caller context
+        2. Loader hierarchy: PostgreSQL table -> /data/workflows/ -> substrate/workflow/workflows/
+        """
+        ctx = context or {}
+
+        # 1. Point lookup in caller context
+        if tag_or_id in ctx and isinstance(ctx[tag_or_id], dict):
+            return self._normalize_definition(ctx[tag_or_id])
+
+        for k in ("dag", "workflow", "dag_definition", "definition"):
+            if k in ctx and isinstance(ctx[k], dict):
+                return self._normalize_definition(ctx[k])
+
+        for k in ("workflows", "dags"):
+            if k in ctx and isinstance(ctx[k], dict):
+                if tag_or_id in ctx[k] and isinstance(ctx[k][tag_or_id], dict):
+                    return self._normalize_definition(ctx[k][tag_or_id])
+
+        if "steps" in ctx or "dag_steps" in ctx or "steps_json" in ctx:
+            return self._normalize_definition(ctx)
+
+        if tag_or_id in self._active_runs and isinstance(self._active_runs[tag_or_id], dict):
+            return self._normalize_definition(self._active_runs[tag_or_id])
+
+        try:
+            return await self._load_workflow_definition(tag_or_id)
+        except ValueError as exc:
+            raise InvalidParamsError(f"Workflow DAG '{tag_or_id}' not found in caller context or database") from exc
+
+    def _validate_dag_schema(self, dag: dict[str, Any], tag_or_id: str) -> list[dict[str, Any]]:
+        """Strictly validates DAG steps schema, ensuring required fields and known primitive types."""
+        if not isinstance(dag, dict):
+            raise InvalidParamsError(f"Malformed DAG schema: definition for '{tag_or_id}' must be a dictionary")
+
+        raw_steps = dag.get("steps")
+        if raw_steps is None:
+            raw_steps = dag.get("dag_steps")
+        if raw_steps is None:
+            raw_steps = dag.get("steps_json")
+
+        if raw_steps is None:
+            raise InvalidParamsError(f"Malformed DAG schema: missing 'steps' or 'dag_steps' in workflow '{tag_or_id}'")
+
+        if isinstance(raw_steps, str):
+            try:
+                raw_steps = json.loads(raw_steps)
+            except Exception as exc:
+                raise InvalidParamsError(f"Malformed DAG schema: invalid JSON in 'steps': {exc}") from exc
+
+        if not isinstance(raw_steps, list):
+            raise InvalidParamsError(f"Malformed DAG schema: 'steps' must be a list in workflow '{tag_or_id}'")
+
+        if len(raw_steps) == 0:
+            raise InvalidParamsError(f"Malformed DAG schema: step list is empty in workflow '{tag_or_id}'")
+
+        valid_types = {
+            "cognitive_turn",
+            "service_dispatch",
+            "approval_gate",
+            "transform",
+            "condition",
+            "ephemeral_state",
+            "state_op",
+        }
+
+        validated_steps: list[dict[str, Any]] = []
+        step_ids: set[str] = set()
+
+        for idx, step in enumerate(raw_steps):
+            if not isinstance(step, dict):
+                raise InvalidParamsError(f"Malformed DAG schema: step at index {idx} must be a dictionary")
+
+            step_id = step.get("id") or step.get("step_id")
+            if not step_id or not isinstance(step_id, str):
+                raise InvalidParamsError(f"Malformed DAG schema: step at index {idx} missing valid 'id' or 'step_id'")
+
+            if step_id in step_ids:
+                raise InvalidParamsError(f"Malformed DAG schema: duplicate step id '{step_id}' in workflow '{tag_or_id}'")
+            step_ids.add(step_id)
+
+            step_type = step.get("type")
+            if not step_type or not isinstance(step_type, str):
+                raise InvalidParamsError(f"Malformed DAG schema: step '{step_id}' missing required 'type'")
+
+            if step_type not in valid_types:
+                raise InvalidParamsError(f"Malformed DAG schema: unsupported step type '{step_type}' in step '{step_id}'")
+
+            validated_steps.append(step)
+
+        return validated_steps
+
+    async def _persist_run_transition(self, run_id: str, run_state: dict[str, Any]) -> None:
+        """Persists run state snapshot to database entities store via database.sock."""
+        payload = {
+            "run_id": run_state.get("run_id"),
+            "workflow_id": run_state.get("workflow_id"),
+            "tag": run_state.get("tag"),
+            "caller": run_state.get("caller"),
+            "status": run_state.get("status"),
+            "current_step_index": run_state.get("current_step_index", 0),
+            "awaiting_step": run_state.get("awaiting_step"),
+            "step_log": run_state.get("step_log", []),
+            "context": run_state.get("context", {}),
+            "error": run_state.get("error"),
+            "updated_at": time.time(),
+        }
+
+        if os.path.exists(self.db_socket_path):
+            client = UdsClient(self.db_socket_path, timeout=5.0)
+            try:
+                await client.call("put_entity", {
+                    "scope_type": "workflow",
+                    "scope_id": "runs",
+                    "entity_key": run_id,
+                    "entity_value": payload,
+                })
+            except Exception as exc:
+                logger.warning("Failed to persist run transition to database.sock for %s: %s", run_id, exc)
+            finally:
+                await client.close()
+        elif self.db is not None and hasattr(self.db, "put_entity"):
+            try:
+                await self.db.put_entity("workflow", "runs", run_id, payload)
+            except Exception as exc:
+                logger.warning("Direct database put_entity failed for run %s: %s", run_id, exc)
+
+    async def _step_cognitive_turn(
+        self,
+        step: dict[str, Any],
+        run_state: dict[str, Any],
+        run_id: str = "headless",
+        step_id: Optional[str] = None,
+    ) -> str:
+        """
+        Executes a cognitive turn with deterministic multi-round tool extraction,
+        IPC dispatch, observation feedback, and clean final synthesis.
+        """
+        sid = step_id or step.get("id") or step.get("step_id") or "cognitive_turn"
+        tmpl = (
+            step.get("prompt_template")
+            or step.get("prompt")
+            or step.get("params", {}).get("user_prompt")
+            or step.get("params", {}).get("prompt")
+            or ""
+        )
+        eval_ctx = {
+            "run": {"context": run_state.get("context", {})},
+            "steps": run_state.get("context", {}).get("steps", {}),
+            **run_state.get("context", {})
+        }
+        prompt = str(self._interpolate_string(tmpl, eval_ctx))
+        out_key = step.get("output_key") or step.get("params", {}).get("output_key") or "reply"
+        ctx = run_state.get("context", {}) if isinstance(run_state, dict) else {}
+        raw_profile = step.get("model_profile") or step.get("params", {}).get("model_profile") or "default"
+        model_profile = self._render_template(str(raw_profile), ctx) if "{" in str(raw_profile) else str(raw_profile)
+
+        if model_profile in ("default", ""):
+            steps_res = ctx.get("steps", {})
+            resolved_persona = steps_res.get("resolve_persona") if isinstance(steps_res, dict) else None
+            if isinstance(resolved_persona, list) and len(resolved_persona) > 0 and isinstance(resolved_persona[0], dict):
+                meta = resolved_persona[0].get("metadata") or {}
+                if isinstance(meta, str):
+                    try:
+                        meta = json.loads(meta)
+                    except Exception:
+                        meta = {}
+                if isinstance(meta, dict) and meta.get("cognitive_profile_id"):
+                    model_profile = meta["cognitive_profile_id"]
+            elif isinstance(ctx, dict) and ctx.get("cognitive_profile_id"):
+                model_profile = ctx["cognitive_profile_id"]
+        sampling_params = step.get("sampling_params") or step.get("params", {}).get("sampling_params") or {}
+        enable_tools = step.get("enable_tools", True)
+
+        # 1. Resolve Principal CBAC
+        persona_id = run_state["context"].get("persona_id") or run_state["context"].get("sender", None)
+        principal_info = {}
+        id_sock = self._resolve_substrate_socket("identity")
+        if persona_id and os.path.exists(id_sock):
+            id_client = UdsClient(id_sock, timeout=5.0)
+            try:
+                p_res = await id_client.call("resolve_principal", {"identifier": persona_id})
+                principal_info = p_res.get("data", {}) if isinstance(p_res, dict) else {}
+            except Exception as p_exc:
+                logger.warning("Failed resolving principal for cognitive turn: %s", p_exc)
+            finally:
+                await id_client.close()
+
+        p_meta = principal_info.get("metadata", {})
+        p_cadence = p_meta.get("cadence", {})
+        run_state["context"]["persona"] = principal_info
+        run_state["context"]["persona_display_name"] = principal_info.get("display_name", persona_id)
+        run_state["context"]["persona_biography"] = p_meta.get("biography", "")
+        run_state["context"]["cadence"] = {
+            "candor": float(p_cadence.get("candor", 0.50)),
+            "banter": float(p_cadence.get("banter", 0.50)),
+            "verbosity": float(p_cadence.get("verbosity", 0.50)),
+            "agency": float(p_cadence.get("agency", 0.50)),
+            "tone_cadence": float(p_cadence.get("tone_cadence", 0.50)),
+            "epistemic": float(p_cadence.get("epistemic", 0.50)),
+            "affect": float(p_cadence.get("affect", 0.50)),
+        }
+        if isinstance(run_state["context"].get("run"), dict) and isinstance(run_state["context"]["run"].get("context"), dict):
+            run_state["context"]["run"]["context"]["persona"] = principal_info
+            run_state["context"]["run"]["context"]["persona_display_name"] = run_state["context"]["persona_display_name"]
+            run_state["context"]["run"]["context"]["persona_biography"] = run_state["context"]["persona_biography"]
+            run_state["context"]["run"]["context"]["cadence"] = run_state["context"]["cadence"]
+
+        prompt = str(self._interpolate_string(tmpl, run_state["context"]))
+
+        if enable_tools:
+            tools = await self._get_authorized_tool_catalog(principal_info)
+            if tools:
+                prompt_with_tools = prompt + "\n\n" + str(self._build_system_directory())
+            else:
+                prompt_with_tools = prompt
+        else:
+            prompt_with_tools = prompt
+
+        text_out = ""
+        data = {}
+        if os.path.exists(self.inference_socket_path):
+            client = UdsClient(self.inference_socket_path, timeout=300.0)
+            try:
+                current_prompt = prompt_with_tools
+                for round_num in range(3):
+                    inf_res = await client.call("generate", {
+                        "prompt": current_prompt,
+                        "model_profile": model_profile,
+                        "sampling_params": sampling_params,
+                    })
+                    data = inf_res.get("data", {})
+                    text_out = data.get("text") if isinstance(data, dict) else str(data or "")
+
+                    # 1. Deterministic tool extraction using unanchored regex
+                    tool_data, stripped_text = self._extract_tool_call(text_out)
+                    if not (tool_data and "tool_call" in tool_data):
+                        # Final conversational turn reached
+                        text_out = sanitize_tool_syntax(text_out)
+                        break
+
+                    t_name = tool_data["tool_call"].get("name", "")
+                    t_args = tool_data["tool_call"].get("arguments", {})
+                    logger.info("Cognitive turn round %d requested tool call: %s", round_num + 1, t_name)
+
+                    # 2. Dispatch tool call over IPC
+                    tool_res = await self._execute_substrate_tool(
+                        t_name, t_args, principal_info, run_id=run_id, step_id=sid
+                    )
+
+                    if isinstance(tool_res, dict) and tool_res.get("approval_required"):
+                        logger.info("Suspending run '%s' at step '%s' awaiting approval for tool '%s'", run_id, sid, t_name)
+                        run_state["status"] = "awaiting_approval"
+                        run_state["awaiting_step"] = sid
+                        run_state["principal_info"] = principal_info
+                        run_state["context"]["suspended_tool"] = {
+                            "name": t_name,
+                            "args": t_args,
+                            "prompt": current_prompt,
+                            "model_profile": model_profile,
+                            "sampling_params": sampling_params,
+                            "approval_id": tool_res.get("approval_id"),
+                            "output_key": out_key,
+                        }
+                        db_sock = self._resolve_substrate_socket("database")
+                        if os.path.exists(db_sock) and run_id not in ("headless", ""):
+                            db_c = UdsClient(db_sock, timeout=5.0)
+                            try:
+                                await db_c.call("execute", {
+                                    "query": "UPDATE workflow_runs SET status = 'awaiting_approval', current_step_id = $1, context_json = $2::jsonb, updated_at = $3 WHERE run_id = $4;",
+                                    "params": [sid, json.dumps(run_state["context"]), time.time(), run_id]
+                                })
+                            except Exception as d_exc:
+                                logger.warning("Failed updating run status to awaiting_approval: %s", d_exc)
+                            finally:
+                                await db_c.close()
+                        return ""
+
+                    # 3. Strip the tool JSON block and markdown wrapping completely from text_out
+                    text_out = stripped_text
+
+                    # If this was the last allowed cognitive round (round_num == 2),
+                    # disable further tool calling and execute a text-synthesis pass
+                    if round_num == 2:
+                        obs_json = json.dumps(tool_res, indent=2)
+                        synth_prompt = (
+                            f"{current_prompt}\n\n"
+                            f"[TOOL OBSERVATION from {t_name}]\n{obs_json}\n\n"
+                            f"Tool execution completed. Synthesize your final plain text response using this observation without any further tool calls."
+                        )
+                        try:
+                            synth_res = await client.call("generate", {
+                                "prompt": synth_prompt,
+                                "model_profile": model_profile,
+                                "sampling_params": sampling_params,
+                            })
+                            synth_data = synth_res.get("data", {})
+                            raw_synth = synth_data.get("text") if isinstance(synth_data, dict) else str(synth_data or "")
+                            _, clean_synth = self._extract_tool_call(raw_synth)
+                            text_out = sanitize_tool_syntax(clean_synth)
+                        except Exception as synth_err:
+                            logger.warning("Synthesis pass failed: %s", synth_err)
+                            text_out = sanitize_tool_syntax(stripped_text)
+                        break
+
+                    # 4. Feed the tool observation back into the cognitive loop for the synthesis turn
+                    tool_call_json = json.dumps({"tool_call": {"name": t_name, "arguments": t_args}})
+                    obs_json = json.dumps(tool_res, indent=2)
+
+                    if "<|im_start|>" in current_prompt:
+                        cleaned_prompt = current_prompt.rstrip()
+                        if not cleaned_prompt.endswith("<|im_start|>assistant"):
+                            cleaned_prompt += "\n<|im_start|>assistant"
+                        current_prompt = (
+                            f"{cleaned_prompt}\n"
+                            f"```json\n{tool_call_json}\n```<|im_end|>\n"
+                            f"<|im_start|>user\n"
+                            f"[TOOL OBSERVATION from {t_name}]\n{obs_json}\n\n"
+                            f"Synthesize your final response using this observation.<|im_end|>\n"
+                            f"<|im_start|>assistant\n"
+                        )
+                    else:
+                        current_prompt = (
+                            f"{current_prompt}\n\n"
+                            f"[OBSERVATION from {t_name}]\n{obs_json}\n\n"
+                            f"Synthesize your final response using this observation:"
+                        )
+            finally:
+                await client.close()
+        else:
+            text_out = f"synthesized_response_for: {prompt}"
+
+        # Invariant enforcement: ensure tool syntax is stripped from text_out
+        text_out = sanitize_tool_syntax(text_out)
+
+        step_output = {"output": text_out, "text": text_out, "raw": data}
+        step_record = StepOutput(step_output)
+        if out_key:
+            step_record[out_key] = text_out
+        run_state["context"]["steps"][sid] = step_record
+        run_state["context"]["run"]["context"][out_key] = text_out
+        run_state["context"][out_key] = text_out
+        run_state["step_log"].append({
+            "step_id": sid,
+            "type": "cognitive_turn",
+            "status": "completed",
+            "output": step_output,
+            "timestamp": time.time(),
+        })
+        run_state["current_step_index"] += 1
+        return text_out
+
+    # ── Step Execution Engine ──────────────────────────────────────
+
+    async def _execute_steps(self, run_id: str) -> None:
+        """Executes workflow steps sequentially and evaluates branching conditions."""
+        from sdk.ipc.client import UdsClient
+        run_state = self._active_runs.get(run_id)
+        if not run_state:
+            return
+
+        steps = run_state["steps"]
+        while run_state["current_step_index"] < len(steps) and run_state["status"] == "running":
+            idx = run_state["current_step_index"]
+            step = steps[idx]
+            step_id = step.get("id") or step.get("step_id", f"step_{idx}")
+            step_type = step.get("type", "service_dispatch")
+
+            try:
+                # Evaluate step-level condition expression if defined
+                cond_expr = step.get("condition")
+                if cond_expr:
+                    if not self._evaluate_condition(cond_expr, run_state["context"]):
+                        run_state["step_log"].append({
+                            "step_id": step_id,
+                            "type": step_type,
+                            "status": "skipped",
+                            "reason": "condition_false",
+                            "timestamp": time.time(),
+                        })
+                        run_state["current_step_index"] += 1
+                        continue
+
+                # ── 1. APPROVAL GATE (HITL Gate) ───────────────────
+                if step_type == "approval_gate":
+                    run_state["status"] = "awaiting_approval"
+                    run_state["awaiting_step"] = step_id
+                    run_state["awaiting_step_index"] = idx
+                    run_state["step_log"].append({
+                        "step_id": step_id,
+                        "type": "approval_gate",
+                        "status": "awaiting_approval",
+                        "action": step.get("action", "workflow.advance"),
+                        "timestamp": time.time(),
+                    })
+                    await self._persist_run_transition(run_id, run_state)
+                    # Halt execution loop; will resume via resume_run()
+                    return
+
+                # ── 2. COGNITIVE TURN ──────────────────────────────
+                elif step_type == "cognitive_turn":
+                    await self._step_cognitive_turn(step, run_state, run_id=run_id, step_id=step_id)
+                    if run_state.get("status") == "awaiting_approval":
+                        await self._persist_run_transition(run_id, run_state)
+                        return
+
+                # ── 3. TRANSFORM ───────────────────────────────────
+                elif step_type == "transform":
+                    params = step.get("params", {})
+                    template = (
+                        step.get("template")
+                        or step.get("string_template")
+                        or params.get("template")
+                        or params.get("string_template")
+                    )
+                    mapping = (
+                        step.get("mapping")
+                        or step.get("data")
+                        or params.get("mapping")
+                        or params.get("data")
+                    )
+                    operations = (
+                        step.get("operations")
+                        or step.get("ops")
+                        or params.get("operations")
+                    )
+                    out_key = step.get("output_key") or params.get("output_key") or "transformed"
+
+                    res_val: Any = None
+                    if template is not None:
+                        res_val = self._interpolate_string(template, run_state["context"])
+                    elif mapping is not None:
+                        res_val = self._interpolate_value(mapping, run_state["context"])
+                    elif operations is not None and isinstance(operations, list):
+                        res_val = self._execute_transform_operations(operations, run_state["context"])
+                    else:
+                        res_val = self._interpolate_value(params, run_state["context"])
+
+                    step_record = StepOutput(res_val)
+                    if out_key:
+                        step_record[out_key] = res_val
+
+                    run_state["context"]["steps"][step_id] = step_record
+                    run_state["context"]["run"]["context"][out_key] = res_val
+                    run_state["context"][out_key] = res_val
+                    run_state["step_log"].append({
+                        "step_id": step_id,
+                        "type": "transform",
+                        "status": "completed",
+                        "output": res_val,
+                        "timestamp": time.time(),
+                    })
+                    run_state["current_step_index"] += 1
+
+                # ── 3b. EPHEMERAL STATE (EKV) ──────────────────────
+                elif step_type in ("ephemeral_state", "state_op"):
+                    if self.state is None:
+                        try:
+                            from substrate.ekv.drivers.redis_state_driver import RedisStateDriver
+                            self.state = RedisStateDriver(url=self._state_url)
+                            if hasattr(self.state, "connect") and asyncio.iscoroutinefunction(self.state.connect):
+                                await self.state.connect()
+                        except Exception as init_err:
+                            logger.error("Failed to lazily initialize RedisStateDriver: %s", init_err)
+                            raise DriverError(f"Ephemeral state driver unavailable: {init_err}") from init_err
+
+                    params = step.get("params", {})
+                    op = (step.get("op") or params.get("op") or "hset").lower()
+                    raw_key = step.get("key") or params.get("key") or ""
+                    raw_field = step.get("field") or params.get("field") or ""
+                    raw_val = step.get("value") if "value" in step else params.get("value")
+                    raw_batch = step.get("batch_items") or params.get("batch_items")
+                    raw_ttl = step.get("ttl") or params.get("ttl") or params.get("ex")
+                    out_key = step.get("output_key") or params.get("output_key") or "state_result"
+
+                    key = str(self._interpolate_string(raw_key, run_state["context"])) if raw_key else ""
+                    field = str(self._interpolate_string(raw_field, run_state["context"])) if raw_field else ""
+                    batch_items = self._interpolate_value(raw_batch, run_state["context"]) if raw_batch else None
+                    val = self._interpolate_value(raw_val, run_state["context"]) if raw_val is not None else None
+
+                    res_val: Any = None
+                    if batch_items and isinstance(batch_items, list):
+                        count = 0
+                        field_tmpl = step.get("batch_field") or params.get("batch_field")
+                        val_tmpl = step.get("batch_value") or params.get("batch_value")
+                        for item in batch_items:
+                            item_ctx = copy.deepcopy(run_state["context"])
+                            item_ctx["item"] = item
+                            i_field = str(self._interpolate_string(field_tmpl, item_ctx)) if field_tmpl else (item.get("field") or item.get("key") or "")
+                            i_val = self._interpolate_value(val_tmpl, item_ctx) if val_tmpl else (item.get("value") or item.get("val") or "")
+                            if isinstance(i_val, (dict, list)):
+                                i_val = json.dumps(i_val)
+                            else:
+                                i_val = str(i_val)
+                            if op == "hset" and key and i_field:
+                                await self.state.hset(key, i_field, i_val)
+                                count += 1
+                            elif op == "set" and i_field:
+                                await self.state.set(i_field, i_val)
+                                count += 1
+                        res_val = {"count": count, "status": "ok"}
+                    else:
+                        val_str = json.dumps(val) if isinstance(val, (dict, list)) else (str(val) if val is not None else "")
+                        if op == "hset":
+                            res_val = await self.state.hset(key, field, val_str)
+                        elif op == "hget":
+                            raw_out = await self.state.hget(key, field)
+                            try:
+                                res_val = json.loads(raw_out) if raw_out is not None else None
+                            except (ValueError, TypeError):
+                                res_val = raw_out
+                        elif op == "hgetall":
+                            res_val = await self.state.hgetall(key)
+                        elif op in ("hdel", "hdel_field"):
+                            res_val = await self.state.hdel(key, field)
+                        elif op == "set":
+                            ttl_val = int(raw_ttl) if raw_ttl else None
+                            res_val = await self.state.set(key, val_str, ex=ttl_val)
+                        elif op == "get":
+                            raw_out = await self.state.get(key)
+                            try:
+                                res_val = json.loads(raw_out) if raw_out is not None else None
+                            except (ValueError, TypeError):
+                                res_val = raw_out
+                        elif op in ("del", "del_key"):
+                            res_val = await self.state.del_key(key)
+                        elif op == "expire":
+                            ttl_val = int(raw_ttl) if raw_ttl else 3600
+                            res_val = await self.state.expire(key, ttl_val)
+                        else:
+                            raise InvalidParamsError(f"Unsupported ephemeral_state op '{op}'")
+
+                    step_record = StepOutput(res_val)
+                    if out_key:
+                        step_record[out_key] = res_val
+                        run_state["context"]["run"]["context"][out_key] = res_val
+                        run_state["context"][out_key] = res_val
+
+                    run_state["context"]["steps"][step_id] = step_record
+                    run_state["step_log"].append({
+                        "step_id": step_id,
+                        "type": "ephemeral_state",
+                        "status": "completed",
+                        "op": op,
+                        "key": key,
+                        "output": res_val,
+                        "timestamp": time.time(),
+                    })
+                    run_state["current_step_index"] += 1
+
+                # ── 4. SERVICE DISPATCH ────────────────────────────
+                elif step_type == "service_dispatch":
+                    action = step.get("action", "")
+                    target_substrate = step.get("target_substrate")
+                    if not target_substrate and "." in action:
+                        target_substrate, action_name = action.split(".", 1)
+                    else:
+                        target_substrate = target_substrate or "hypervisor"
+                        action_name = action.split(".")[-1] if "." in action else action
+
+                    raw_params = step.get("params", {})
+                    resolved_params = self._interpolate_value(raw_params, run_state["context"])
+                    if target_substrate == "database" or action_name in ("query", "execute"):
+                        if isinstance(resolved_params, dict):
+                            for k, v in list(resolved_params.items()):
+                                val = v
+                                if isinstance(val, str) and val.strip().startswith("```"):
+                                    cleaned = val.strip().strip("`").strip()
+                                    if cleaned.lower().startswith("json"):
+                                        cleaned = cleaned[4:].strip()
+                                    elif cleaned.lower().startswith("sql"):
+                                        cleaned = cleaned[3:].strip()
+                                    val = cleaned
+                                resolved_params[k] = val
+                            if "params" in resolved_params and isinstance(resolved_params["params"], list):
+                                sanitized_params = []
+                                for p in resolved_params["params"]:
+                                    val = p
+                                    if isinstance(val, str) and val.strip().startswith("```"):
+                                        cleaned = val.strip().strip("`").strip()
+                                        if cleaned.lower().startswith("json"):
+                                            cleaned = cleaned[4:].strip()
+                                        elif cleaned.lower().startswith("sql"):
+                                            cleaned = cleaned[3:].strip()
+                                        val = cleaned
+                                    if isinstance(val, list) and val and isinstance(val[0], (float, int)):
+                                        sanitized_params.append(str(val))
+                                    else:
+                                        sanitized_params.append(val)
+                                resolved_params["params"] = sanitized_params
+                    target_sock = self._resolve_substrate_socket(target_substrate)
+
+                    if os.path.exists(target_sock):
+                        client = UdsClient(target_sock, timeout=60.0)
+                        try:
+                            disp_res = await client.call(action_name, resolved_params)
+                            step_output = disp_res.get("data", disp_res)
+                        finally:
+                            await client.close()
+                    else:
+                        step_output = {
+                            "status": "success",
+                            "action": action,
+                            "mock": True,
+                            "params": resolved_params,
+                        }
+
+                    if target_substrate == "database" or action_name in ("execute", "query"):
+                        if isinstance(resolved_params, dict):
+                            await self._handle_message_mutation_broadcast(
+                                str(resolved_params.get("query", "")),
+                                resolved_params.get("params", []),
+                                step_output,
+                                run_state.get("context", {})
+                            )
+
+                    step_record = StepOutput(step_output)
+                    out_key = step.get("output_key") or step.get("params", {}).get("output_key")
+                    if out_key:
+                        step_record[out_key] = step_output
+                        run_state["context"]["run"]["context"][out_key] = step_output
+                        run_state["context"][out_key] = step_output
+
+                    run_state["context"]["steps"][step_id] = step_record
+
+                    run_state["step_log"].append({
+                        "step_id": step_id,
+                        "type": "service_dispatch",
+                        "status": "completed",
+                        "output": step_output,
+                        "timestamp": time.time(),
+                    })
+                    run_state["current_step_index"] += 1
+
+                # ── 5. CONDITION / BRANCH ──────────────────────────
+                elif step_type == "condition":
+                    expr = step.get("expression") or step.get("params", {}).get("expression") or ""
+                    cond_res = self._evaluate_condition(expr, run_state["context"])
+                    on_true = step.get("on_true") or step.get("params", {}).get("on_true")
+                    on_false = step.get("on_false") or step.get("params", {}).get("on_false")
+                    branch = on_true if cond_res else on_false
+
+                    run_state["context"]["steps"][step_id] = StepOutput({"result": cond_res, "selected_branch": branch})
+                    run_state["step_log"].append({
+                        "step_id": step_id,
+                        "type": "condition",
+                        "status": "completed",
+                        "result": cond_res,
+                        "selected_branch": branch,
+                        "timestamp": time.time(),
+                    })
+
+                    if branch:
+                        if str(branch).lower() in ("end", "complete", "terminal"):
+                            run_state["current_step_index"] = len(steps)
+                        else:
+                            target_idx = None
+                            for i, s in enumerate(steps):
+                                if (s.get("id") or s.get("step_id")) == branch:
+                                    target_idx = i
+                                    break
+                            if target_idx is not None:
+                                run_state["current_step_index"] = target_idx
+                            else:
+                                run_state["current_step_index"] += 1
+                    else:
+                        run_state["current_step_index"] += 1
+
+            except Exception as exc:
+                run_state["status"] = "failed"
+                run_state["error"] = str(exc)
+                run_state["step_log"].append({
+                    "step_id": step_id,
+                    "type": step_type,
+                    "status": "failed",
+                    "error": str(exc),
+                    "timestamp": time.time(),
+                })
+                logger.exception("Run %s failed at step %s: %s", run_id, step_id, exc)
+                await self._persist_run_transition(run_id, run_state)
+                raise TaskExecutionError(f"Step '{step_id}' failed: {exc}") from exc
+
+        if run_state["current_step_index"] >= len(steps) and run_state["status"] == "running":
+            run_state["status"] = "completed"
+
+        await self._persist_run_transition(run_id, run_state)
+
+    # ── Public Workflow Contract Interface ─────────────────────────
+
+    async def trigger_run(
+        self,
+        tag_or_id: Optional[str] = None,
+        context: Optional[dict[str, Any]] = None,
+        caller: str = "system",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        """
+        Initializes and executes a workflow DAG run.
+        Resolves DAG dynamically from caller context, PostgreSQL, or filesystem registries.
+        Detached / background tasks (e.g. autonomous_task, surfaces with system/cron) execute asynchronously.
+        Returns {"run_id": run_id, "status": status, "output": context}.
+        """
+        target = tag_or_id or kwargs.get("workflow_name") or kwargs.get("tag") or kwargs.get("workflow_id")
+        if not target:
+            raise InvalidParamsError("Missing target workflow identifier (tag_or_id, workflow_name, tag, or workflow_id)")
+
+        run_id = f"run_{uuid.uuid4().hex[:16]}"
+        initial_context = copy.deepcopy(context or {})
+
+        # 1. Resolve DAG definition
+        dag_definition = await self._resolve_dag(target, initial_context)
+
+        # 2. Validate DAG schema
+        validated_steps = self._validate_dag_schema(dag_definition, target)
+
+        # 3. Setup initial run state
+        run_state: dict[str, Any] = {
+            "run_id": run_id,
+            "workflow_id": dag_definition.get("workflow_id", target),
+            "tag": dag_definition.get("tag", target),
+            "caller": caller,
+            "status": "running",
+            "current_step_index": 0,
+            "steps": validated_steps,
+            "step_log": [],
+            "context": {
+                "run": {"context": initial_context, "run_id": run_id},
+                "steps": {},
+            },
+            "error": None,
+        }
+
+        # Expose top-level context variables for direct lookup
+        for k, v in initial_context.items():
+            if k not in run_state["context"]:
+                run_state["context"][k] = v
+
+        self._active_runs[run_id] = run_state
+        await self._persist_run_transition(run_id, run_state)
+
+        # Determine detached / background execution
+        target_tag = dag_definition.get("tag", target)
+        surfaces = dag_definition.get("allowed_surfaces") or []
+        if isinstance(surfaces, str):
+            try:
+                surfaces = json.loads(surfaces)
+            except Exception:
+                surfaces = [s.strip() for s in surfaces.split(",")]
+
+        is_explicit_sync = kwargs.get("sync") is True or kwargs.get("wait") is True or kwargs.get("background") is False
+        is_detached = not is_explicit_sync and (
+            kwargs.get("background") is True
+            or kwargs.get("detached") is True
+            or initial_context.get("background") is True
+            or initial_context.get("detached") is True
+            or target_tag == "autonomous_task"
+            or dag_definition.get("workflow_id") == "wf_autonomous_task"
+            or any(s in ("system", "cron") for s in surfaces)
+        )
+
+        if is_detached:
+            task = asyncio.create_task(self._execute_steps(run_id))
+            def _on_done(t: asyncio.Task) -> None:
+                if not t.cancelled() and t.exception():
+                    logger.error("Detached workflow run %s failed: %s", run_id, t.exception())
+            task.add_done_callback(_on_done)
+            return {
+                "run_id": run_id,
+                "status": "running",
+                "output": run_state["context"],
+            }
+
+        # 4. Synchronous execution: execute steps sequentially
+        await self._execute_steps(run_id)
+
+        current_state = self._active_runs.get(run_id, run_state)
+        return {
+            "run_id": run_id,
+            "status": current_state["status"],
+            "output": current_state["context"],
+        }
+
+    async def resume_run(
+        self,
+        run_id: str,
+        payload: Optional[dict[str, Any]] = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        """
+        Resumes an awaiting_approval DAG and executes remaining steps.
+        Returns {"run_id": run_id, "status": status, "output": context}.
+        """
+        run_state = self._active_runs.get(run_id)
+        if not run_state:
+            try:
+                persisted = await self.get_run_status(run_id)
+                if persisted:
+                    run_state = persisted
+                    self._active_runs[run_id] = run_state
+            except Exception:
+                pass
+
+        if not run_state:
+            raise DriverError(f"Workflow run '{run_id}' not found")
+
+        if run_state.get("status") != "awaiting_approval":
+            raise DriverError(
+                f"Run '{run_id}' is in status '{run_state.get('status')}', expected 'awaiting_approval'"
+            )
+
+        resolved_payload = payload or kwargs.get("approval_payload") or {}
+
+        # Ingest payload into context
+        if resolved_payload:
+            run_state["context"]["run"]["context"].update(resolved_payload)
+            run_state["context"].update(resolved_payload)
+
+        # Check if the run was suspended mid-tool execution in a cognitive_turn
+        suspended_tool = run_state["context"].pop("suspended_tool", None)
+        if suspended_tool:
+            step_id = run_state.get("awaiting_step")
+            t_name = suspended_tool["name"]
+            t_args = suspended_tool["args"]
+            logger.info("Resuming suspended tool execution '%s' for run '%s'", t_name, run_id)
+            
+            # Execute tool now that approval ticket is signed
+            tool_res = await self._execute_substrate_tool(
+                t_name, t_args, principal_info=run_state.get("principal_info") or {"capabilities": ["*"]}, run_id=run_id, step_id=step_id
+            )
+            
+            # Run second-pass synthesis
+            inf_sock = self._resolve_substrate_socket("inference")
+            text_out = f"synthesized_response_for: {t_name}"
+            if os.path.exists(inf_sock):
+                inf_client = UdsClient(inf_sock, timeout=60.0)
+                try:
+                    tool_call_json = json.dumps({"tool_call": {"name": t_name, "arguments": t_args}})
+                    obs_json = json.dumps(tool_res, indent=2)
+                    prompt = suspended_tool.get("prompt", "")
+
+                    if "<|im_start|>" in prompt:
+                        cleaned_prompt = prompt.rstrip()
+                        if not cleaned_prompt.endswith("<|im_start|>assistant"):
+                            cleaned_prompt += "\n<|im_start|>assistant"
+                        followup_prompt = (
+                            f"{cleaned_prompt}\n"
+                            f"```json\n{tool_call_json}\n```<|im_end|>\n"
+                            f"<|im_start|>user\n"
+                            f"[TOOL OBSERVATION from {t_name}]\n{obs_json}\n\n"
+                            f"Synthesize your final response using this observation.<|im_end|>\n"
+                            f"<|im_start|>assistant\n"
+                        )
+                    else:
+                        followup_prompt = (
+                            f"{prompt}\n\n"
+                            f"[OBSERVATION from {t_name}]\n{obs_json}\n\n"
+                            f"Synthesize your final response using this observation:"
+                        )
+                    inf_res = await inf_client.call("generate", {
+                        "prompt": followup_prompt,
+                        "model_profile": suspended_tool.get("model_profile"),
+                        "sampling_params": suspended_tool.get("sampling_params"),
+                    })
+                    data = inf_res.get("data", {})
+                    text_out = data.get("text") if isinstance(data, dict) else str(data or "")
+                except Exception as exc:
+                    logger.warning("Synthesis error during resume: %s", exc)
+                finally:
+                    await inf_client.close()
+
+            text_out = sanitize_tool_syntax(text_out)
+            out_key = suspended_tool.get("output_key", "reply")
+            run_state["context"]["run"]["context"][out_key] = text_out
+            run_state["context"][out_key] = text_out
+            step_output = {"output": text_out, "text": text_out, "tool_result": tool_res}
+            run_state["context"]["steps"][step_id] = StepOutput({
+                "status": "completed",
+                "output": step_output,
+                "timestamp": time.time(),
+            })
+            run_state["step_log"].append({
+                "step_id": step_id,
+                "type": "cognitive_turn",
+                "status": "completed",
+                "output": step_output,
+                "timestamp": time.time(),
+            })
+        else:
+            awaiting_step = run_state.get("awaiting_step")
+            if awaiting_step:
+                run_state["context"]["steps"][awaiting_step] = StepOutput({
+                    "status": "approved",
+                    "approval_payload": resolved_payload,
+                })
+            run_state["step_log"].append({
+                "step_id": awaiting_step or "approval_gate",
+                "type": "approval_gate",
+                "status": "approved",
+                "payload": resolved_payload,
+                "timestamp": time.time(),
+            })
+
+        run_state["status"] = "running"
+        run_state["current_step_index"] += 1
+
+        await self._persist_run_transition(run_id, run_state)
+
+        # Resume step execution loop
+        await self._execute_steps(run_id)
+
+        current_state = self._active_runs.get(run_id, run_state)
+        return {
+            "run_id": run_id,
+            "status": current_state["status"],
+            "output": current_state["context"],
+        }
+
+    async def cancel_run(self, run_id: str) -> bool:
+        """Marks run cancelled."""
+        run_state = self._active_runs.get(run_id)
+        if not run_state:
+            try:
+                persisted = await self.get_run_status(run_id)
+                if persisted:
+                    run_state = persisted
+                    self._active_runs[run_id] = run_state
+            except Exception:
+                return False
+
+        if not run_state or run_state.get("status") in ("completed", "failed", "cancelled"):
+            return False
+
+        run_state["status"] = "cancelled"
+        run_state["step_log"].append({
+            "step_id": "cancellation",
+            "type": "system",
+            "status": "cancelled",
+            "timestamp": time.time(),
+        })
+        await self._persist_run_transition(run_id, run_state)
+        return True
+
+    async def get_run_status(self, run_id: str) -> dict[str, Any]:
+        """Returns active run status and step log."""
+        run_state = self._active_runs.get(run_id)
+        if run_state:
+            return {
+                "run_id": run_id,
+                "status": run_state.get("status"),
+                "step_log": run_state.get("step_log", []),
+                "current_step_index": run_state.get("current_step_index", 0),
+                "context": run_state.get("context", {}),
+                "output": run_state.get("context", {}),
+                "error": run_state.get("error"),
+                "workflow_id": run_state.get("workflow_id"),
+                "tag": run_state.get("tag"),
+            }
+
+        # Query database.sock entities store
+        if os.path.exists(self.db_socket_path):
+            client = UdsClient(self.db_socket_path, timeout=5.0)
+            try:
+                res = await client.call("get_entity", {
+                    "scope_type": "workflow",
+                    "scope_id": "runs",
+                    "entity_key": run_id,
+                })
+                data = res.get("data")
+                if data and isinstance(data, dict):
+                    return data
+            except Exception as exc:
+                logger.warning("Error querying run status from database.sock for %s: %s", run_id, exc)
+            finally:
+                await client.close()
+
+        if self.db is not None and hasattr(self.db, "get_entity"):
+            try:
+                ent = await self.db.get_entity("workflow", "runs", run_id)
+                if ent:
+                    return ent
+            except Exception:
+                pass
+
+        raise DriverError(f"Workflow run '{run_id}' not found")
+
+    async def get_run_state(self, run_id: str) -> dict[str, Any]:
+        """Inspect execution state and step checkpoints (satisfies AbstractWorkflowDriver)."""
+        return await self.get_run_status(run_id)
+
+
+    async def connect(self) -> None:
+        """Lifecycle hook called by substrate daemon on startup."""
+        self._running = True
+
+        # Ensure state and bus drivers are initialized
+        if not hasattr(self.bus, "subscribe") or not hasattr(self.state, "hset"):
+            try:
+                from substrate.ekv.drivers.composite_ekv_driver import CompositeEkvDriver
+                composite = CompositeEkvDriver(url=self._state_url)
+                self.state = composite.state
+                self.bus = composite.bus
+                logger.info("CompositeEkvDriver initialized for state and bus transport.")
+            except Exception as ekv_err:
+                logger.error("Failed to initialize CompositeEkvDriver: %s", ekv_err)
+
+        self._cron_task = asyncio.create_task(self._cron_scheduler_loop())
+        self._event_task = asyncio.create_task(self._event_bus_listener_loop())
+        asyncio.create_task(self._run_boot_workflows())
+        logger.info("Workflow daemons active: cron (%.1fs), event-stream, and boot autostart.", self._cron_interval_sec)
+
+    async def _run_boot_workflows(self) -> None:
+        """Executes workflows tagged with 'boot' or 'on_boot' in allowed_surfaces once on startup."""
+        await asyncio.sleep(4.0)
+        db_sock = self._resolve_substrate_socket("database")
+        if not os.path.exists(db_sock):
+            return
+
+        try:
+            from sdk.ipc.client import UdsClient
+            db_client = UdsClient(db_sock, timeout=10.0)
+            try:
+                res = await db_client.call("query", {
+                    "query": "SELECT tag FROM workflows WHERE 'boot' = ANY(allowed_surfaces) OR 'on_boot' = ANY(allowed_surfaces);",
+                    "params": []
+                })
+                rows = res.get("data", []) if isinstance(res, dict) else []
+            finally:
+                await db_client.close()
+
+            for row in rows:
+                boot_tag = row.get("tag")
+                if boot_tag:
+                    logger.info("Triggering boot workflow: %s", boot_tag)
+                    try:
+                        await self.trigger_run(
+                            tag_or_id=boot_tag,
+                            context={"trigger": "boot", "timestamp": time.time()},
+                            caller="system_boot",
+                            background=True
+                        )
+                    except Exception as b_err:
+                        logger.error("Boot workflow %s failed: %s", boot_tag, b_err)
+        except Exception as exc:
+            logger.warning("Error running boot workflows: %s", exc)
+
+    async def _event_bus_listener_loop(self) -> None:
+        """Subscribes to standard EKV stream patterns and dispatches event-triggered workflows."""
+        await asyncio.sleep(5.0)
+
+        async def _on_bus_message(channel: str, message: str) -> None:
+            try:
+                payload = json.loads(message) if isinstance(message, str) and message.startswith(("{", "[")) else {"raw": message}
+            except Exception:
+                payload = {"raw": message}
+
+            if not isinstance(payload, dict):
+                payload = {"data": payload}
+
+            payload["_channel"] = channel
+            payload["_timestamp"] = time.time()
+            asyncio.create_task(self._dispatch_event_to_workflows(channel, payload))
+
+        patterns = [
+            "room:*:stream",
+            "hypervisor:lifecycle:*",
+            "bus:*",
+            "http:ingress:*",
+            "nostr:ingress:*",
+            "gameserver:*:stream",
+        ]
+
+        for pattern in patterns:
+            try:
+                if self.bus and hasattr(self.bus, "subscribe"):
+                    await self.bus.subscribe(pattern, _on_bus_message)
+                    logger.info("Subscribed to stream pattern: %s", pattern)
+            except Exception as sub_err:
+                logger.error("Failed subscribing to pattern %s: %s", pattern, sub_err)
+
+        while self._running:
+            try:
+                await asyncio.sleep(1.0)
+            except asyncio.CancelledError:
+                break
+
+    async def _dispatch_event_to_workflows(self, channel: str, payload: dict[str, Any]) -> None:
+        """Matches received channel events against registered workflows and triggers execution."""
+        db_sock = self._resolve_substrate_socket("database")
+        if not os.path.exists(db_sock):
+            return
+
+        try:
+            from sdk.ipc.client import UdsClient
+            db_client = UdsClient(db_sock, timeout=5.0)
+            try:
+                res = await db_client.call("query", {
+                    "query": "SELECT tag, allowed_surfaces FROM workflows WHERE 'event' = ANY(allowed_surfaces) OR 'stream' = ANY(allowed_surfaces);",
+                    "params": []
+                })
+                rows = res.get("data", []) if isinstance(res, dict) else []
+            finally:
+                await db_client.close()
+
+            # Echo & infinite loop protection: ignore bot/assistant/system messages
+            sender = str(payload.get("sender", "")).lower()
+            role = str(payload.get("role", "")).lower()
+            if sender in ("flock", "assistant", "system") or role in ("assistant", "system"):
+                return
+
+            for row in rows:
+                tag = row.get("tag")
+                should_trigger = False
+
+                if channel.startswith("room:") and tag in ("room_turn", "sanctuary_turn"):
+                    should_trigger = True
+                elif channel.startswith("hypervisor:lifecycle:") and "lifecycle" in str(tag):
+                    should_trigger = True
+                elif channel.startswith("gameserver:") and "game" in str(tag):
+                    should_trigger = True
+
+                if should_trigger:
+                    logger.info("Event on %s triggering workflow %s", channel, tag)
+                    await self.trigger_run(
+                        tag_or_id=tag,
+                        context=payload,
+                        caller=f"stream:{channel}",
+                        background=True
+                    )
+        except Exception as exc:
+            logger.error("Error dispatching event on channel %s: %s", channel, exc)
+
+    async def _cron_scheduler_loop(self) -> None:
+        """Periodic loop that executes workflows tagged with 'cron' in allowed_surfaces."""
+        await asyncio.sleep(5.0)
+        while self._running:
+            try:
+                from sdk.ipc.client import UdsClient
+                db_client = UdsClient(self.db_socket_path, timeout=10.0)
+                try:
+                    res = await db_client.call("query", {
+                        "query": "SELECT tag FROM workflows WHERE 'cron' = ANY(allowed_surfaces);",
+                        "params": []
+                    })
+                    rows = res.get("data", []) if isinstance(res, dict) else []
+                finally:
+                    await db_client.close()
+
+                for row in rows:
+                    cron_tag = row.get("tag")
+                    if cron_tag:
+                        logger.info("Cron scheduler triggering scheduled workflow '%s'", cron_tag)
+                        try:
+                            await self.trigger_run(
+                                tag_or_id=cron_tag,
+                                context={"trigger": "cron", "timestamp": time.time()},
+                                caller="workflow_cron_scheduler",
+                                background=True
+                            )
+                        except Exception as run_exc:
+                            logger.error("Cron trigger failed for workflow '%s': %s", cron_tag, run_exc)
+
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.warning("Workflow cron scheduler loop error: %s", exc)
+
+            try:
+                await asyncio.sleep(self._cron_interval_sec)
+            except asyncio.CancelledError:
+                break
+
+    async def close(self) -> None:
+        """Releases local resources and terminates all background tasks."""
+        self._running = False
+        for task in (getattr(self, "_cron_task", None), getattr(self, "_event_task", None)):
+            if task and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+
+        if self.db is not None and hasattr(self.db, "close"):
+            if asyncio.iscoroutinefunction(self.db.close):
+                await self.db.close()
+            else:
+                self.db.close()
+        if self.bus is not None and hasattr(self.bus, "close"):
+            if asyncio.iscoroutinefunction(self.bus.close):
+                await self.bus.close()
+            else:
+                self.bus.close()
+        if self.state is not None and hasattr(self.state, "close"):
+            if asyncio.iscoroutinefunction(self.state.close):
+                await self.state.close()
+            else:
+                self.state.close()

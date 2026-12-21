@@ -1,0 +1,10 @@
+{
+  "active_driver": "postgres",
+  "drivers": {
+    "postgres": {
+      "class": "substrate.database.drivers.postgres_driver.PostgresDriver",
+      "min_pool_size": 2,
+      "max_pool_size": 10
+    }
+  }
+}

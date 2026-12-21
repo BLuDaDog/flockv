@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local sockets, runtime state, workspaces, and secrets
+data/
+workspaces/
+/ipc/
+secrets/
+*.sock
+
+# Environment and IDE settings
+.env
+flock.env
+.antigravity/
+.vscode/
+*.rdb
+dump.rdb

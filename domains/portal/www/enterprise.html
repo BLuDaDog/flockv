@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-accent="teal">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlockV</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1796500044" />
+  <link rel="stylesheet" href="./css/portal_tokens.css?v=1796500044" />
+  <link rel="stylesheet" href="./css/enterprise_shell.css?v=1796500044" />
+  <script src="./js/theme_init.js?v=1796500044"></script>
+</head>
+<body>
+  <div id="ent-shell" class="ent-shell">
+    <header class="ent-topbar">
+      <div class="ent-topbar-left">
+        <button id="ent-mobile-menu-btn" class="ent-mobile-menu-btn" type="button" aria-label="Toggle Menu"></button>
+        <div class="ent-brand">
+          <span id="ent-brand-mark" class="ent-brand-mark"></span>
+          <span>FlockV</span>
+        </div>
+        <span id="dmz-auth-badge" class="ent-auth-badge">Local Auth</span>
+      </div>
+
+      <div class="ent-topbar-search">
+        <div class="ent-search-box">
+          <input
+            id="global-shell-search-inp"
+            type="search"
+            placeholder="Search rooms, workflows, records, people (Ctrl+K)..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <span id="ent-search-ico" class="ent-search-icon"></span>
+          <kbd class="ent-search-kbd">Ctrl+K</kbd>
+        </div>
+        <div id="global-shell-search-results" class="floating-search-results"></div>
+      </div>
+
+      <div class="ent-topbar-right">
+        <div id="system-mode-wrap" class="ent-mode-wrap">
+          <button id="system-mode-pill" type="button" class="ent-icon-btn" title="Operating Mode">Cruise</button>
+          <div id="system-mode-popover" class="ent-mode-popover"></div>
+        </div>
+        <button id="open-tracker-report-btn" class="ent-icon-btn" type="button" style="display:none;" title="Report issue or request feature">Report</button>
+        <button id="open-pair-btn" class="ent-icon-btn" type="button">Pair Device</button>
+        <button id="ent-wingman-btn" class="ent-icon-btn" type="button" style="display:none;" title="Open Wingman AI Assistant" aria-expanded="false">Wingman</button>
+        <button id="ent-theme-toggle" class="ent-icon-btn" type="button" title="Toggle Light / Dark Mode" aria-label="Toggle Light or Dark Mode"></button>
+        <button id="identity-pill" type="button" class="ent-user-pill" title="My Profile">Connecting...</button>
+        <button id="sso-login-btn" class="btn btn-sm" type="button" style="display:none;">Sign In</button>
+        <button id="sso-logout-btn" class="ent-icon-btn" type="button" style="display:none;">Sign Out</button>
+      </div>
+    </header>
+
+    <div class="ent-body">
+      <div id="ent-sidebar-backdrop" class="ent-sidebar-backdrop"></div>
+      <aside id="ent-sidebar" class="ent-sidebar" aria-label="Primary Navigation">
+        <nav id="ent-sidebar-nav" class="ent-nav-scroll ent-sidebar-nav"></nav>
+        <div class="ent-sidebar-footer">
+          <button id="ent-sidebar-collapse" type="button" class="ent-nav-link" title="Collapse Navigation">
+            <span class="ent-link-text">Collapse</span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="ent-main">
+        <div class="ent-page-hdr">
+          <div class="ent-page-title-cluster">
+            <span id="ent-page-section" class="ent-page-section-crumb"></span>
+            <h1 id="ent-page-title" class="ent-page-title">Loading...</h1>
+            <span id="ent-page-info" class="ent-page-info" tabindex="0" role="button" aria-describedby="ent-page-info-tip" style="display:none;">
+              <span id="ent-page-info-icon" class="ent-page-info-icon" aria-hidden="true"></span>
+              <span id="ent-page-info-tip" class="ent-page-info-tip" role="tooltip"></span>
+            </span>
+          </div>
+          <div id="ent-page-actions" class="ent-page-actions"></div>
+        </div>
+        <main id="ent-stage" class="ent-stage"></main>
+      </div>
+    </div>
+  </div>
+
+  <!-- Slide-over Context Drawer (Room Artifacts, Memory, Controls) -->
+  <div id="ent-drawer-backdrop" class="ent-drawer-backdrop"></div>
+  <aside id="ent-drawer" class="ent-context-drawer" aria-label="Contextual Tools">
+    <div class="ent-context-drawer-hdr">
+      <div id="ent-drawer-title" style="display:flex;align-items:center;gap:7px;font-weight:700;font-size:0.86rem;"></div>
+      <button id="ent-drawer-close" type="button" class="ent-icon-btn" aria-label="Close Drawer"></button>
+    </div>
+    <div id="ent-drawer-body" class="ent-context-drawer-body"></div>
+  </aside>
+
+  <!-- Global Persistent Top-Bar Wingman Slide-Over Drawer -->
+  <aside id="ent-wingman-drawer" class="ent-context-drawer ent-wingman-drawer" aria-label="Wingman AI Assistant">
+    <div class="ent-context-drawer-hdr">
+      <div id="ent-wingman-title" style="display:flex;align-items:center;gap:7px;font-weight:700;font-size:0.86rem;"></div>
+      <button id="ent-wingman-close" type="button" class="ent-icon-btn" aria-label="Close Wingman"></button>
+    </div>
+    <div id="ent-wingman-body" class="ent-context-drawer-body"></div>
+  </aside>
+
+  <!-- SSO Sign-In Gate -->
+  <div id="sso-gate-overlay" class="ent-sso-gate">
+    <div class="ent-sso-card">
+      <div id="ent-sso-gate-ico" class="ent-sso-icon"></div>
+      <div id="sso-gate-title" style="font-size:1.05rem;font-weight:700;color:var(--text);">Enterprise SSO Sign-In Required</div>
+      <div id="sso-gate-msg" style="font-size:0.84rem;color:var(--muted);line-height:1.5;">
+        Sign in with your organization's identity provider to access FlockV.
+      </div>
+      <button id="sso-gate-login-btn" class="btn" type="button" style="width:100%;padding:10px 16px;">Sign In with Enterprise SSO</button>
+    </div>
+  </div>
+
+  <!-- Multi-Device Pairing Modal -->
+  <div id="pair-modal" class="modal-backdrop">
+    <div class="modal">
+      <div style="font-weight:700;font-size:0.94rem;">Multi-Device Identity Pairing</div>
+      <div style="font-size:0.78rem;color:var(--muted);">
+        Link a secondary phone, tablet, or laptop to your FlockV identity without copying private keys.
+      </div>
+      <div id="pair-generate-section" style="padding:10px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:7px;">
+        <div style="font-size:0.76rem;font-weight:600;margin-bottom:6px;">New / Unlinked Device</div>
+        <button id="gen-pin-btn" class="btn btn-sm" type="button">Get Pairing Code</button>
+        <div id="pin-display-box" style="display:none;margin-top:8px;padding:8px;text-align:center;font-family:monospace;font-size:1.1rem;font-weight:700;letter-spacing:0.12em;color:var(--status-success);background:var(--bg-code);border:1px solid var(--border);border-radius:6px;"></div>
+        <div id="pin-help-text" style="display:none;font-size:0.74rem;color:var(--muted);margin-top:6px;">
+          Enter this pairing code under Approve / Claim Device on your logged-in portal, then reload.
+        </div>
+        <button id="reload-pair-btn" class="btn btn-ghost btn-sm" type="button" style="display:none;margin-top:6px;">Reload Once Approved</button>
+      </div>
+      <div id="pair-claim-section" style="padding:10px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:7px;">
+        <div style="font-size:0.76rem;font-weight:600;margin-bottom:6px;">Logged-In Device — Approve / Claim Code</div>
+        <div style="display:flex;gap:6px;">
+          <input id="claim-pin-input" type="text" maxlength="24" placeholder="e.g. ABCD-EFGH-JKLM-NPQR" style="font-family:monospace;text-transform:uppercase;" />
+          <button id="claim-pin-btn" class="btn btn-sm" type="button">Approve &amp; Link</button>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button id="close-pair-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Static "My Profile" Modal -->
+  <div id="ident-modal" class="modal-backdrop">
+    <div class="modal">
+      <div style="font-weight:700;font-size:0.96rem;">My Profile</div>
+      <div style="display:grid;grid-template-columns:76px 1fr;gap:8px;">
+        <div>
+          <label for="ident-icon-input">Avatar</label>
+          <input id="ident-icon-input" type="text" maxlength="16" style="text-align:center;font-size:1.05rem;" />
+        </div>
+        <div>
+          <label for="ident-name-input">Display Name</label>
+          <input id="ident-name-input" type="text" />
+        </div>
+      </div>
+      <div>
+        <label for="ident-tagline-input">Title / Tagline</label>
+        <input id="ident-tagline-input" type="text" placeholder="e.g. Operations Lead" />
+      </div>
+      <div>
+        <label for="ident-plat-input">External Platform IDs</label>
+        <input id="ident-plat-input" type="text" placeholder="Optional admin-managed external IDs" style="font-family:monospace;" />
+      </div>
+      <div id="ident-guest-note" style="display:none;font-size:0.75rem;color:var(--status-warn);">Guest identities cannot save profile details.</div>
+      <div id="ident-token-quota-slot" style="display:none;"></div>
+      <div id="ident-npub-group">
+        <label for="ident-npub-input">Device Public Key (npub)</label>
+        <input id="ident-npub-input" type="text" readonly style="font-family:monospace;color:var(--muted);" />
+      </div>
+      <div id="ident-import-group">
+        <label for="ident-import-input">Import Private Key</label>
+        <input id="ident-import-input" type="password" placeholder="nsec1... or 64-char hex" style="font-family:monospace;" />
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:4px;">
+        <div id="ident-schnorr-btns" style="display:flex;gap:6px;">
+          <button id="ident-export-btn" class="btn btn-ghost btn-sm" type="button">Export Key</button>
+          <button id="ident-newkey-btn" class="btn btn-ghost btn-sm" type="button">New Keypair</button>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button id="ident-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+          <button id="ident-save-btn" class="btn btn-sm" type="button">Save Changes</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Room Modal -->
+  <div id="create-room-modal" class="modal-backdrop">
+    <div class="modal">
+      <div style="font-weight:700;font-size:0.94rem;">Create New Room</div>
+      <div>
+        <label for="cr-type">Room Type</label>
+        <select id="cr-type">
+          <option value="sanctuary">Sanctuary (Personal AI Thread)</option>
+          <option value="public">Public Room (Open to all members)</option>
+          <option value="private">Private Room (Invite-only)</option>
+        </select>
+      </div>
+      <div>
+        <label for="cr-name">Room Name</label>
+        <input id="cr-name" type="text" placeholder="e.g. Project Alpha" />
+      </div>
+      <div>
+        <label for="cr-persona">Default AI Persona</label>
+        <select id="cr-persona">
+          <option value="ident_robin">Robin (ident_robin)</option>
+          <option value="ident_archimedes">Archimedes (ident_archimedes)</option>
+          <option value="ident_goose">Goosington (ident_goose)</option>
+        </select>
+      </div>
+      <div id="cr-invite-wrap" style="display:none;">
+        <label for="cr-invited">Invited Principal IDs (comma-separated)</label>
+        <input id="cr-invited" type="text" placeholder="e.g. principal_operator, ident_user_1" />
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+        <button id="cr-cancel" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+        <button id="cr-submit" class="btn btn-sm" type="button">Create Room</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bug Report / Feature Request Modal -->
+  <div id="tracker-report-modal" class="modal-backdrop" style="display:none;">
+    <div class="modal" style="max-width:520px;width:92%;">
+      <div style="font-weight:700;font-size:1rem;">Report Issue or Feature Request</div>
+      <div style="font-size:0.78rem;color:var(--muted);">Files an INC bug report or FEAT feature request into the issue tracker.</div>
+      <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:8px;">
+        <label style="font-size:0.74rem;display:flex;flex-direction:column;gap:4px;">Type
+          <select id="tr-type">
+            <option value="bug">Bug (INC)</option>
+            <option value="feature">Feature (FEAT)</option>
+          </select>
+        </label>
+        <label style="font-size:0.74rem;display:flex;flex-direction:column;gap:4px;">Severity
+          <select id="tr-severity">
+            <option value="low">low</option>
+            <option value="medium" selected>medium</option>
+            <option value="high">high</option>
+            <option value="critical">critical</option>
+          </select>
+        </label>
+        <label style="font-size:0.74rem;display:flex;flex-direction:column;gap:4px;">Component
+          <select id="tr-component">
+            <option value="portal">portal</option>
+            <option value="wingman">wingman</option>
+            <option value="rooms">rooms</option>
+            <option value="workflows">workflows</option>
+            <option value="cognition">cognition</option>
+            <option value="identity">identity</option>
+            <option value="packs">packs</option>
+            <option value="system">system</option>
+            <option value="other">other</option>
+          </select>
+        </label>
+      </div>
+      <label style="font-size:0.74rem;display:flex;flex-direction:column;gap:4px;">Title
+        <input id="tr-title" type="text" maxlength="200" placeholder="Short summary" />
+      </label>
+      <label style="font-size:0.74rem;display:flex;flex-direction:column;gap:4px;">Description
+        <textarea id="tr-desc" rows="4" maxlength="8000" placeholder="What happened or what is requested..."></textarea>
+      </label>
+      <label class="modal-checkbox-label" style="display:flex;align-items:flex-start;gap:8px;font-size:0.76rem;color:var(--muted);cursor:pointer;margin-bottom:0;">
+        <input id="tr-attach-ctx" type="checkbox" checked />
+        <span>Attach active context &amp; scrubbed recent errors (visible to you &amp; admins)</span>
+      </label>
+      <div id="tr-ctx-summary" style="font-size:0.72rem;color:var(--muted);font-family:monospace;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+        <button id="tr-cancel" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+        <button id="tr-submit" class="btn btn-sm" type="button">Submit Ticket</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./js/vendor/cytoscape.min.js?v=1796500044"></script>
+  <script type="module" src="./js/enterprise_boot.js?v=1796500044"></script>
+</body>
+</html>

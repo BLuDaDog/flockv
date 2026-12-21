@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="workspace">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlockV // Unified Workspace</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1796500044" />
+  <link rel="stylesheet" href="./css/portal_tokens.css?v=1796500044" />
+  <style>
+    :root {
+      --bg-main: #0b0f19;
+      --bg-panel: #111827;
+      --bg-card: #161f33;
+      --border: #263147;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #6366f1;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg-main); color: var(--text);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    header.top-shell {
+      padding: 6px 14px; background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .brand-cluster { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 0.9rem; }
+    .dmz-badge {
+      font-size: 0.66rem; background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.4); color: #6ee7b7;
+      padding: 2px 8px; border-radius: 999px; font-family: monospace;
+    }
+    .ws-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 12px; background: #0e1422; border-bottom: 1px solid var(--border);
+      min-height: 36px; gap: 8px;
+    }
+    .ws-tabs { display: flex; align-items: center; gap: 6px; overflow-x: auto; flex: 1; min-width: 0; margin-right: 10px; }
+    .ws-tab {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 11px; border-radius: 6px 6px 0 0;
+      font-size: 0.76rem; color: var(--muted); cursor: pointer;
+      border: 1px solid transparent; border-bottom: none; white-space: nowrap;
+    }
+    .ws-tab.active {
+      background: var(--bg-panel); color: var(--text);
+      border-color: var(--border); font-weight: 600;
+    }
+    .ws-tab.alert-chat {
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.52);
+      background: rgba(56, 189, 248, 0.09);
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.22);
+    }
+    .ws-tab.alert-attention {
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.72);
+      background: rgba(245, 158, 11, 0.13);
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.28);
+    }
+    #add-module-btn.alert-attention,
+    .mod-menu-item.alert-attention {
+      border-color: rgba(245, 158, 11, 0.85) !important;
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.36) !important;
+      color: #fde68a !important;
+      background: rgba(245, 158, 11, 0.16) !important;
+    }
+    .mob-nav-btn.alert-chat {
+      border-color: rgba(56, 189, 248, 0.65);
+      color: #bae6fd;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.2);
+    }
+    .mob-nav-btn.alert-attention {
+      border-color: rgba(245, 158, 11, 0.82);
+      color: #fde68a;
+      box-shadow: 0 0 12px rgba(245, 158, 11, 0.28);
+    }
+    .room-btn.has-unread {
+      border-color: rgba(56, 189, 248, 0.48);
+      background: rgba(56, 189, 248, 0.08);
+      color: #bae6fd;
+    }
+    .room-btn.has-unread-priority {
+      border-color: rgba(245, 158, 11, 0.72);
+      background: rgba(245, 158, 11, 0.12);
+      color: #fde68a;
+    }
+    .room-unread-dot {
+      width: 7px; height: 7px; border-radius: 999px; flex-shrink: 0; margin-left: 6px;
+      background: #38bdf8; box-shadow: 0 0 6px rgba(56, 189, 248, 0.75);
+    }
+    .room-btn.has-unread-priority .room-unread-dot {
+      background: #f59e0b; box-shadow: 0 0 8px rgba(245, 158, 11, 0.85);
+    }
+    .chat-new-below-pill {
+      position: absolute; left: 50%; bottom: 68px; transform: translateX(-50%);
+      padding: 5px 13px; border-radius: 999px; font-size: 0.74rem; font-weight: 700;
+      background: #0ea5e9; color: #082f49; border: 1px solid #bae6fd;
+      box-shadow: 0 6px 20px rgba(14, 165, 233, 0.45);
+      cursor: pointer; z-index: 35; display: none;
+    }
+    .chat-new-below-pill:hover { background: #38bdf8; }
+    .ws-tab-close {
+      background: transparent; border: none; color: var(--muted);
+      cursor: pointer; font-size: 0.85rem; padding: 0 2px;
+    }
+    .ws-tab-add {
+      background: transparent; border: 1px dashed var(--border); color: var(--muted);
+      padding: 3px 9px; border-radius: 5px; font-size: 0.72rem; cursor: pointer;
+    }
+    .btn {
+      background: var(--accent); border: none; color: #fff;
+      padding: 5px 11px; border-radius: 6px; font-size: 0.74rem; font-weight: 600; cursor: pointer;
+    }
+    .btn-sm { padding: 3px 8px; font-size: 0.7rem; }
+    .btn-ghost { background: var(--bg-card); border: 1px solid var(--border); color: var(--text); }
+    .mod-drawer-wrap { position: relative; }
+    .mod-drawer { position: absolute; top: 38px; right: 0; width: 350px; max-width: calc(100vw - 24px); max-height: 78vh; overflow-y: auto; overflow-x: hidden; flex-direction: column; gap: 4px; background: #0f1629; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; z-index: 9000; display: none; box-shadow: 0 18px 42px rgba(0,0,0,0.72); }
+    .mod-drawer.open { display: flex; }
+    .mod-cat-hdr {
+      font-size: 0.66rem; font-weight: 700; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.05em; padding: 6px 8px 3px;
+    }
+    .mod-menu-item {
+      display: flex; align-items: center; justify-content: space-between;
+      background: transparent; border: none; color: var(--text);
+      padding: 6px 8px; border-radius: 5px; text-align: left; cursor: pointer; font-size: 0.78rem;
+    }
+    .mod-menu-item:hover { background: rgba(99, 102, 241, 0.15); }
+    .mod-badge { font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; font-family: monospace; }
+    .mod-badge.live { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    .mod-badge.stub { background: rgba(148, 163, 184, 0.15); color: var(--muted); }
+
+    /* Workspace Canvas & Dock Slots */
+    #ws-root { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; overflow: hidden; }
+    .ws-dock-grid { flex: 1 1 0%; display: flex; min-height: 0; gap: 6px; padding: 6px; }
+    .ws-slot { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; }
+    .ws-slot-left { width: 275px; flex-shrink: 0; }
+    .ws-slot-center { flex: 1; }
+    .ws-col-center { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 6px; }
+    .ws-col-center .ws-slot-bottom { padding: 0; min-height: 80px; max-height: 85vh; flex-shrink: 0; }
+    .ws-col-center #split-bottom { margin: 0; }
+    .ws-slot-right { width: 330px; flex-shrink: 0; }
+    .ws-slot-left.slot-wide, .ws-slot-right.slot-wide { width: 520px; }
+    .ws-slot-bottom { height: 230px; min-height: 80px; max-height: 85vh; padding: 0 6px 6px 6px; flex-shrink: 0; }
+    .ws-slot-bottom .ws-panel { min-height: 0; height: 100%; }
+    .ws-float-layer { position: absolute; inset: 0; pointer-events: none; z-index: 40; }
+
+    .ws-panel {
+      flex: 1; display: flex; flex-direction: column; min-height: 0;
+      background: var(--bg-panel); border: 1px solid var(--border);
+      border-radius: 8px; overflow: hidden; pointer-events: auto;
+    }
+    .ws-panel.is-floating {
+      position: fixed; box-shadow: 0 18px 42px rgba(0,0,0,0.75);
+      border-color: var(--accent); resize: both;
+    }
+    .ws-panel-hdr {
+      padding: 5px 10px; background: rgba(255,255,255,0.025);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; user-select: none;
+    }
+    .ws-panel-grip { display: flex; align-items: center; gap: 6px; cursor: grab; font-size: 0.77rem; font-weight: 600; overflow: hidden; }
+    .grip-dots { color: var(--muted); font-size: 0.9rem; }
+    .ws-panel-cp { font-family: monospace; font-size: 0.67rem; color: var(--muted); font-weight: 400; }
+    .ws-panel-actions { display: flex; align-items: center; gap: 4px; }
+    .pnl-slot-select {
+      background: var(--bg-card); border: 1px solid var(--border); color: var(--muted);
+      font-size: 0.68rem; padding: 2px 4px; border-radius: 4px;
+    }
+    .pnl-btn {
+      background: var(--bg-card); border: 1px solid var(--border); color: var(--text);
+      font-size: 0.68rem; padding: 2px 7px; border-radius: 4px; cursor: pointer;
+    }
+    .pnl-btn.active { border-color: var(--accent); color: #a5b4fc; background: rgba(99,102,241,0.18); }
+    .ws-panel-body { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+
+    /* Rooms & Chat Styles */
+    .sec-hdr {
+      font-size: 0.67rem; font-weight: 700; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.05em;
+      display: flex; align-items: center; justify-content: space-between; margin: 4px 0 2px;
+    }
+    .room-btn {
+      width: 100%; padding: 6px 9px; border-radius: 6px; border: 1px solid transparent;
+      background: transparent; color: var(--text); text-align: left; cursor: pointer; font-size: 0.8rem;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .room-btn:hover { background: rgba(255,255,255,0.03); }
+    .room-btn.active { background: rgba(99, 102, 241, 0.18); border-color: var(--accent); font-weight: 600; }
+    .rooms-search-wrap { display: flex; align-items: center; gap: 6px; }
+    .rooms-search-input {
+      width: 100%; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.75); color: var(--text); font-size: 0.76rem; outline: none;
+    }
+    .rooms-search-input:focus { border-color: var(--accent); }
+    .room-row-wrap { display: flex; align-items: center; gap: 4px; width: 100%; }
+    .room-row-wrap .room-btn { flex: 1; min-width: 0; }
+    .room-star-btn {
+      flex-shrink: 0; width: 24px; height: 24px; padding: 0; border-radius: 5px;
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      cursor: pointer; font-size: 0.85rem; line-height: 1; display: inline-flex;
+      align-items: center; justify-content: center;
+    }
+    .room-star-btn:hover { background: rgba(255,255,255,0.06); color: #fcd34d; }
+    .room-star-btn.starred { color: #fbbf24; }
+    .chat-room-bar {
+      padding: 7px 14px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; font-size: 0.8rem;
+    }
+    .chat-pin-banner-host { position: relative; z-index: 4; }
+    .chat-pin-banner {
+      padding: 6px 14px; border-bottom: 1px solid rgba(251, 191, 36, 0.25);
+      background: rgba(245, 158, 11, 0.08); font-size: 0.76rem;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .chat-pin-drawer {
+      max-height: 220px; overflow-y: auto; border-bottom: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.94); padding: 6px 12px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .chat-pin-item {
+      padding: 6px 8px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.18);
+      background: rgba(30, 41, 59, 0.55); font-size: 0.75rem; display: flex;
+      flex-direction: column; gap: 4px;
+    }
+    .chat-pin-item-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .msg-pin-btn {
+      padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(148, 163, 184, 0.25);
+      background: transparent; color: var(--muted); cursor: pointer; font-size: 0.68rem; line-height: 1.3;
+    }
+    .msg-pin-btn:hover { border-color: #fbbf24; color: #fbbf24; }
+    .msg-pin-btn.pinned { border-color: rgba(251, 191, 36, 0.45); color: #fbbf24; background: rgba(245, 158, 11, 0.1); }
+    .msg-hover-toolbar {
+      position: absolute; top: 4px; right: 6px; z-index: 3;
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 4px; border-radius: 6px;
+      background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(148, 163, 184, 0.25);
+      opacity: 0; pointer-events: none; transition: opacity 0.12s ease;
+    }
+    .msg:hover .msg-hover-toolbar,
+    .msg:focus-within .msg-hover-toolbar { opacity: 1; pointer-events: auto; }
+    .msg-action-btn {
+      padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(148, 163, 184, 0.22);
+      background: transparent; color: var(--muted); cursor: pointer; font-size: 0.72rem; line-height: 1.25;
+    }
+    .msg-action-btn:hover { border-color: #38bdf8; color: #f8fafc; background: rgba(56, 189, 248, 0.12); }
+    .msg-action-btn.msg-pin-btn:hover { border-color: #fbbf24; color: #fbbf24; background: rgba(245, 158, 11, 0.12); }
+    .msg-pinned-badge {
+      display: inline-flex; align-items: center; padding: 0 5px; border-radius: 999px;
+      border: 1px solid rgba(251, 191, 36, 0.42); background: rgba(245, 158, 11, 0.12);
+      color: #fbbf24; font-size: 0.65rem; line-height: 1.25;
+    }
+    .msg.msg-pin-flash {
+      border-color: #fbbf24 !important;
+      box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.35);
+      transition: box-shadow 0.3s ease, border-color 0.3s ease;
+    }
+    .chat-log-area { flex: 1; overflow-y: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+    .msg { position: relative; padding: 7px 11px; border-radius: 7px; background: var(--bg-card); border: 1px solid var(--border); font-size: 0.84rem; line-height: 1.38; }
+    .wingman-help-card {
+      margin-top: 6px; padding: 8px 10px; border-radius: 7px;
+      background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(56, 189, 248, 0.32);
+      display: flex; flex-direction: column; gap: 7px; font-size: 0.75rem; white-space: normal;
+    }
+    .wingman-help-guide {
+      padding: 6px 8px; border-radius: 5px; background: rgba(30, 41, 59, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+    }
+    .wingman-help-opt-btn {
+      width: 100%; text-align: left; padding: 5px 8px; border-radius: 5px;
+      border: 1px solid rgba(56, 189, 248, 0.3); background: rgba(14, 165, 233, 0.1);
+      color: #bae6fd; cursor: pointer; font-size: 0.72rem; line-height: 1.35;
+    }
+    .wingman-help-opt-btn:hover { background: rgba(14, 165, 233, 0.2); border-color: #38bdf8; }
+    .msg.assistant { border-left: 3px solid var(--accent); background: #141d33; }
+    .msg-hdr { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; font-size: 0.72rem; color: var(--muted); flex-wrap: wrap; }
+    .msg-author { font-weight: 700; color: #38bdf8; }
+    .msg.assistant .msg-author { color: #a5b4fc; }
+    .msg-time { font-size: 0.68rem; color: #64748b; font-family: monospace; }
+    .msg-body { white-space: pre-wrap; word-break: break-word; }
+    .status-pill { font-size: 0.66rem; padding: 1px 6px; border-radius: 999px; font-weight: 600; }
+    .status-pill.failed { background: rgba(239, 68, 68, 0.18); border: 1px solid #ef4444; color: #fca5a5; }
+    .status-pill.waiting { background: rgba(245, 158, 11, 0.18); border: 1px solid #f59e0b; color: #fcd34d; }
+    .status-pill.ok { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; }
+    .hitl-card {
+      margin-top: 8px; padding: 8px 10px; border-radius: 6px;
+      background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.45);
+    }
+    .chat-composer-bar { padding: 8px 12px; border-top: 1px solid var(--border); display: flex; gap: 8px; }
+    .chat-text-input, #chat-input, #cp-input, #wm-input {
+      flex: 1; background: var(--bg-card); border: 1px solid var(--border);
+      color: var(--text); padding: 8px 11px; border-radius: 6px; font-size: 0.84rem; outline: none;
+      min-height: 38px; line-height: 1.4; box-sizing: border-box;
+    }
+
+    /* Tables & Modals */
+    .data-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    .data-table th, .data-table td { padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: left; }
+    .data-table th { font-size: 0.69rem; text-transform: uppercase; color: var(--muted); }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+      display: none; align-items: center; justify-content: center; z-index: 300;
+    }
+    .modal {
+      background: var(--bg-panel); border: 1px solid var(--border);
+      border-radius: 10px; width: 430px; max-width: 94vw; padding: 16px;
+      display: flex; flex-direction: column; gap: 11px;
+    }
+    .modal label { font-size: 0.73rem; color: var(--muted); display: block; margin-bottom: 4px; }
+    .modal label.modal-checkbox-label {
+      display: flex; align-items: flex-start; gap: 8px;
+      margin-bottom: 0; cursor: pointer;
+    }
+    .modal input, .modal select, .modal textarea {
+      width: 100%; background: var(--bg-card); border: 1px solid var(--border);
+      color: var(--text); padding: 7px 10px; border-radius: 6px; font-size: 0.82rem;
+      font-family: inherit; box-sizing: border-box;
+    }
+    .modal textarea { resize: vertical; line-height: 1.4; }
+    .modal input:focus, .modal select:focus, .modal textarea:focus {
+      outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+    }
+    .modal input[type="checkbox"] {
+      width: auto; flex: 0 0 auto; margin: 0; padding: 0;
+      accent-color: var(--accent); cursor: pointer;
+    }
+
+    /* Mobile Adaptive Mode */
+    #ws-root.is-mobile .ws-dock-grid { flex-direction: column; }
+    #ws-root.is-mobile .ws-slot { width: 100% !important; height: 100% !important; flex: 1; }
+    #ws-root.is-mobile .ws-panel.mobile-hidden { display: none !important; }
+    #mobile-nav-bar {
+      display: none; background: var(--bg-panel); border-top: 1px solid var(--border);
+      padding: 6px 10px; gap: 6px; overflow-x: auto;
+    }
+    .mob-nav-btn {
+      flex: 1; background: var(--bg-card); border: 1px solid var(--border); color: var(--muted);
+      padding: 6px 10px; border-radius: 6px; font-size: 0.75rem; white-space: nowrap; cursor: pointer;
+    }
+    .mob-nav-btn.active { border-color: var(--accent); color: var(--text); font-weight: 600; }
+
+    .ws-panel[data-classpath="ui.room.wingman"] {
+      border: 1.5px solid rgba(56, 189, 248, 0.72) !important;
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.22), 0 18px 44px rgba(0, 0, 0, 0.78) !important;
+    }
+    .ws-panel[data-classpath="ui.room.wingman"] > .ws-panel-hdr {
+      background: linear-gradient(90deg, rgba(14, 165, 233, 0.24), rgba(245, 158, 11, 0.18)) !important;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.45) !important;
+    }
+
+  
+  .inp, select.inp, input.inp {
+    background: #0f172a !important;
+    color: #f8fafc !important;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 6px;
+    outline: none;
+  }
+  .inp:focus, select.inp:focus, input.inp:focus {
+    border-color: #6366f1 !important;
+  }
+  select option {
+    background: #0f172a;
+    color: #f8fafc;
+  }
+  #global-shell-search-inp:focus {
+    border-color: #6366f1 !important;
+    box-shadow: 0 0 12px rgba(99, 102, 241, 0.3) !important;
+  }
+
+  /* Splitters, Tag Pills, Quota Bar & Panel Header overrides */
+  .ws-splitter-v {
+    width: 5px; cursor: col-resize; background: rgba(255,255,255,0.03);
+    border-radius: 3px; flex-shrink: 0; transition: background 0.15s;
+  }
+  .ws-splitter-v:hover, .ws-splitter-v.dragging { background: var(--accent); }
+  .ws-splitter-h {
+    height: 5px; cursor: row-resize; background: rgba(255,255,255,0.03);
+    margin: 0 6px; border-radius: 3px; flex-shrink: 0; transition: background 0.15s;
+  }
+  .ws-splitter-h:hover, .ws-splitter-h.dragging { background: var(--accent); }
+  .tag-pill-box {
+    display: flex; flex-wrap: wrap; gap: 5px; align-items: center;
+    background: var(--bg-card); border: 1px solid var(--border);
+    padding: 5px 8px; border-radius: 6px; min-height: 34px;
+  }
+  .tag-pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: rgba(99, 102, 241, 0.2); border: 1px solid var(--accent);
+    color: #c7d2fe; font-size: 0.72rem; padding: 1px 7px; border-radius: 999px; font-family: monospace;
+  }
+  .tag-pill button {
+    background: transparent; border: none; color: #fca5a5; cursor: pointer;
+    padding: 0 2px; font-size: 0.76rem; line-height: 1;
+  }
+  .quota-bar-wrap {
+    display: flex; flex-direction: column; gap: 3px; min-width: 170px;
+  }
+  .quota-track {
+    height: 6px; background: #0b0f19; border: 1px solid var(--border);
+    border-radius: 999px; overflow: hidden;
+  }
+  .quota-fill { height: 100%; background: linear-gradient(90deg, #10b981, #6366f1); }
+  .ws-panel-hdr {
+    flex-wrap: nowrap !important;
+    white-space: nowrap !important;
+    min-height: 32px;
+  }
+  .ws-panel-grip {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap !important;
+    overflow: hidden;
+  }
+  .ws-panel-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap !important;
+  }
+  .ws-panel-cp {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap !important;
+    max-width: 110px;
+  }
+  .ws-slot-left .ws-panel-cp, .ws-slot-right .ws-panel-cp {
+    display: none;
+  }
+  .ws-panel-actions {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+  }
+  .pnl-btn, .pnl-slot-select {
+    white-space: nowrap !important;
+  }
+
+  /* Batch 3: Sticky Chrome (#106), Pure-DOM Dialogs & Toasts, Chat Markdown (#114), Rooms & Class Explorer (#115) */
+  .flock-sticky-hdr {
+    position: sticky; top: 0; z-index: 20;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 10px;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; flex-wrap: wrap;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    margin: -10px -10px 8px -10px;
+  }
+  .flock-sticky-hdr.compact { margin: 0 0 6px 0; padding: 6px 8px; }
+  .flock-sticky-hdr-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .flock-sticky-hdr-title-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .flock-sticky-hdr-title { font-weight: 700; font-size: 0.82rem; color: var(--text); }
+  .flock-sticky-hdr-badge {
+    font-size: 0.65rem; padding: 1px 7px; border-radius: 999px;
+    background: rgba(99, 102, 241, 0.16); border: 1px solid rgba(99, 102, 241, 0.35);
+    color: #c7d2fe; font-family: monospace;
+  }
+  .flock-sticky-hdr-sub { font-size: 0.69rem; color: var(--muted); }
+  .flock-sticky-hdr-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  .flock-dialog-backdrop {
+    position: fixed; inset: 0; z-index: 100200;
+    background: rgba(5, 8, 15, 0.8); backdrop-filter: blur(5px);
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .flock-dialog {
+    background: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px;
+    width: 460px; max-width: 95vw; max-height: 88vh;
+    display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.84);
+  }
+  .flock-dialog-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 14px; border-bottom: 1px solid var(--border); background: #0e1422;
+  }
+  .flock-dialog-title { font-weight: 700; font-size: 0.86rem; color: var(--text); }
+  .flock-dialog-body {
+    padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    overflow-y: auto; max-height: 68vh;
+  }
+  .flock-dialog-msg { font-size: 0.82rem; color: var(--text); line-height: 1.48; white-space: pre-wrap; }
+  .flock-dialog-pre {
+    margin: 0; padding: 10px 12px; border-radius: 6px;
+    background: #080d18; border: 1px solid var(--border);
+    color: #e2e8f0; font-family: monospace; font-size: 0.76rem;
+    line-height: 1.45; white-space: pre-wrap; word-break: break-word;
+    max-height: 46vh; overflow: auto;
+  }
+  .flock-dialog-input {
+    width: 100%; background: var(--bg-card); border: 1px solid var(--border);
+    color: var(--text); padding: 7px 10px; border-radius: 6px;
+    font-size: 0.82rem; box-sizing: border-box; outline: none;
+  }
+  .flock-dialog-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25); }
+  .flock-dialog-copy-wrap { display: flex; align-items: center; gap: 6px; }
+  .flock-dialog-copy-wrap .flock-dialog-input { flex: 1; }
+  .flock-dialog-error {
+    padding: 6px 10px; border-radius: 6px; font-size: 0.75rem;
+    background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.5); color: #fca5a5;
+  }
+  .flock-dialog-ftr {
+    display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+    padding: 9px 14px; border-top: 1px solid var(--border); background: #0e1422;
+  }
+
+  .flock-toast-stack {
+    position: fixed; bottom: 18px; right: 18px; z-index: 100300;
+    display: flex; flex-direction: column; gap: 8px; max-width: 420px; pointer-events: none;
+  }
+  .flock-toast {
+    pointer-events: auto; display: flex; align-items: flex-start; gap: 8px;
+    padding: 9px 12px; border-radius: 8px; font-size: 0.78rem; line-height: 1.4;
+    background: #0f1629; color: var(--text); border: 1px solid var(--border);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  }
+  .flock-toast-success { border-color: rgba(16, 185, 129, 0.65); background: #0c221d; color: #d1fae5; }
+  .flock-toast-error { border-color: rgba(239, 68, 68, 0.7); background: #261016; color: #fecaca; }
+  .flock-toast-warn { border-color: rgba(245, 158, 11, 0.7); background: #241b0b; color: #fef3c7; }
+  .flock-toast-msg { flex: 1; word-break: break-word; }
+  .flock-toast-close {
+    background: transparent; border: none; color: var(--muted); cursor: pointer;
+    font-size: 0.9rem; line-height: 1; padding: 0 2px;
+  }
+
+  .flock-expand-wrap { position: relative; display: flex; align-items: stretch; width: 100%; }
+  .flock-expand-wrap > textarea, .flock-expand-wrap > input { flex: 1; padding-right: 30px !important; }
+  .flock-expand-btn {
+    position: absolute; top: 5px; right: 6px; z-index: 3;
+    background: rgba(15, 22, 41, 0.9); border: 1px solid var(--border); color: #a5b4fc;
+    border-radius: 4px; font-size: 0.7rem; line-height: 1; padding: 3px 5px; cursor: pointer;
+  }
+  .flock-expand-btn:hover { border-color: var(--accent); color: #fff; background: var(--accent); }
+
+  /* Chat Markdown (#114) */
+  .chat-md-block { white-space: normal; word-break: break-word; }
+  .chat-md-p { margin: 2px 0; line-height: 1.48; }
+  .chat-md-h { font-weight: 700; color: #f8fafc; margin: 6px 0 3px 0; line-height: 1.3; }
+  .chat-md-h1 { font-size: 1.04rem; border-bottom: 1px solid rgba(148, 163, 184, 0.25); padding-bottom: 2px; }
+  .chat-md-h2 { font-size: 0.95rem; color: #e2e8f0; }
+  .chat-md-h3 { font-size: 0.87rem; color: #cbd5e1; }
+  .chat-md-h4 { font-size: 0.82rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.03em; }
+  .chat-md-quote {
+    margin: 4px 0; padding: 4px 10px;
+    border-left: 3px solid #6366f1; background: rgba(99, 102, 241, 0.08);
+    color: #cbd5e1; border-radius: 0 5px 5px 0;
+  }
+  .chat-md-list { margin: 4px 0; padding-left: 20px; line-height: 1.48; }
+  .chat-md-list li { margin: 2px 0; }
+  .chat-md-hr { border: none; border-top: 1px solid var(--border); margin: 8px 0; }
+  .chat-md-link { color: #38bdf8; text-decoration: underline; word-break: break-all; }
+  .chat-md-link:hover { color: #7dd3fc; }
+  .md-table-wrap {
+    margin: 6px 0;
+    overflow-x: auto;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.45);
+  }
+  .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+    line-height: 1.4;
+  }
+  .md-table th, .md-table td {
+    padding: 5px 9px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    border-right: 1px solid rgba(148, 163, 184, 0.1);
+    vertical-align: top;
+    text-align: left;
+  }
+  .md-table th:last-child, .md-table td:last-child { border-right: none; }
+  .md-table thead th {
+    background: rgba(30, 41, 59, 0.78);
+    color: #f8fafc;
+    font-weight: 600;
+  }
+  .md-table tbody tr:last-child td { border-bottom: none; }
+  .md-table tbody tr:hover td { background: rgba(99, 102, 241, 0.08); }
+  .md-table th.md-align-left, .md-table td.md-align-left { text-align: left; }
+  .md-table th.md-align-center, .md-table td.md-align-center { text-align: center; }
+  .md-table th.md-align-right, .md-table td.md-align-right { text-align: right; }
+  .chat-inline-code {
+    background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.28);
+    color: #f472b6; border-radius: 4px; padding: 0 4px; font-family: monospace; font-size: 0.82em;
+  }
+  .chat-code-block {
+    margin: 6px 0; border-radius: 7px; overflow: hidden;
+    border: 1px solid var(--border); background: #070b14; white-space: normal;
+  }
+  .chat-code-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 3px 9px; background: #0e1422; border-bottom: 1px solid var(--border);
+    font-size: 0.66rem; color: var(--muted); font-family: monospace;
+  }
+  .chat-code-copy-btn {
+    background: var(--bg-card); border: 1px solid var(--border); color: var(--text);
+    border-radius: 4px; padding: 1px 7px; font-size: 0.66rem; cursor: pointer;
+  }
+  .chat-code-pre {
+    margin: 0; padding: 8px 10px; overflow-x: auto; white-space: pre;
+    font-family: 'Fira Code', 'JetBrains Mono', monospace; font-size: 0.77rem; line-height: 1.45; color: #e2e8f0;
+  }
+  .chat-mention-pill {
+    display: inline-block; padding: 0 5px; border-radius: 4px; font-weight: 600;
+    background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.42); color: #7dd3fc;
+  }
+  .chat-mention-pill.chat-mention-broadcast,
+  .chat-mention-pill.chat-mention-self {
+    background: rgba(245, 158, 11, 0.2); border-color: rgba(245, 158, 11, 0.65); color: #fde68a;
+  }
+
+  /* Rooms Leave & Class Explorer Upgrades */
+  .room-leave-btn {
+    background: transparent; border: 1px solid transparent; color: var(--muted);
+    border-radius: 4px; cursor: pointer; font-size: 0.72rem; padding: 1px 5px; flex-shrink: 0;
+  }
+  .room-leave-btn:hover { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.14); }
+  .cx-bulk-sticky-bar {
+    position: sticky; top: 0; z-index: 20; background: var(--bg-panel);
+    border-bottom: 1px solid var(--border); padding: 8px 10px;
+    margin: 0; display: flex; flex-direction: column; gap: 6px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  }
+  .cx-kind-filter-bar {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    padding: 5px 6px; border-radius: 6px; background: var(--bg-panel);
+    border: 1px solid var(--border); margin-bottom: 6px;
+  }
+  .cx-bulk-group-hdr td {
+    background: #0e1422; font-weight: 700; font-size: 0.71rem; color: #a5b4fc;
+    border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  }
+.flock-page-toolbar { position: sticky; top: 0; z-index: 20; min-height: 44px; padding: 6px 12px; gap: 8px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--bg-panel); border-bottom: 1px solid var(--border); box-sizing: border-box; flex-shrink: 0; margin: 0; }
+.flock-pane-hdr--rail { position: sticky; top: 0; z-index: 20; height: 44px; min-height: 44px; padding: 0 12px; gap: 8px; display: flex; align-items: center; justify-content: space-between; background: var(--bg-panel); border-bottom: 1px solid var(--border); box-sizing: border-box; flex-shrink: 0; margin: 0; }
+.flock-pane-hdr--detail { position: sticky; top: 0; z-index: 20; min-height: 44px; padding: 8px 14px; gap: 8px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--bg-panel); border-bottom: 1px solid var(--border); box-sizing: border-box; flex-shrink: 0; margin: 0; }
+.flock-pane-hdr-label { font-size: 0.69rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flock-pane-hdr-label svg, .flock-pane-hdr-label .flock-svg-icon { flex-shrink: 0; }
+.flock-pane-hdr--rail .btn { white-space: nowrap; flex-shrink: 0; }
+.flock-pane-hdr-title { font-size: 0.84rem; font-weight: 600; color: var(--text); display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.flock-pane-hdr-sub { font-size: 0.71rem; color: var(--muted); }
+</style>
+</head>
+<body>
+  <header class="top-shell">
+    <div class="brand-cluster">
+      <span>🌐 FLOCK // WORKSPACE</span>
+      <span id="dmz-auth-badge" class="dmz-badge">🛡️ Edge Surface (BIP-340 Schnorr)</span>
+    </div>
+    <div class="shell-search-cluster" style="position:relative;flex:1;max-width:440px;margin:0 12px;">
+      <div style="position:relative;display:flex;align-items:center;">
+        <input
+          id="global-shell-search-inp"
+          type="search"
+          placeholder="Search workflows, rooms, artifacts, identities (Ctrl+K)..."
+          autocomplete="off"
+          spellcheck="false"
+          style="width:100%;background:#090d16;border:1px solid rgba(148,163,184,0.3);color:#f8fafc;padding:5px 50px 5px 28px;border-radius:6px;font-size:0.76rem;outline:none;transition:border-color 0.15s,box-shadow 0.15s;"
+        />
+        <span style="position:absolute;left:8px;pointer-events:none;color:var(--muted);font-size:0.75rem;">🔍</span>
+        <kbd style="position:absolute;right:8px;pointer-events:none;font-size:0.62rem;font-family:monospace;background:#1e293b;color:#94a3b8;border:1px solid #334155;border-radius:3px;padding:1px 5px;">Ctrl+K</kbd>
+      </div>
+      <div
+        id="global-shell-search-results"
+        class="floating-search-results"
+        style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;background:#0c1220;border:1px solid rgba(56,189,248,0.35);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,0.75);z-index:9999;max-height:420px;overflow-y:auto;"
+      ></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      <div id="system-mode-wrap" style="position:relative;display:none;">
+        <button id="system-mode-pill" type="button" class="btn btn-sm btn-ghost" title="Operating Mode" style="padding:3px 10px;border-radius:999px;background:var(--bg-card);border:1px solid var(--border);font-family:monospace;font-size:0.72rem;">☀️ Default • Auto</button>
+        <div id="system-mode-popover" style="display:none;position:absolute;top:calc(100% + 6px);right:0;min-width:270px;padding:10px;border-radius:8px;background:#0c1220;border:1px solid var(--border);box-shadow:0 12px 32px rgba(0,0,0,0.75);z-index:9999;flex-direction:column;gap:8px;"></div>
+      </div>
+      <span id="identity-pill" role="button" tabindex="0" title="Open my Profile &amp; Keys" style="padding:3px 10px;border-radius:999px;background:var(--bg-card);border:1px solid var(--border);font-family:monospace;font-size:0.72rem;cursor:pointer;user-select:none;">👤 Connecting...</span>
+      <button id="open-tracker-report-btn" class="btn btn-sm btn-ghost" type="button" style="display:none;" title="Report a bug or request a feature">🐞 Report</button>
+      <button id="open-pair-btn" class="btn btn-sm btn-ghost" type="button">📱 Link Device (PIN)</button>
+      <button id="sso-login-btn" class="btn btn-sm" type="button" style="display:none;background:#4f46e5;border-color:#6366f1;color:#fff;">🔐 Sign In with SSO</button>
+      <button id="sso-logout-btn" class="btn btn-sm btn-ghost" type="button" style="display:none;">🚪 Sign Out</button>
+      <button id="open-ident-btn" type="button" style="display:none;"></button>
+    </div>
+  </header>
+
+  <div id="sso-gate-overlay" style="display:none;position:fixed;inset:0;z-index:9950;background:rgba(9,13,22,0.94);backdrop-filter:blur(6px);align-items:center;justify-content:center;padding:24px;">
+    <div style="max-width:440px;width:100%;background:#0f172a;border:1px solid #334155;border-radius:12px;padding:24px;box-shadow:0 24px 64px rgba(0,0,0,0.75);display:flex;flex-direction:column;gap:14px;text-align:center;">
+      <div style="font-size:1.5rem;">🔐</div>
+      <div id="sso-gate-title" style="font-size:1.05rem;font-weight:700;color:#f8fafc;">Enterprise SSO Sign-In Required</div>
+      <div id="sso-gate-msg" style="font-size:0.84rem;color:#94a3b8;line-height:1.45;">Your session has not started or has expired. Authenticate via your organization's identity provider to access the FlockV Workspace.</div>
+      <button id="sso-gate-login-btn" class="btn" type="button" style="background:#4f46e5;border-color:#6366f1;color:#fff;font-weight:700;padding:10px 16px;">🔐 Sign In with Enterprise SSO</button>
+    </div>
+  </div>
+
+  <nav class="ws-bar">
+    <div id="ws-tab-bar" class="ws-tabs"></div>
+    <button id="call-wingman-btn" class="btn btn-sm" type="button" style="background:linear-gradient(135deg,#0284c7,#0ea5e9);border:1px solid #7dd3fc;color:#fff;font-weight:700;margin-right:6px;box-shadow:0 0 14px rgba(56,189,248,0.35);" title="Launch or Focus Floating Sanctuary Wingman">🦢 Call Wingman</button>
+      <div class="mod-drawer-wrap">
+      <button id="add-module-btn" class="btn btn-sm" type="button">🧩 + Add Module ▾</button>
+      <div id="add-module-drawer" class="mod-drawer"></div>
+    </div>
+  </nav>
+
+  <main id="ws-root"></main>
+  <footer id="mobile-nav-bar"></footer>
+
+  <!-- Multi-Device PIN Pairing Modal -->
+  <div id="pair-modal" class="modal-backdrop">
+    <div class="modal">
+      <div style="font-weight:700;font-size:0.92rem;">📱 Multi-Device Identity Pairing</div>
+      <div style="font-size:0.76rem;color:var(--muted);">
+        Link a secondary phone, tablet, or laptop to your FlockV identity without copying private keys. Each device keeps its own hardware/browser Schnorr keypair.
+      </div>
+      <div id="pair-generate-section" style="padding:10px;background:var(--bg-card);border:1px solid var(--border);border-radius:7px;">
+        <div style="font-size:0.74rem;font-weight:600;margin-bottom:6px;">New / Unlinked Device — Get Pairing Code for This Device</div>
+        <button id="gen-pin-btn" class="btn btn-sm" type="button">Get Pairing Code for This Device</button>
+        <div id="pin-display-box" style="display:none;margin-top:8px;padding:8px;text-align:center;font-family:monospace;font-size:1.1rem;font-weight:700;letter-spacing:0.12em;color:#6ee7b7;background:#0b0f19;border-radius:6px;"></div>
+        <div id="pin-help-text" style="display:none;font-size:0.72rem;color:var(--muted);margin-top:6px;">
+          Enter this pairing code under <b>Approve / Claim Device</b> on your logged-in FlockV Portal, then click Reload.
+        </div>
+        <button id="reload-pair-btn" class="btn btn-ghost btn-sm" type="button" style="display:none;margin-top:6px;">Reload Once Approved</button>
+      </div>
+      <div id="pair-claim-section" style="padding:10px;background:var(--bg-card);border:1px solid var(--border);border-radius:7px;">
+        <div style="font-size:0.74rem;font-weight:600;margin-bottom:6px;">Logged-In Device — Approve / Claim Device Code</div>
+        <div style="display:flex;gap:6px;">
+          <input id="claim-pin-input" type="text" maxlength="24" placeholder="e.g. ABCD-EFGH-JKLM-NPQR" style="font-family:monospace;text-transform:uppercase;" />
+          <button id="claim-pin-btn" class="btn btn-sm" type="button">Approve &amp; Link Device</button>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button id="close-pair-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Identity & Key Management Modal -->
+  <div id="ident-modal" class="modal-backdrop">
+    <div class="modal">
+      <div style="font-weight:700;font-size:0.92rem;">🔑 My Profile, Device Identity & Schnorr Keypair</div>
+      <div style="display:grid;grid-template-columns:76px 1fr;gap:8px;">
+        <div>
+          <label>Avatar Icon</label>
+          <input id="ident-icon-input" type="text" maxlength="16" style="text-align:center;font-size:1.05rem;" />
+        </div>
+        <div>
+          <label>Display Handle</label>
+          <input id="ident-name-input" type="text" />
+        </div>
+      </div>
+      <div>
+        <label>Tagline / Subtitle</label>
+        <input id="ident-tagline-input" type="text" placeholder="e.g. Systems Tinkerer" />
+      </div>
+      <div>
+        <label>External Platform IDs (comma-separated)</label>
+        <input id="ident-plat-input" type="text" placeholder="e.g. 76561198082527049" style="font-family:monospace;" />
+      </div>
+      <div id="ident-guest-note" style="display:none;font-size:0.72rem;color:#fcd34d;">Guest identities cannot save profile details. Link this device to a member identity to edit your profile.</div>
+      <div id="ident-token-quota-slot" style="display:none;"></div>
+      <div id="ident-npub-group">
+        <label>Device Public Key (npub)</label>
+        <input id="ident-npub-input" type="text" readonly style="font-family:monospace;color:var(--muted);" />
+      </div>
+      <div id="ident-import-group">
+        <label>Import Private Key (Optional: paste nsec1... or 64-char hex)</label>
+        <input id="ident-import-input" type="password" placeholder="nsec1... or 64-char hex" style="font-family:monospace;" />
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:4px;">
+        <div id="ident-schnorr-btns" style="display:flex;gap:6px;">
+          <button id="ident-export-btn" class="btn btn-ghost btn-sm" type="button">📋 Export nsec</button>
+          <button id="ident-newkey-btn" class="btn btn-ghost btn-sm" type="button">🎲 New Keypair</button>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button id="ident-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+          <button id="ident-save-btn" class="btn btn-sm" type="button">Save & Reload</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Room Modal -->
+  <div id="create-room-modal" class="modal-backdrop">
+    <div class="modal">
+      <div style="font-weight:700;font-size:0.92rem;">Create New Room</div>
+      <div>
+        <label>Room Category / Type</label>
+        <select id="cr-type">
+          <option value="sanctuary">🏛️ Sanctuary (Personal AI Workspace)</option>
+          <option value="public">🌐 Public Room (Open to all visitors)</option>
+          <option value="private">🔒 Private Room (Invite-only)</option>
+        </select>
+      </div>
+      <div>
+        <label>Room Name</label>
+        <input id="cr-name" type="text" placeholder="e.g. Lesson Plan Lab or Project Alpha" />
+      </div>
+      <div>
+        <label>Default AI Persona</label>
+        <select id="cr-persona">
+          <option value="ident_robin">Robin (ident_robin)</option>
+          <option value="ident_archimedes">Archimedes (ident_archimedes)</option>
+          <option value="ident_goose">Goosington (ident_goose)</option>
+        </select>
+      </div>
+      <div id="cr-invite-wrap" style="display:none;">
+        <label>Invited Principal IDs (comma-separated)</label>
+        <input id="cr-invited" type="text" placeholder="e.g. principal_operator, ident_edge_50c44b2c" />
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+        <button id="cr-cancel" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+        <button id="cr-submit" class="btn btn-sm" type="button">Create Room</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bug Report / Feature Request Modal (Track 4A) -->
+  <div id="tracker-report-modal" class="modal-backdrop" style="display:none;">
+    <div class="modal" style="max-width:520px;width:92%;">
+      <div style="font-weight:700;font-size:1rem;">🐞 Report Bug / ✨ Request Feature</div>
+      <div style="font-size:0.78rem;color:var(--muted);">Files an INC bug report or FEAT feature request into the built-in FlockV tracker. You can also type <code>/bug</code> or <code>/feature</code> in any room.</div>
+      <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:8px;">
+        <label style="font-size:0.74rem;display:flex;flex-direction:column;gap:4px;">Type
+          <select id="tr-type">
+            <option value="bug">🐞 Bug (INC)</option>
+            <option value="feature">✨ Feature (FEAT)</option>
+          </select>
+        </label>
+        <label style="font-size:0.74rem;display:flex;flex-direction:column;gap:4px;">Severity
+          <select id="tr-severity">
+            <option value="low">low</option>
+            <option value="medium" selected>medium</option>
+            <option value="high">high</option>
+            <option value="critical">critical</option>
+          </select>
+        </label>
+        <label style="font-size:0.74rem;display:flex;flex-direction:column;gap:4px;">Component
+          <select id="tr-component">
+            <option value="portal">portal</option>
+            <option value="wingman">wingman</option>
+            <option value="rooms">rooms</option>
+            <option value="workflows">workflows</option>
+            <option value="cognition">cognition</option>
+            <option value="identity">identity</option>
+            <option value="packs">packs</option>
+            <option value="system">system</option>
+            <option value="other">other</option>
+          </select>
+        </label>
+      </div>
+      <label style="font-size:0.74rem;display:flex;flex-direction:column;gap:4px;">Title
+        <input id="tr-title" type="text" maxlength="200" placeholder="Short summary of the bug or feature idea" />
+      </label>
+      <label style="font-size:0.74rem;display:flex;flex-direction:column;gap:4px;">Description
+        <textarea id="tr-desc" rows="4" maxlength="8000" placeholder="What happened, expected behavior, or steps to reproduce..."></textarea>
+      </label>
+      <label class="modal-checkbox-label" style="display:flex;align-items:flex-start;gap:8px;font-size:0.76rem;color:var(--muted);cursor:pointer;margin-bottom:0;">
+        <input id="tr-attach-ctx" type="checkbox" checked style="width:auto;flex:0 0 auto;margin:2px 0 0 0;padding:0;" />
+        <span>Attach active workspace context &amp; scrubbed recent client errors (visible only to you &amp; admins)</span>
+      </label>
+      <div id="tr-ctx-summary" style="font-size:0.72rem;color:var(--muted);font-family:monospace;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+        <button id="tr-cancel" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+        <button id="tr-submit" class="btn btn-sm" type="button">Submit Ticket</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./js/vendor/cytoscape.min.js?v=1796500044"></script>
+  <script type="module" src="./js/portal_boot.js?v=1796500044"></script>
+</body>
+</html>

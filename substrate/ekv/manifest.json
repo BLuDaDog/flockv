@@ -1,0 +1,24 @@
+{
+  "name": "Ephemeral Key-Value & Bus",
+  "slug": "ekv",
+  "tier": 0,
+  "autostart": true,
+  "runtime": {
+    "image": "redis:7-alpine",
+    "ports": [
+      "127.0.0.1:6379:6379"
+    ],
+    "mounts": [
+      {
+        "source": "${ROOT}/secrets/ekv_sovereign.env",
+        "target": "/run/secrets/ekv_sovereign.env",
+        "mode": "ro"
+      }
+    ],
+    "command": [
+      "sh",
+      "-ec",
+      ". /run/secrets/ekv_sovereign.env && [ -n \"$FLOCK_EKV_SOVEREIGN_USER\" ] && [ -n \"$FLOCK_EKV_SOVEREIGN_PASS\" ] || { echo 'Missing EKV sovereign credentials' >&2; exit 1; }; umask 077; rm -f /tmp/ekv_boot.acl; printf 'user default off\\nuser %s on >%s ~* &* +@all\\n' \"$FLOCK_EKV_SOVEREIGN_USER\" \"$FLOCK_EKV_SOVEREIGN_PASS\" > /tmp/ekv_boot.acl; chown redis:redis /tmp/ekv_boot.acl; exec docker-entrypoint.sh redis-server --aclfile /tmp/ekv_boot.acl"
+    ]
+  }
+}

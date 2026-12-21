@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""
+FlockV OS - Sovereign Manifest-Driven Cluster Runner
+Pure OCI orchestration driven entirely by substrate/*/manifest.json.
+Strict Zero-Default Fail-Fast Multi-Instance Architecture.
+"""
+
+import os
+import sys
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+SUBSTRATES_DIR = ROOT / "substrate"
+
+
+def load_flock_env():
+    """Loads flock.env without overriding variables already exported in caller environment."""
+    candidates = [
+        ROOT / "flock.env",
+        Path("/flockvos/flock.env"),
+        Path("flock.env"),
+    ]
+    for env_path in candidates:
+        if env_path.is_file():
+            try:
+                with open(env_path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line or line.startswith("#") or "=" not in line:
+                            continue
+                        k, v = line.split("=", 1)
+                        k = k.strip()
+                        v = v.strip().strip("'\"")
+                        os.environ.setdefault(k, v)
+                break
+            except Exception as e:
+                print(f"[!] Warning: Failed reading {env_path}: {e}", file=sys.stderr)
+
+
+load_flock_env()
+
+REQUIRED_VARS = [
+    "FLOCK_INSTANCE",
+    "FLOCK_HOST_ROOT",
+    "FLOCK_IPC_DIR",
+    "FLOCK_PORT_OFFSET",
+    "FLOCK_GAMESERVER_DIR",
+    "FLOCK_HF_CACHE_DIR",
+]
+for var in REQUIRED_VARS:
+    val = os.environ.get(var)
+    if not val:
+        sys.exit(f"[!] Error: Required configuration variable '{var}' is missing or empty. Aborting.")
+
+INSTANCE = os.environ["FLOCK_INSTANCE"]
+HOST_ROOT = os.environ["FLOCK_HOST_ROOT"]
+IPC_DIR = os.environ["FLOCK_IPC_DIR"]
+GAMESERVER_DIR = os.environ["FLOCK_GAMESERVER_DIR"]
+HF_CACHE_DIR = os.environ["FLOCK_HF_CACHE_DIR"]
+try:
+    PORT_OFFSET = int(os.environ["FLOCK_PORT_OFFSET"])
+except ValueError:
+    sys.exit(f"[!] Error: FLOCK_PORT_OFFSET must be an integer, got: {os.environ['FLOCK_PORT_OFFSET']}")
+
+DEFAULT_IMAGE = os.environ.get("FLOCK_CORE_IMAGE", "flock-core-python:latest")
+
+
+def resolve_oci_runtime() -> str:
+    """Discovers the active OCI CLI without vendor bias."""
+    explicit = os.environ.get("FLOCK_CONTAINER_RUNTIME")
+    if explicit:
+        return explicit
+    for bin_name in ("podman", "docker", "nerdctl"):
+        if shutil.which(bin_name):
+            return bin_name
+    sys.exit("[!] Error: No OCI container runtime (podman, docker, nerdctl) found.")
+
+
+def load_manifests() -> list[dict]:
+    """Dynamically parses and sorts all substrate/*/manifest.json definitions."""
+    manifests = []
+    if not SUBSTRATES_DIR.exists():
+        sys.exit(f"[!] Substrates directory not found: {SUBSTRATES_DIR}")
+
+    for p in sorted(SUBSTRATES_DIR.iterdir()):
+        manifest_file = p / "manifest.json"
+        if p.is_dir() and manifest_file.exists():
+            try:
+                with open(manifest_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    data["_dir"] = str(p)
+                    data["_slug"] = data.get("slug", p.name)
+                    manifests.append(data)
+            except Exception as exc:
+                print(f"[!] Warning: Failed parsing {manifest_file}: {exc}")
+
+    # Topological order: lowest tier boots first
+    manifests.sort(key=lambda m: m.get("tier", 3))
+    return manifests
+
+
+def _expand_str(val: str) -> str:
+    s = val.replace("${FLOCK_INSTANCE}", INSTANCE).replace("${INSTANCE}", INSTANCE)
+    s = s.replace("${FLOCK_HOST_ROOT}", HOST_ROOT).replace("${ROOT}", HOST_ROOT)
+    s = s.replace("${FLOCK_IPC_DIR}", IPC_DIR).replace("${IPC_DIR}", IPC_DIR)
+    s = s.replace("${FLOCK_GAMESERVER_DIR}", GAMESERVER_DIR)
+    s = s.replace("${FLOCK_HF_CACHE_DIR}", HF_CACHE_DIR)
+    return os.path.expandvars(s)
+
+
+def cmd_up(runtime_bin: str, manifests: list[dict]):
+    print(f"[*] Booting FlockV OS via {runtime_bin} [Instance: {INSTANCE}]")
+    os.makedirs(IPC_DIR, exist_ok=True)
+    try:
+        os.chmod(IPC_DIR, 0o777)
+    except PermissionError:
+        pass
+
+    net_name = f"{INSTANCE}_net"
+    subprocess.run([runtime_bin, "network", "create", net_name], capture_output=True)
+
+    for m in manifests:
+        slug = m["_slug"]
+        if not m.get("autostart", True):
+            continue
+
+        container_name = f"{INSTANCE}_{slug}"
+        runtime = m.get("runtime", {})
+        image = runtime.get("image", DEFAULT_IMAGE)
+
+        cmd = [
+            runtime_bin, "run", "-d",
+            "--name", container_name,
+            "--network", net_name,
+            "--restart", "unless-stopped",
+            "-v", f"{IPC_DIR}:{IPC_DIR}:rw",
+            "-v", f"{IPC_DIR}:/tmp/flock_ipc:rw",
+            "-v", f"{IPC_DIR}:/ipc:rw",
+        ]
+
+        if slug == "postgres":
+            cmd.extend(["--network-alias", "postgres", "--network-alias", f"{INSTANCE}_postgres"])
+        elif slug == "ekv":
+            cmd.extend(["--network-alias", "ekv", "--network-alias", f"{INSTANCE}_ekv"])
+
+        # Dynamic ports with offset
+        for port in runtime.get("ports", []):
+            if isinstance(port, str) and ":" in port:
+                h_port, c_port = port.split(":", 1)
+                if slug == "portal" and os.environ.get("FLOCK_PORTAL_PORT"):
+                    bound_h = str(os.environ["FLOCK_PORTAL_PORT"])
+                else:
+                    bound_h = str(int(h_port) + PORT_OFFSET)
+                cmd.extend(["-p", f"{bound_h}:{c_port}"])
+            else:
+                cmd.extend(["-p", str(port)])
+
+        # Pass instance configuration variables
+        cmd.extend([
+            "-e", f"FLOCK_INSTANCE={INSTANCE}",
+            "-e", f"FLOCK_HOST_ROOT={HOST_ROOT}",
+            "-e", f"FLOCK_IPC_DIR={IPC_DIR}",
+            "-e", f"FLOCK_GAMESERVER_DIR={GAMESERVER_DIR}",
+            "-e", f"FLOCK_HF_CACHE_DIR={HF_CACHE_DIR}",
+            "-e", f"FLOCK_PORT_OFFSET={PORT_OFFSET}",
+        ])
+        if os.environ.get("FLOCK_PORTAL_PORT"):
+            cmd.extend(["-e", f"FLOCK_PORTAL_PORT={os.environ['FLOCK_PORTAL_PORT']}"])
+        if os.environ.get("FLOCK_INFERENCE_MANAGE_CONTAINERS"):
+            cmd.extend(["-e", f"FLOCK_INFERENCE_MANAGE_CONTAINERS={os.environ['FLOCK_INFERENCE_MANAGE_CONTAINERS']}"])
+
+        # Dynamic environment variables with expansion
+        for env_k, env_v in runtime.get("environment", {}).items():
+            exp_val = _expand_str(str(env_v))
+            cmd.extend(["-e", f"{env_k}={exp_val}"])
+
+        # Dynamic mounts
+        for mount in runtime.get("mounts", []):
+            src = _expand_str(mount["source"])
+            tgt = mount["target"]
+            mode = mount.get("mode", "rw")
+
+            if not os.path.exists(src) and not src.startswith("/var/run") and not src.startswith("/run"):
+                try:
+                    os.makedirs(src, exist_ok=True)
+                except OSError:
+                    pass
+            cmd.extend(["-v", f"{src}:{tgt}:{mode}"])
+
+        # Dynamic command
+        if runtime.get("command"):
+            cmd.append(image)
+            cmd.extend(runtime["command"])
+        else:
+            cmd.extend([
+                "-v", f"{HOST_ROOT}:/flockvos:ro",
+                "-w", "/flockvos",
+                "-e", "PYTHONPATH=/flockvos",
+                image,
+                "python3", "-m", "substrate.daemon", slug
+            ])
+
+        print(f"  [+] Launching Tier {m.get('tier', 3)}: {container_name}")
+        subprocess.run([runtime_bin, "rm", "-f", container_name], capture_output=True)
+        subprocess.run(cmd, check=True)
+
+    print("[✓] All manifest-declared substrates online.")
+
+
+def cmd_down(runtime_bin: str, manifests: list[dict]):
+    print(f"[*] Stopping FlockV OS [Instance: {INSTANCE}]...")
+    for m in reversed(manifests):
+        container_name = f"{INSTANCE}_{m['_slug']}"
+        subprocess.run([runtime_bin, "rm", "-f", container_name], capture_output=True)
+        print(f"  [-] Removed {container_name}")
+    print("[✓] Cluster stopped.")
+
+
+def cmd_status(runtime_bin: str):
+    subprocess.run([
+        runtime_bin, "ps",
+        "--filter", f"name=^{INSTANCE}_",
+        "--format", "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+    ])
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] not in ("up", "down", "status"):
+        sys.exit("Usage: ./fos {up|down|status}")
+
+    action = sys.argv[1]
+    oci = resolve_oci_runtime()
+    manifest_list = load_manifests()
+
+    if action == "up":
+        cmd_up(oci, manifest_list)
+    elif action == "down":
+        cmd_down(oci, manifest_list)
+    elif action == "status":
+        cmd_status(oci)

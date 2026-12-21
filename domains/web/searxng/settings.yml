@@ -1,0 +1,54 @@
+use_default_settings:
+  engines:
+    keep_only:
+      - duckduckgo
+      - bing
+      - mojeek
+      - wikipedia
+      - yahoo
+
+general:
+  instance_name: "FlockV Internal Search"
+  contact_url: "https://flockv.local/contact"
+  debug: false
+  enable_metrics: false
+
+server:
+  port: 8080
+  bind_address: "0.0.0.0"
+  limiter: false
+  public_instance: false
+  image_proxy: false
+
+outgoing:
+  request_timeout: 8.0
+  max_request_timeout: 12.0
+  pool_connections: 32
+  enable_http2: true
+  verify: true
+
+search:
+  safe_search: 1
+  formats:
+    - html
+    - json
+
+engines:
+  - name: duckduckgo
+    disabled: false
+    inactive: false
+  - name: bing
+    disabled: false
+    inactive: false
+  - name: mojeek
+    disabled: false
+    inactive: false
+  - name: wikipedia
+    disabled: false
+    inactive: false
+  - name: yahoo
+    disabled: false
+    inactive: false
+
+ui:
+  static_use_hash: true

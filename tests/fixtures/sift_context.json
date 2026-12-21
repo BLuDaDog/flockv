@@ -1,0 +1,68 @@
+{
+  "workflow_id": "wf_sift_context",
+  "tag": "sift_context",
+  "domain": "context",
+  "name": "Episodic Working Memory Sifter",
+  "description": "Extracts episodic anchors, resolves deictic referents, and maintains decayed focus graph in entities",
+  "allowed_surfaces": [
+    "uds"
+  ],
+  "steps_json": [
+    {
+      "id": "fetch_recent_dialogue",
+      "type": "service_dispatch",
+      "action": "database.query",
+      "params": {
+        "query": "SELECT role, author_principal_id, content FROM messages WHERE room_id = $1::text ORDER BY created_at DESC LIMIT $2::int;",
+        "params": [
+          "{{ run.context.room_id | default(run.context.scope_id) }}",
+          "{{ (run.context.window_size | default(10)) | int }}"
+        ]
+      },
+      "substrate": "database",
+      "depends_on": []
+    },
+    {
+      "id": "extract_anchors",
+      "type": "cognitive_turn",
+      "depends_on": [
+        "fetch_recent_dialogue"
+      ],
+      "model_profile": "heavy_reasoning",
+      "execution_mode": "profile",
+      "sampling_params": {
+        "max_tokens": 384
+      },
+      "prompt_template": "<|im_start|>system\nYou are an episodic context analyzer. Your task is to analyze the recent conversation dialogue and extract working-memory anchors.\nCRITICAL INVARIANT: If the dialogue is empty, contains no user messages, or contains only system prompts, you must output an empty object: {}\nDO NOT state that there is no conversation. DO NOT output \"No previous conversation\".\n\nOPERATIONAL INVARIANTS:\n1. Topic Origin: Derive the primary topic and active referents (\"this\", \"that\", \"it\") strictly from User inputs and queries.\n2. Contextual Role: Treat Assistant turns strictly as background context, not as topic drivers.\n3. State Transition: When User inputs introduce a new subject, establish that subject as active regardless of prior Assistant dialogue.\n\nOutput ONLY valid JSON matching this schema:\n{\n  \"topic\": \"<primary topic or task>\",\n  \"referents\": {\n    \"this\": \"<what this refers to or null>\",\n    \"that\": \"<what that refers to or null>\",\n    \"it\": \"<what it refers to or null>\"\n  },\n  \"summary\": \"<one-sentence summary of the active consensus or state>\"\n}<|im_end|>\n<|im_start|>context\nRecent Dialogue:\n{{ steps.fetch_recent_dialogue }}\n<|im_end|>\n<|im_start|>user\nExtract the active episodic anchor for this dialogue window.<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+      "id": "decay_and_persist",
+      "type": "service_dispatch",
+      "action": "database.execute",
+      "params": {
+        "query": "WITH payload AS (SELECT CASE WHEN $2::text ~ '^\\s*\\{' THEN $2::text::jsonb ELSE '{}'::jsonb END AS val), room_slug AS (SELECT replace($1::text, 'context:', '') AS rid), decayed AS (UPDATE catalog_nodes SET data = jsonb_set(data, '{saliency_weight}', to_jsonb(ROUND(((data->>'saliency_weight')::numeric * 0.85), 2))) WHERE kind = 'context_anchor' AND (parent_class_path = 'context.' || (SELECT rid FROM room_slug) OR parent_class_path = (SELECT class_path FROM catalog_nodes WHERE kind = 'room' AND node_id = (SELECT rid FROM room_slug) LIMIT 1)) RETURNING node_id), pruned AS (DELETE FROM catalog_nodes WHERE kind = 'context_anchor' AND (parent_class_path = 'context.' || (SELECT rid FROM room_slug) OR parent_class_path = (SELECT class_path FROM catalog_nodes WHERE kind = 'room' AND node_id = (SELECT rid FROM room_slug) LIMIT 1)) AND (data->>'saliency_weight')::float < 0.20 RETURNING node_id), new_anc AS (SELECT 'anc_' || md5((SELECT val::text FROM payload) || clock_timestamp()::text) AS aid) INSERT INTO catalog_nodes (class_path, parent_class_path, node_id, kind, domain, tier, title, description, owner_principal_id, version_num, enabled, is_locked, allowed_surfaces, input_schema, output_schema, data, created_at, updated_at) SELECT 'context.' || (SELECT rid FROM room_slug) || '.' || (SELECT aid FROM new_anc), COALESCE((SELECT class_path FROM catalog_nodes WHERE kind = 'room' AND node_id = (SELECT rid FROM room_slug) LIMIT 1), 'context.' || (SELECT rid FROM room_slug)), (SELECT aid FROM new_anc), 'context_anchor', 'context', 'user', COALESCE((SELECT val->>'topic' FROM payload), 'Anchor'), COALESCE((SELECT val->>'summary' FROM payload), ''), 'system', 1, true, false, ARRAY['uds','http','edge']::text[], '{}'::jsonb, '{}'::jsonb, ((SELECT val FROM payload) || jsonb_build_object('saliency_weight', 1.0, 'extracted_at', EXTRACT(EPOCH FROM clock_timestamp()))), EXTRACT(EPOCH FROM clock_timestamp()), EXTRACT(EPOCH FROM clock_timestamp()) WHERE $1::text != 'context:' AND ((SELECT val->>'topic' FROM payload)) IS NOT NULL AND ((SELECT val->>'topic' FROM payload)) != 'None' AND ((SELECT val->>'topic' FROM payload)) != '' AND ((SELECT val->>'topic' FROM payload)) NOT ILIKE '%extract%anchor%' AND ((SELECT val->>'topic' FROM payload)) NOT ILIKE '%episodic%anchor%' AND ((SELECT val->>'summary' FROM payload)) IS NOT NULL AND ((SELECT val->>'summary' FROM payload)) != '' AND ((SELECT val->>'summary' FROM payload)) NOT ILIKE '%no%conversation%' AND ((SELECT val->>'summary' FROM payload)) NOT ILIKE '%no%dialog%' AND ((SELECT val->>'summary' FROM payload)) NOT ILIKE '%task is to analyze%' AND ((SELECT val->>'summary' FROM payload)) NOT ILIKE '%working-memory anchor%' AND ((SELECT val->>'summary' FROM payload)) NOT ILIKE '%working memory anchor%';",
+        "params": [
+          "context:{{ run.context.room_id | default(run.context.scope_id) }}",
+          "{{ steps.extract_anchors.output | tojson }}"
+        ]
+      },
+      "substrate": "database",
+      "depends_on": [
+        "extract_anchors"
+      ]
+    },
+    {
+      "id": "broadcast_anchors_updated",
+      "type": "bus_publish",
+      "channel": "room:{{ run.context.room_id | default(run.context.scope_id) }}:stream",
+      "message": {
+        "type": "ANCHORS_UPDATED",
+        "room_id": "{{ run.context.room_id | default(run.context.scope_id) }}",
+        "timestamp": "{{ current_epoch() }}"
+      },
+      "depends_on": [
+        "decay_and_persist"
+      ]
+    }
+  ]
+}

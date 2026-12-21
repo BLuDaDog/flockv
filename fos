@@ -1,0 +1,196 @@
+#!/bin/sh
+set -e
+
+# Resolve script directory even when invoked via symlink in /opt/bin
+TARGET="$0"
+while [ -h "$TARGET" ]; do
+    DIR="$(cd "$(dirname "$TARGET")" && pwd)"
+    TARGET="$(readlink "$TARGET")"
+    case "$TARGET" in
+        /*) ;;
+        *) TARGET="$DIR/$TARGET" ;;
+    esac
+done
+SCRIPT_DIR="$(cd "$(dirname "$TARGET")" && pwd)"
+
+# Load flock.env without overriding variables already explicitly exported in caller environment
+ENV_FILE=""
+if [ -f "${SCRIPT_DIR}/flock.env" ]; then
+    ENV_FILE="${SCRIPT_DIR}/flock.env"
+elif [ -f "./flock.env" ]; then
+    ENV_FILE="./flock.env"
+fi
+
+if [ -n "$ENV_FILE" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            \#*|"") continue ;;
+        esac
+        case "$line" in
+            FLOCK_*=*)
+                key="${line%%=*}"
+                val="${line#*=}"
+                val="${val#\"}"
+                val="${val%\"}"
+                val="${val#\'}"
+                val="${val%\'}"
+                case "$key" in
+                    FLOCK_INSTANCE)
+                        [ -z "${FLOCK_INSTANCE+x}" ] && export FLOCK_INSTANCE="$val"
+                        ;;
+                    FLOCK_HOST_ROOT)
+                        [ -z "${FLOCK_HOST_ROOT+x}" ] && export FLOCK_HOST_ROOT="$val"
+                        ;;
+                    FLOCK_IPC_DIR)
+                        [ -z "${FLOCK_IPC_DIR+x}" ] && export FLOCK_IPC_DIR="$val"
+                        ;;
+                    FLOCK_GAMESERVER_DIR)
+                        [ -z "${FLOCK_GAMESERVER_DIR+x}" ] && export FLOCK_GAMESERVER_DIR="$val"
+                        ;;
+                    FLOCK_HF_CACHE_DIR)
+                        [ -z "${FLOCK_HF_CACHE_DIR+x}" ] && export FLOCK_HF_CACHE_DIR="$val"
+                        ;;
+                    FLOCK_PORT_OFFSET)
+                        [ -z "${FLOCK_PORT_OFFSET+x}" ] && export FLOCK_PORT_OFFSET="$val"
+                        ;;
+                    FLOCK_CONTAINER_RUNTIME)
+                        [ -z "${FLOCK_CONTAINER_RUNTIME+x}" ] && export FLOCK_CONTAINER_RUNTIME="$val"
+                        ;;
+                    FLOCK_CORE_IMAGE)
+                        [ -z "${FLOCK_CORE_IMAGE+x}" ] && export FLOCK_CORE_IMAGE="$val"
+                        ;;
+                    FLOCK_INFERENCE_MANAGE_CONTAINERS)
+                        [ -z "${FLOCK_INFERENCE_MANAGE_CONTAINERS+x}" ] && export FLOCK_INFERENCE_MANAGE_CONTAINERS="$val"
+                        ;;
+                    FLOCK_CADDY_IMAGE)
+                        [ -z "${FLOCK_CADDY_IMAGE+x}" ] && export FLOCK_CADDY_IMAGE="$val"
+                        ;;
+                    FLOCK_CADDY_ACME_EMAIL)
+                        [ -z "${FLOCK_CADDY_ACME_EMAIL+x}" ] && export FLOCK_CADDY_ACME_EMAIL="$val"
+                        ;;
+                    FLOCK_CADDY_TLS_MODE)
+                        [ -z "${FLOCK_CADDY_TLS_MODE+x}" ] && export FLOCK_CADDY_TLS_MODE="$val"
+                        ;;
+                    *)
+                        ;;
+                esac
+                ;;
+        esac
+    done < "$ENV_FILE"
+fi
+
+# Strictly validate required configuration variables (ZERO DEFAULT VALUES / FAIL-FAST)
+for var in FLOCK_INSTANCE FLOCK_HOST_ROOT FLOCK_IPC_DIR FLOCK_PORT_OFFSET FLOCK_CONTAINER_RUNTIME FLOCK_CORE_IMAGE FLOCK_HF_CACHE_DIR; do
+    val="$(printenv "$var" 2>/dev/null || true)"
+    if [ -z "$val" ]; then
+        echo "[!] Error: Required configuration variable $var is unset or empty." >&2
+        echo "    Ensure it is defined in flock.env or exported in the environment." >&2
+        exit 1
+    fi
+done
+
+# Ensure host-side data, secret, and IPC directories exist (skip all FS side effects for read-only 'tunnel')
+ACTION="${1:-status}"
+if [ "$ACTION" != "tunnel" ]; then
+    mkdir -p "${FLOCK_IPC_DIR}" \
+        "${FLOCK_HOST_ROOT}/data/postgres" \
+        "${FLOCK_HOST_ROOT}/data/database" \
+        "${FLOCK_HOST_ROOT}/data/rooms" \
+        "${FLOCK_HOST_ROOT}/data/gameserver" \
+        "${FLOCK_HOST_ROOT}/packs" \
+        "${FLOCK_HF_CACHE_DIR}/hub" \
+        "${FLOCK_HOST_ROOT}/data/caddy/data" \
+        "${FLOCK_HOST_ROOT}/data/caddy/config" \
+        "${FLOCK_HOST_ROOT}/secrets/gateways" 2>/dev/null || true
+    if [ -n "${FLOCK_GAMESERVER_DIR:-}" ]; then
+        mkdir -p "${FLOCK_GAMESERVER_DIR}" 2>/dev/null || true
+    fi
+    if [ "$ACTION" = "deploy" ]; then
+        mkdir -p "${FLOCK_HOST_ROOT}/data/backups" 2>/dev/null || true
+    fi
+    chmod 700 "${FLOCK_HOST_ROOT}/secrets" "${FLOCK_HOST_ROOT}/secrets/gateways" 2>/dev/null || true
+    chmod 1770 "${FLOCK_IPC_DIR}" 2>/dev/null || true
+fi
+
+# Validate container runtime CLI on host
+OCI="${FLOCK_CONTAINER_RUNTIME}"
+if ! command -v "$OCI" >/dev/null 2>&1; then
+    echo "[!] Error: Container runtime '$OCI' not found on host." >&2
+    exit 1
+fi
+
+# Host-side git pull --ff-only for deploy so host SSH keys/agent work cleanly on Flatcar
+HOST_PULLED=0
+OLD_SHA=""
+HAS_NO_PULL=0
+HAS_DRY_RUN=0
+for arg in "$@"; do
+    if [ "$arg" = "--no-pull" ]; then
+        HAS_NO_PULL=1
+    elif [ "$arg" = "--dry-run" ]; then
+        HAS_DRY_RUN=1
+    fi
+done
+if [ "$ACTION" = "deploy" ] && [ "$HAS_NO_PULL" -eq 0 ] && [ "$HAS_DRY_RUN" -eq 0 ] && command -v git >/dev/null 2>&1; then
+    OLD_SHA="$(git -C "${FLOCK_HOST_ROOT}" rev-parse HEAD 2>/dev/null || true)"
+    echo "[*] Pulling latest changes in ${FLOCK_HOST_ROOT}..."
+    git -C "${FLOCK_HOST_ROOT}" pull --ff-only
+    HOST_PULLED=1
+fi
+if [ "$HOST_PULLED" -eq 1 ] && [ -n "$OLD_SHA" ]; then
+    set -- "$@" "--old-sha" "${OLD_SHA}" "--host-pulled"
+fi
+
+ROOT_MOUNT_MODE="ro"
+if [ "$ACTION" = "release" ] || [ "$ACTION" = "deploy" ] || [ "$ACTION" = "pack" ]; then
+    ROOT_MOUNT_MODE="rw"
+fi
+
+# Run ephemeral bootstrap container using resolved host directory and pass instance configuration
+if [ "$ACTION" = "up" ] || [ "$ACTION" = "deploy" ]; then
+    exec "$OCI" run --rm -i \
+        -v /var/run/docker.sock:/var/run/docker.sock \
+        -v /usr/bin/docker:/usr/local/bin/docker:ro \
+        -v "${FLOCK_HOST_ROOT}:/flockvos:${ROOT_MOUNT_MODE}" \
+        -v "${FLOCK_HOST_ROOT}/secrets:/flockvos/secrets:rw" \
+        -v "${FLOCK_HOST_ROOT}/data:/flockvos/data:rw" \
+        -v "${FLOCK_IPC_DIR}:${FLOCK_IPC_DIR}:rw" \
+        -e FLOCK_INSTANCE="${FLOCK_INSTANCE}" \
+        -e FLOCK_HOST_ROOT="${FLOCK_HOST_ROOT}" \
+        -e FLOCK_IPC_DIR="${FLOCK_IPC_DIR}" \
+        -e FLOCK_GAMESERVER_DIR="${FLOCK_GAMESERVER_DIR:-}" \
+        -e FLOCK_HF_CACHE_DIR="${FLOCK_HF_CACHE_DIR}" \
+        -e FLOCK_PORT_OFFSET="${FLOCK_PORT_OFFSET}" \
+        -e FLOCK_CONTAINER_RUNTIME="${FLOCK_CONTAINER_RUNTIME}" \
+        -e FLOCK_CORE_IMAGE="${FLOCK_CORE_IMAGE}" \
+        -e FLOCK_INFERENCE_MANAGE_CONTAINERS="${FLOCK_INFERENCE_MANAGE_CONTAINERS:-false}" \
+        -e FLOCK_CADDY_IMAGE="${FLOCK_CADDY_IMAGE:-}" \
+        -e FLOCK_CADDY_ACME_EMAIL="${FLOCK_CADDY_ACME_EMAIL:-}" \
+        -e FLOCK_CADDY_TLS_MODE="${FLOCK_CADDY_TLS_MODE:-}" \
+        -e PYTHONPATH=/flockvos \
+        -w /flockvos \
+        "${FLOCK_CORE_IMAGE}" \
+        python3 /flockvos/cli/launcher.py "$@"
+fi
+
+exec "$OCI" run --rm -i \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v /usr/bin/docker:/usr/local/bin/docker:ro \
+    -v "${FLOCK_HOST_ROOT}:/flockvos:${ROOT_MOUNT_MODE}" \
+    -v "${FLOCK_IPC_DIR}:${FLOCK_IPC_DIR}:rw" \
+    -e FLOCK_INSTANCE="${FLOCK_INSTANCE}" \
+    -e FLOCK_HOST_ROOT="${FLOCK_HOST_ROOT}" \
+    -e FLOCK_IPC_DIR="${FLOCK_IPC_DIR}" \
+    -e FLOCK_GAMESERVER_DIR="${FLOCK_GAMESERVER_DIR:-}" \
+    -e FLOCK_HF_CACHE_DIR="${FLOCK_HF_CACHE_DIR}" \
+    -e FLOCK_PORT_OFFSET="${FLOCK_PORT_OFFSET}" \
+    -e FLOCK_CONTAINER_RUNTIME="${FLOCK_CONTAINER_RUNTIME}" \
+    -e FLOCK_CORE_IMAGE="${FLOCK_CORE_IMAGE}" \
+    -e FLOCK_INFERENCE_MANAGE_CONTAINERS="${FLOCK_INFERENCE_MANAGE_CONTAINERS:-false}" \
+    -e FLOCK_CADDY_IMAGE="${FLOCK_CADDY_IMAGE:-}" \
+    -e FLOCK_CADDY_ACME_EMAIL="${FLOCK_CADDY_ACME_EMAIL:-}" \
+    -e FLOCK_CADDY_TLS_MODE="${FLOCK_CADDY_TLS_MODE:-}" \
+    -e PYTHONPATH=/flockvos \
+    -w /flockvos \
+    "${FLOCK_CORE_IMAGE}" \
+    python3 /flockvos/cli/launcher.py "$@"

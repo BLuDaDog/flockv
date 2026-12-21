@@ -1,0 +1,68 @@
+{
+  "name": "Workflow Substrate",
+  "slug": "workflow",
+  "tier": 2,
+  "autostart": true,
+  "runtime": {
+    "ports": [],
+    "mounts": [
+      {
+        "source": "${ROOT}/data/rooms",
+        "target": "/data/rooms",
+        "mode": "rw"
+      },
+      {
+        "source": "${ROOT}/data/caddy",
+        "target": "/data/caddy",
+        "mode": "rw"
+      },
+      {
+        "source": "${FLOCK_GAMESERVER_DIR}",
+        "fallback_source": "${ROOT}/data/gameserver",
+        "target": "/data/gameserver",
+        "mode": "ro"
+      },
+      {
+        "source": "${ROOT}/secrets/outbound.env",
+        "target": "/run/secrets/outbound.env",
+        "mode": "ro"
+      },
+      {
+        "source": "${ROOT}/secrets/inbound.env",
+        "target": "/run/secrets/inbound.env",
+        "mode": "ro"
+      },
+      {
+        "source": "${ROOT}/secrets/ekv_sovereign.env",
+        "target": "/run/secrets/ekv_sovereign.env",
+        "mode": "ro"
+      },
+      {
+        "source": "${ROOT}/secrets/pack_publishers.json",
+        "target": "/run/secrets/pack_publishers.json",
+        "mode": "ro"
+      },
+      {
+        "source": "${ROOT}/secrets/pack_ipc_token.env",
+        "target": "/run/secrets/pack_ipc_token.env",
+        "mode": "ro"
+      },
+      {
+        "source": "${ROOT}/secrets/oidc_signing_key.der",
+        "target": "/run/secrets/oidc_signing_key.der",
+        "mode": "ro"
+      },
+      {
+        "source": "${ROOT}/secrets/gateways",
+        "target": "/run/secrets/gateways",
+        "mode": "rw"
+      }
+    ],
+    "environment": {
+      "FLOCK_STATE_URL": "redis://${FLOCK_INSTANCE}_ekv:6379/0",
+      "FLOCK_EKV_SOVEREIGN_FILE": "/run/secrets/ekv_sovereign.env",
+      "FLOCK_PACK_IPC_TOKEN_FILE": "/run/secrets/pack_ipc_token.env",
+      "FLOCK_OIDC_SIGNING_KEY_FILE": "/run/secrets/oidc_signing_key.der"
+    }
+  }
+}

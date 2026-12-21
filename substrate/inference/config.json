@@ -1,0 +1,12 @@
+{
+  "substrate": "inference",
+  "active_driver": "vllm",
+  "drivers": {
+    "vllm": {
+      "class": "substrate.inference.drivers.vllm_driver.VllmDriver",
+      "hypervisor_socket_path": "/tmp/flock_ipc/hypervisor.sock",
+      "db_socket_path": "/tmp/flock_ipc/database.sock",
+      "manage_containers": "env:FLOCK_INFERENCE_MANAGE_CONTAINERS"
+    }
+  }
+}

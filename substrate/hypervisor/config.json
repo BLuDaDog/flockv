@@ -1,0 +1,16 @@
+{
+  "substrate": "hypervisor",
+  "active_driver": "docker",
+  "drivers": {
+    "docker": {
+      "class": "substrate.hypervisor.drivers.docker_driver.DockerDriver",
+      "socket_path": "/var/run/docker.sock",
+      "bus": "substrate.ekv.drivers.composite_ekv_driver.CompositeEkvDriver",
+      "state_url": "env:FLOCK_STATE_URL"
+    },
+    "podman": {
+      "class": "substrate.hypervisor.drivers.podman_driver.PodmanDriver",
+      "socket_path": "/run/user/1000/podman/podman.sock"
+    }
+  }
+}

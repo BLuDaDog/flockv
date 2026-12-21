@@ -1,0 +1,302 @@
+{
+  "name": "Hypervisor Gateway",
+  "slug": "hypervisor",
+  "tier": 1,
+  "autostart": true,
+  "runtime": {
+    "ports": [],
+    "mounts": [
+      {
+        "source": "/var/run/docker.sock",
+        "target": "/var/run/docker.sock",
+        "mode": "rw"
+      },
+      {
+        "source": "${ROOT}/data/rooms",
+        "target": "/data/rooms",
+        "mode": "ro"
+      },
+      {
+        "source": "${ROOT}/secrets/ekv_sovereign.env",
+        "target": "/run/secrets/ekv_sovereign.env",
+        "mode": "ro"
+      }
+    ],
+    "environment": {
+      "FLOCK_STATE_URL": "redis://${FLOCK_INSTANCE}_ekv:6379/0",
+      "FLOCK_EKV_SOVEREIGN_FILE": "/run/secrets/ekv_sovereign.env",
+      "FLOCK_GAMESERVER_DIR": "${FLOCK_GAMESERVER_DIR}",
+      "FLOCK_HF_CACHE_DIR": "${FLOCK_HF_CACHE_DIR}"
+    }
+  },
+  "actions": {
+    "list_containers": {
+      "description": "Lists instance-owned running containers plus recently stopped containers within include_stopped_hours (default 24h; pass 0 for running only).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter_labels": {
+            "type": "object",
+            "description": "Key-value labels to filter containers by."
+          },
+          "include_stopped_hours": {
+            "type": "number",
+            "description": "Include exited/stopped containers finished within this many hours (default 24; 0 returns running only)."
+          }
+        }
+      }
+    },
+    "get_host_telemetry": {
+      "description": "Return host CPU, RAM, and runtime utilization metrics.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "spawn_container": {
+      "description": "Spawns an isolated container with optional passthrough and ports.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "image": {
+            "type": "string",
+            "description": "Docker image name and tag."
+          },
+          "name": {
+            "type": "string",
+            "description": "Unique container name."
+          },
+          "command": {
+            "type": "string",
+            "description": "Startup command or entrypoint."
+          },
+          "ports": {
+            "type": "object",
+            "description": "Host-to-container port mapping."
+          },
+          "return_status": {
+            "type": "boolean",
+            "description": "When true, inspect post-start state briefly and return a status dict instead of just container_id."
+          },
+          "restart_policy": {
+            "type": "string",
+            "description": "Optional Docker restart policy: no, always, unless-stopped, or on-failure."
+          }
+        },
+        "required": [
+          "image",
+          "name"
+        ]
+      }
+    },
+    "stop_container": {
+      "description": "Stops and removes an active container by its name or ID.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "container_id_or_name": {
+            "type": "string",
+            "description": "The exact container name or ID to stop (e.g. flock_wan_portal)."
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Whether to kill the container forcefully (SIGKILL)."
+          }
+        },
+        "required": [
+          "container_id_or_name"
+        ]
+      }
+    },
+    "start_container": {
+      "description": "Starts an existing stopped or created container.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "container_id_or_name": {
+            "type": "string",
+            "description": "The container name or ID to start."
+          }
+        },
+        "required": [
+          "container_id_or_name"
+        ]
+      }
+    },
+    "restart_container": {
+      "description": "Restarts a running or stopped container.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "container_id_or_name": {
+            "type": "string",
+            "description": "The container name or ID to restart."
+          }
+        },
+        "required": [
+          "container_id_or_name"
+        ]
+      }
+    },
+    "get_container_logs": {
+      "description": "Retrieves stdout and stderr logs for a managed container.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "container_id_or_name": {
+            "type": "string",
+            "description": "The container name or hex ID."
+          },
+          "tail": {
+            "type": "integer",
+            "description": "Number of lines from end of log stream."
+          }
+        },
+        "required": [
+          "container_id_or_name"
+        ]
+      }
+    },
+    "start_monitor": {
+      "description": "Starts an asynchronous file-tail or container_logs stream monitor publishing matched regex events to EKV bus.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "monitor_id": {
+            "type": "string",
+            "description": "Unique monitor identifier (must be domain-prefixed when called by non-system workflows)."
+          },
+          "source_type": {
+            "type": "string",
+            "description": "Either 'file' or 'container_logs'."
+          },
+          "publish_channel": {
+            "type": "string",
+            "description": "Target EKV pub/sub channel (must match caller domain prefix)."
+          },
+          "rules": {
+            "type": "array",
+            "description": "Declarative list of regex match rules with event_type, pattern, and optional fields/exclusions."
+          },
+          "path": {
+            "type": "string",
+            "description": "Readable file path under /data or /tmp for source_type='file'."
+          },
+          "container": {
+            "type": "string",
+            "description": "Container name or ID (required for container_logs; optional liveness binding for file)."
+          },
+          "static_metadata": {
+            "type": "object",
+            "description": "Static fields merged onto every published event."
+          }
+        },
+        "required": [
+          "monitor_id",
+          "source_type",
+          "publish_channel",
+          "rules"
+        ]
+      }
+    },
+    "stop_monitor": {
+      "description": "Stops an active stream monitor by monitor_id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "monitor_id": {
+            "type": "string",
+            "description": "Monitor identifier to stop."
+          }
+        },
+        "required": [
+          "monitor_id"
+        ]
+      }
+    },
+    "list_monitors": {
+      "description": "Lists active file and container log stream monitors.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "description": "Optional monitor_id prefix filter."
+          }
+        }
+      }
+    },
+    "tcp_send": {
+      "description": "Sends a single-line command to an instance container or local loopback TCP port with optional banner auth.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "integer",
+            "description": "Target TCP port (1..65535)."
+          },
+          "command": {
+            "type": "string",
+            "description": "Single-line command string to transmit."
+          },
+          "container": {
+            "type": "string",
+            "description": "Optional instance-owned container name/ID to resolve network target."
+          },
+          "host": {
+            "type": "string",
+            "description": "Optional explicit loopback, host gateway, or resolved container IP."
+          },
+          "auth_prompt": {
+            "type": "string",
+            "description": "Optional case-insensitive banner substring triggering secret submission."
+          },
+          "auth_secret": {
+            "type": "string",
+            "description": "Optional authentication secret for banner handshake."
+          },
+          "secret_env_key": {
+            "type": "string",
+            "description": "Optional FLOCK_SECRET_<KEY> environment secret lookup."
+          },
+          "disconnect_command": {
+            "type": "string",
+            "description": "Optional graceful quit command sent before closing."
+          }
+        },
+        "required": [
+          "port",
+          "command"
+        ]
+      }
+    },
+    "exec_in_container": {
+      "description": "Executes a command inside an instance-owned container via Docker Engine exec API.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "container_id_or_name": {
+            "type": "string",
+            "description": "Instance-owned container name or hex ID."
+          },
+          "command": {
+            "type": "array",
+            "description": "Command argv list or shell command string."
+          },
+          "workdir": {
+            "type": "string",
+            "description": "Optional working directory inside container."
+          },
+          "timeout_sec": {
+            "type": "number",
+            "description": "Execution timeout in seconds."
+          }
+        },
+        "required": [
+          "container_id_or_name",
+          "command"
+        ]
+      }
+    }
+  }
+}

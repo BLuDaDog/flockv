@@ -1,0 +1,24 @@
+{
+  "name": "Inference Substrate",
+  "slug": "inference",
+  "tier": 2,
+  "autostart": true,
+  "runtime": {
+    "ports": [],
+    "mounts": [
+      {
+        "source": "${FLOCK_HF_CACHE_DIR}/hub",
+        "target": "/root/.cache/huggingface/hub",
+        "mode": "ro"
+      },
+      {
+        "source": "${FLOCK_HF_CACHE_DIR}/gguf",
+        "target": "/root/.cache/huggingface/gguf",
+        "mode": "ro"
+      }
+    ],
+    "environment": {
+      "FLOCK_HF_CACHE_DIR": "${FLOCK_HF_CACHE_DIR}"
+    }
+  }
+}

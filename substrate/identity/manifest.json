@@ -1,0 +1,13 @@
+{
+  "name": "Identity & Cryptography Substrate",
+  "slug": "identity",
+  "tier": 2,
+  "autostart": true,
+  "runtime": {
+    "ports": [],
+    "mounts": [
+      { "source": "${ROOT}/config", "target": "/flockvos/config", "mode": "ro" },
+      { "source": "${ROOT}/secrets/node_nsec", "target": "/run/secrets/node_nsec", "mode": "ro" }
+    ]
+  }
+}

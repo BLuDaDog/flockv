@@ -1,0 +1,20 @@
+{
+  "name": "PostgreSQL Relational Engine",
+  "slug": "postgres",
+  "tier": 0,
+  "autostart": true,
+  "runtime": {
+    "image": "pgvector/pgvector:pg16",
+    "ports": ["127.0.0.1:5432:5432"],
+    "mounts": [
+      { "source": "${ROOT}/data/postgres", "target": "/var/lib/postgresql/data", "mode": "rw" },
+      { "source": "${ROOT}/substrate/database/schema/init.sql", "target": "/docker-entrypoint-initdb.d/01_init.sql", "mode": "ro" },
+      { "source": "${ROOT}/secrets/postgres.env", "target": "/run/secrets/postgres.env", "mode": "ro" }
+    ],
+    "command": [
+      "sh",
+      "-ec",
+      ". /run/secrets/postgres.env && [ -n \"$POSTGRES_USER\" ] && [ -n \"$POSTGRES_DB\" ] && [ -n \"$POSTGRES_PASSWORD\" ] || { echo 'Missing Postgres credentials' >&2; exit 1; }; export POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD; exec docker-entrypoint.sh postgres"
+    ]
+  }
+}
