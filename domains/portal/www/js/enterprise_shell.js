@@ -2,8 +2,8 @@
 // FlockV Enterprise Business Portal Shell & Catalog-Driven Capability Router
 // Pure DOM element construction with createElementNS SVGs.
 
-import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500047";
-import { createSvgIcon } from "./svg_icons.js?v=1796500047";
+import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500048";
+import { createSvgIcon } from "./svg_icons.js?v=1796500048";
 
 export const PAGE_DESCRIPTIONS = Object.freeze({
   rooms: "Real-time rooms, direct messages, persona turns, and collaborative artifacts.",
@@ -281,6 +281,9 @@ export class EnterpriseShellManager {
     wingmanTitleEl = null,
     wingmanBodyEl = null,
     wingmanCloseBtn = null,
+    mobileMenuBtnEl = null,
+    sidebarBackdropEl = null,
+    mobileApprovalsBtnEl = null,
     packImporter = null
   }) {
     this.client = client;
@@ -314,6 +317,11 @@ export class EnterpriseShellManager {
     this.wingmanTitleEl = wingmanTitleEl;
     this.wingmanBodyEl = wingmanBodyEl;
     this.wingmanCloseBtn = wingmanCloseBtn;
+    const getById = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function") ? document.getElementById(id) : null;
+    this.mobileMenuBtnEl = mobileMenuBtnEl || getById("ent-mobile-menu-btn");
+    this.sidebarBackdropEl = sidebarBackdropEl || getById("ent-sidebar-backdrop");
+    this.mobileApprovalsBtnEl = mobileApprovalsBtnEl || getById("ent-mobile-approvals-btn");
+    this.mobileSearchBtnEl = getById("ent-mobile-search-btn");
 
     this.registry = new Map();
     this.sections = [];
@@ -326,6 +334,13 @@ export class EnterpriseShellManager {
     this.drawerInstance = null;
     this.wingmanInstance = null;
     this.wingmanOpen = false;
+    this.mobileSidebarOpen = false;
+    this.mobilePaneMode = "detail";
+    this._activeLayoutWrap = null;
+    this._mobilePaneUnsubs = [];
+    this._escapeKeyHandler = null;
+    this._mobileBackdropHandler = null;
+    this._mobileApprClickHandler = null;
     this.unreadCounts = {};
     this.pendingApprovalsCount = 0;
     this._hydratingSticky = false;
@@ -379,6 +394,92 @@ export class EnterpriseShellManager {
     }
     while (this._alertUnsubs && this._alertUnsubs.length) {
       try { this._alertUnsubs.pop()(); } catch (_) {}
+    }
+    this._clearMobilePaneUnsubs();
+    if (this._escapeKeyHandler && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+      document.removeEventListener("keydown", this._escapeKeyHandler);
+    }
+    this._escapeKeyHandler = null;
+    if (this._mobileBackdropHandler && this.sidebarBackdropEl && typeof this.sidebarBackdropEl.removeEventListener === "function") {
+      this.sidebarBackdropEl.removeEventListener("click", this._mobileBackdropHandler);
+    }
+    this._mobileBackdropHandler = null;
+    if (this._mobileApprClickHandler && this.mobileApprovalsBtnEl && typeof this.mobileApprovalsBtnEl.removeEventListener === "function") {
+      this.mobileApprovalsBtnEl.removeEventListener("click", this._mobileApprClickHandler);
+    }
+    this._mobileApprClickHandler = null;
+  }
+
+  _clearMobilePaneUnsubs() {
+    while (this._mobilePaneUnsubs && this._mobilePaneUnsubs.length) {
+      try { this._mobilePaneUnsubs.pop()(); } catch (_) {}
+    }
+    this._activeLayoutWrap = null;
+  }
+
+  setMobileSidebarOpen(open) {
+    this.mobileSidebarOpen = Boolean(open);
+    if (this.shellEl && this.shellEl.classList && typeof this.shellEl.classList.toggle === "function") {
+      this.shellEl.classList.toggle("mobile-sidebar-open", this.mobileSidebarOpen);
+    }
+    if (this.mobileMenuBtnEl && typeof this.mobileMenuBtnEl.setAttribute === "function") {
+      this.mobileMenuBtnEl.setAttribute("aria-expanded", this.mobileSidebarOpen ? "true" : "false");
+    }
+    return this.mobileSidebarOpen;
+  }
+
+  toggleMobileSidebar() {
+    return this.setMobileSidebarOpen(!this.mobileSidebarOpen);
+  }
+
+  setMobilePaneMode(mode) {
+    const clean = mode === "master" ? "master" : "detail";
+    this.mobilePaneMode = clean;
+    if (this._activeLayoutWrap) {
+      if (this._activeLayoutWrap.dataset) {
+        this._activeLayoutWrap.dataset.mobilePane = clean;
+      }
+      if (typeof this._activeLayoutWrap.setAttribute === "function") {
+        this._activeLayoutWrap.setAttribute("data-mobile-pane", clean);
+      }
+    }
+    const backBtn = (typeof document !== "undefined" && typeof document.getElementById === "function")
+      ? document.getElementById("ent-mobile-back-btn")
+      : (this.pageActionsEl?.querySelector?.("#ent-mobile-back-btn") || null);
+    if (backBtn) {
+      if (backBtn.style) backBtn.style.display = clean === "detail" ? "" : "none";
+      if (typeof backBtn.setAttribute === "function") {
+        backBtn.setAttribute("aria-hidden", clean === "detail" ? "false" : "true");
+      }
+    }
+    return clean;
+  }
+
+  toggleMobilePaneMode() {
+    return this.setMobilePaneMode(this.mobilePaneMode === "master" ? "detail" : "master");
+  }
+
+  syncMobileApprovalsButton() {
+    const btn = this.mobileApprovalsBtnEl;
+    if (!btn) return;
+    const count = Number(this.pendingApprovalsCount) || 0;
+    const canSee = count > 0 && this.pageMap.has("approvals") && this.client?.authMode !== "unauthenticated";
+    if (btn.classList && typeof btn.classList.toggle === "function") {
+      btn.classList.toggle("has-pending", canSee);
+    }
+    if (btn.style) btn.style.display = canSee ? "" : "none";
+    if (canSee) {
+      const ico = createSvgIcon("shield-check", { size: 14 });
+      const badge = document.createElement("span");
+      badge.className = "ent-mobile-appr-count";
+      badge.textContent = String(count > 99 ? "99+" : count);
+      btn.replaceChildren(...(ico ? [ico, badge] : [badge]));
+      btn.title = `${count} pending approval${count === 1 ? "" : "s"}`;
+      if (typeof btn.setAttribute === "function") {
+        btn.setAttribute("aria-label", btn.title);
+      }
+    } else if (typeof btn.replaceChildren === "function") {
+      btn.replaceChildren();
     }
   }
 
@@ -458,6 +559,34 @@ export class EnterpriseShellManager {
     }
     if (this.wingmanCloseBtn) {
       this.wingmanCloseBtn.addEventListener("click", () => this.closeWingmanDrawer());
+    }
+    if (this.sidebarBackdropEl && typeof this.sidebarBackdropEl.addEventListener === "function") {
+      this._mobileBackdropHandler = () => this.setMobileSidebarOpen(false);
+      this.sidebarBackdropEl.addEventListener("click", this._mobileBackdropHandler);
+    }
+    if (this.mobileApprovalsBtnEl && typeof this.mobileApprovalsBtnEl.addEventListener === "function") {
+      this._mobileApprClickHandler = () => {
+        if (this.pageMap.has("approvals")) this.navigateToPage("approvals");
+      };
+      this.mobileApprovalsBtnEl.addEventListener("click", this._mobileApprClickHandler);
+    }
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      this._escapeKeyHandler = (e) => {
+        if (!e || e.key !== "Escape") return;
+        if (this.mobileSidebarOpen) {
+          this.setMobileSidebarOpen(false);
+        } else if (this.shellEl?.classList?.contains?.("mobile-search-open")) {
+          this.shellEl.classList.remove("mobile-search-open");
+          if (this.mobileSearchBtnEl && typeof this.mobileSearchBtnEl.setAttribute === "function") {
+            this.mobileSearchBtnEl.setAttribute("aria-expanded", "false");
+          }
+        } else if (this.openDrawerCp) {
+          this.closeDrawer();
+        } else if (this.wingmanOpen) {
+          this.closeWingmanDrawer();
+        }
+      };
+      document.addEventListener("keydown", this._escapeKeyHandler);
     }
   }
 
@@ -863,7 +992,7 @@ export class EnterpriseShellManager {
 
         btn.addEventListener("click", () => {
           this.navigateToPage(page.id);
-          if (this.shellEl) this.shellEl.classList.remove("mobile-sidebar-open");
+          this.setMobileSidebarOpen(false);
         });
         itemsWrap.appendChild(btn);
       }
@@ -873,9 +1002,11 @@ export class EnterpriseShellManager {
     }
 
     this.navEl.replaceChildren(frag);
+    this.syncMobileApprovalsButton();
   }
 
   unmountAll() {
+    this._clearMobilePaneUnsubs();
     this.closeDrawer(true);
     for (const inst of this.mountedInstances.values()) {
       try {
@@ -1055,6 +1186,7 @@ export class EnterpriseShellManager {
   navigateToPage(pageId) {
     const page = this.pageMap.get(pageId);
     if (!page || !this.stageEl) return false;
+    this.setMobileSidebarOpen(false);
     if (this.activePageId === page.id && this.mountedInstances.size > 0) {
       if (page.sectionId && this.expandSection(page.sectionId)) {
         this.renderSidebar();
@@ -1137,10 +1269,15 @@ export class EnterpriseShellManager {
 
     const navSeq = ++this._navSeq;
     const pendingDynamic = [];
-    for (const modEntry of orderedMods) {
+    let masterPaneEl = null;
+    orderedMods.forEach((modEntry, idx) => {
       const pane = document.createElement("section");
       pane.className = "ent-pane";
       pane.dataset.classpath = modEntry.class_path;
+      const effRole = modEntry.role || (idx === 0 ? "master" : "detail");
+      pane.dataset.role = effRole;
+      if (typeof pane.setAttribute === "function") pane.setAttribute("data-role", effRole);
+      if (idx === 0 || effRole === "master") masterPaneEl = pane;
       const mountHost = document.createElement("div");
       mountHost.className = "ent-pane-mount";
       pane.appendChild(mountHost);
@@ -1159,9 +1296,56 @@ export class EnterpriseShellManager {
         this._renderModuleStatusBox(mountHost, `Loading ${modEntry.title || modEntry.class_path}...`, false);
         pendingDynamic.push({ modEntry, mountHost, panelCfg });
       }
-    }
+    });
 
     this.stageEl.replaceChildren(layoutWrap);
+    if (layoutClass === "ent-layout-master-detail") {
+      this._activeLayoutWrap = layoutWrap;
+      const hasRoom = Boolean(this.bus?.getState?.("activeRoomId"));
+      const hasTicket = Boolean(this.bus?.getState?.("activeTrackerTicket"));
+      const initialPane = page.id === "rooms"
+        ? (hasRoom ? "detail" : "master")
+        : (page.id === "tracker" ? (hasTicket ? "detail" : "master") : "master");
+      if (this.pageActionsEl) {
+        const backBtn = document.createElement("button");
+        backBtn.id = "ent-mobile-back-btn";
+        backBtn.type = "button";
+        backBtn.className = "btn btn-sm btn-ghost ent-mobile-back-btn";
+        const backIco = createSvgIcon("arrow-left", { size: 13 });
+        if (backIco) backBtn.appendChild(backIco);
+        const backLbl = document.createElement("span");
+        backLbl.textContent = page.id === "rooms" ? "Rooms" : "List";
+        backBtn.appendChild(backLbl);
+        backBtn.addEventListener("click", () => this.setMobilePaneMode("master"));
+        if (typeof this.pageActionsEl.prepend === "function") {
+          this.pageActionsEl.prepend(backBtn);
+        } else if (this.pageActionsEl.firstChild && typeof this.pageActionsEl.insertBefore === "function") {
+          this.pageActionsEl.insertBefore(backBtn, this.pageActionsEl.firstChild);
+        } else if (typeof this.pageActionsEl.appendChild === "function") {
+          this.pageActionsEl.appendChild(backBtn);
+        }
+      }
+      this.setMobilePaneMode(initialPane);
+      if (this.bus && typeof this.bus.on === "function") {
+        const subEvs = page.id === "rooms"
+          ? ["state:activeRoomId"]
+          : (page.id === "tracker" ? ["state:activeTrackerTicket", "tracker:select"] : ["class_explorer:select"]);
+        for (const evName of subEvs) {
+          const off = this.bus.on(evName, (payload) => {
+            if (payload) this.setMobilePaneMode("detail");
+          });
+          if (typeof off === "function") this._mobilePaneUnsubs.push(off);
+        }
+      }
+      if (masterPaneEl && typeof masterPaneEl.addEventListener === "function") {
+        const onMasterClick = (e) => {
+          const hit = e?.target?.closest?.(".room-btn, [data-ticket-key], .tree-node-row");
+          if (hit) this.setMobilePaneMode("detail");
+        };
+        masterPaneEl.addEventListener("click", onMasterClick);
+        this._mobilePaneUnsubs.push(() => masterPaneEl.removeEventListener("click", onMasterClick));
+      }
+    }
     if (page.id === "personas" && page.modules.length >= 3) {
       const mechanicsPane = Array.from(layoutWrap.children || []).find((el) => el?.dataset?.classpath === "ui.identity.mechanics") || null;
       const syncPersonasLayout = (ident) => {

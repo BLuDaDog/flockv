@@ -2,21 +2,21 @@
 <html lang="en" data-theme="light" data-accent="teal">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>FlockV</title>
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1796500047" />
-  <link rel="stylesheet" href="./css/portal_tokens.css?v=1796500047" />
-  <link rel="stylesheet" href="./css/enterprise_shell.css?v=1796500047" />
-  <script src="./js/theme_init.js?v=1796500047"></script>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1796500048" />
+  <link rel="stylesheet" href="./css/portal_tokens.css?v=1796500048" />
+  <link rel="stylesheet" href="./css/enterprise_shell.css?v=1796500048" />
+  <script src="./js/theme_init.js?v=1796500048"></script>
 </head>
 <body>
   <div id="ent-shell" class="ent-shell">
     <header class="ent-topbar">
       <div class="ent-topbar-left">
-        <button id="ent-mobile-menu-btn" class="ent-mobile-menu-btn" type="button" aria-label="Toggle Menu"></button>
+        <button id="ent-mobile-menu-btn" class="ent-mobile-menu-btn" type="button" aria-label="Toggle Menu" aria-expanded="false" aria-controls="ent-sidebar"></button>
         <div class="ent-brand">
           <span id="ent-brand-mark" class="ent-brand-mark"></span>
-          <span>FlockV</span>
+          <span class="ent-brand-text">FlockV</span>
         </div>
         <span id="dmz-auth-badge" class="ent-auth-badge">Local Auth</span>
       </div>
@@ -37,6 +37,8 @@
       </div>
 
       <div class="ent-topbar-right">
+        <button id="ent-mobile-search-btn" class="ent-icon-btn ent-mobile-search-btn" type="button" title="Search" aria-label="Toggle Search" aria-expanded="false"></button>
+        <button id="ent-mobile-approvals-btn" class="ent-icon-btn ent-mobile-approvals-btn" type="button" style="display:none;" title="Pending Approvals" aria-label="Pending Approvals"></button>
         <div id="system-mode-wrap" class="ent-mode-wrap">
           <button id="system-mode-pill" type="button" class="ent-icon-btn" title="Operating Mode">Cruise</button>
           <div id="system-mode-popover" class="ent-mode-popover"></div>
@@ -56,6 +58,20 @@
       <aside id="ent-sidebar" class="ent-sidebar" aria-label="Primary Navigation">
         <nav id="ent-sidebar-nav" class="ent-nav-scroll ent-sidebar-nav"></nav>
         <div class="ent-sidebar-footer">
+          <div id="ent-mobile-sidebar-utils" class="ent-mobile-sidebar-utils">
+            <button id="ent-mobile-mode-btn" type="button" class="ent-nav-link" style="display:none;">
+              <span class="ent-link-text">Mode</span>
+            </button>
+            <button id="ent-mobile-report-btn" type="button" class="ent-nav-link" style="display:none;">
+              <span class="ent-link-text">Report Issue</span>
+            </button>
+            <button id="ent-mobile-pair-btn" type="button" class="ent-nav-link">
+              <span class="ent-link-text">Pair Device</span>
+            </button>
+            <button id="ent-mobile-logout-btn" type="button" class="ent-nav-link" style="display:none;">
+              <span class="ent-link-text">Sign Out</span>
+            </button>
+          </div>
           <button id="ent-sidebar-collapse" type="button" class="ent-nav-link" title="Collapse Navigation">
             <span class="ent-link-text">Collapse</span>
           </button>
@@ -271,7 +287,7 @@
     </div>
   </div>
 
-  <script src="./js/vendor/cytoscape.min.js?v=1796500047"></script>
-  <script type="module" src="./js/enterprise_boot.js?v=1796500047"></script>
+  <script src="./js/vendor/cytoscape.min.js?v=1796500048"></script>
+  <script type="module" src="./js/enterprise_boot.js?v=1796500048"></script>
 </body>
 </html>

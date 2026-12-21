@@ -3,16 +3,17 @@
 // 100% Pure DOM + Pure createElementNS SVG charts (strict CSP, Light/Dark tokens, air-gap safe).
 // Zero innerHTML/outerHTML, zero inline handlers, zero native dialogs, zero external chart libraries.
 
-import { showPortalToast, unwrapClientOrThrow } from "../crypto_edge.js?v=1796500047";
-import { createSvgIcon } from "../svg_icons.js?v=1796500047";
+import { showPortalToast, unwrapClientOrThrow } from "../crypto_edge.js?v=1796500048";
+import { createSvgIcon } from "../svg_icons.js?v=1796500048";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const CHART_PALETTE = [
+export const CHART_PALETTE = [
   "var(--accent)",
   "var(--status-info)",
   "var(--status-success)",
   "var(--status-warn)",
-  "var(--status-error)",
+  "var(--status-danger)",
+  "var(--status-purple)",
   "var(--muted)"
 ];
 const _NUMERIC_LITERAL_RE = /^-?\d+(?:\.\d+)?$/;
@@ -84,6 +85,17 @@ export function buildCsvText(columns, rows) {
   return [header, ...lines].join("\r\n");
 }
 
+export function formatSmartPercent(val) {
+  if (val === null || val === undefined || val === "") return "—";
+  const n = Number(val);
+  if (!Number.isFinite(n)) return String(val);
+  if (n <= 0) return "0.0%";
+  if (n < 0.1) return "<0.1%";
+  if (n >= 100) return "100.0%";
+  if (n > 99.9) return `${Math.min(99.99, Math.floor(n * 100) / 100).toFixed(2)}%`;
+  return `${n.toFixed(1)}%`;
+}
+
 export function formatMetricValue(val, fmt = "string") {
   if (val === null || val === undefined || val === "") return "—";
   const kind = String(fmt || "string").toLowerCase();
@@ -96,8 +108,7 @@ export function formatMetricValue(val, fmt = "string") {
     return Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(val);
   }
   if (kind === "percent") {
-    const n = Number(val);
-    return Number.isFinite(n) ? `${n.toFixed(1)}%` : String(val);
+    return formatSmartPercent(val);
   }
   if (kind === "duration_ms") {
     const n = Number(val);
@@ -175,8 +186,14 @@ export function renderSvgBarChart(data, { xKey = "label", yKey = "value", title 
   const H = 220;
   if (rows.length === 0) return _emptyChartSvg(W, H, "No data for this window");
 
-  const padL = 152;
-  const padR = 54;
+  const formattedVals = rows.map((r) => {
+    const rawVal = Number(r?.[yKey] ?? 0);
+    const val = Number.isFinite(rawVal) ? Math.max(0, rawVal) : 0;
+    return formatMetricValue(val, format);
+  });
+  const maxValChars = Math.max(0, ...formattedVals.map((s) => s.length));
+  const padL = 148;
+  const padR = Math.max(62, Math.min(104, maxValChars * 7 + 16));
   const padT = 16;
   const padB = 16;
   const plotW = W - padL - padR;
@@ -316,8 +333,8 @@ export function renderSvgLineChart(data, { xKey = "day", yKey = "total", title =
     const isFirst = idx === 0;
     const isLast = idx === pts.length - 1;
     const showInterior = !isFirst && !isLast && (idx % labelStep === 0)
-      && (pts[pts.length - 1].x - p.x) >= 54
-      && (p.x - pts[0].x) >= 54;
+      && (pts[pts.length - 1].x - p.x) >= 80
+      && (p.x - pts[0].x) >= 80;
     if (isFirst || isLast || showInterior) {
       const anchor = pts.length === 1 ? "middle" : (isFirst ? "start" : (isLast ? "end" : "middle"));
       const xl = _svgEl("text", {
@@ -333,12 +350,12 @@ export function renderSvgLineChart(data, { xKey = "day", yKey = "total", title =
 
 export function renderSvgDonutChart(data, { labelKey = "label", valueKey = "value", title = "", handleTip = null } = {}) {
   const rows = (Array.isArray(data) ? data : []).filter((r) => Number(r?.[valueKey] ?? 0) > 0);
-  const W = 420;
+  const W = 460;
   const H = 200;
   if (rows.length === 0) return _emptyChartSvg(W, H, "No distribution data");
 
   const total = rows.reduce((acc, r) => acc + Math.max(0, Number(r?.[valueKey] ?? 0)), 0);
-  const cx = 104;
+  const cx = 96;
   const cy = 100;
   const radius = 64;
   const strokeW = 24;
@@ -363,8 +380,8 @@ export function renderSvgDonutChart(data, { labelKey = "label", valueKey = "valu
     const frac = total > 0 ? val / total : 0;
     const segLen = frac * circumference;
     const label = String(r?.[labelKey] ?? "");
-    const pct = (frac * 100).toFixed(1);
-    const tipText = `${label}: ${formatMetricValue(val, "integer")} (${pct}%)`;
+    const pctStr = formatSmartPercent(frac * 100);
+    const tipText = `${label}: ${formatMetricValue(val, "integer")} (${pctStr})`;
     const color = CHART_PALETTE[idx % CHART_PALETTE.length];
 
     const g = _svgEl("g");
@@ -397,19 +414,20 @@ export function renderSvgDonutChart(data, { labelKey = "label", valueKey = "valu
   subTxt.textContent = "TOTAL";
   svg.appendChild(subTxt);
 
-  // Legend on right
+  // Legend on right (includes raw formatted count + smart percent)
   rows.slice(0, 7).forEach((r, idx) => {
     const val = Math.max(0, Number(r?.[valueKey] ?? 0));
-    const pct = total > 0 ? ((val / total) * 100).toFixed(1) : "0.0";
+    const frac = total > 0 ? val / total : 0;
+    const pctStr = formatSmartPercent(frac * 100);
     const ly = 30 + idx * 22;
     const color = CHART_PALETTE[idx % CHART_PALETTE.length];
     svg.appendChild(_svgEl("rect", {
-      x: 206, y: ly - 5, width: 10, height: 10, rx: 2, fill: color
+      x: 186, y: ly - 5, width: 10, height: 10, rx: 2, fill: color
     }));
     const lTxt = _svgEl("text", {
-      x: 222, y: ly + 1, "dominant-baseline": "middle", fill: "var(--text)", "font-size": 11
+      x: 202, y: ly + 1, "dominant-baseline": "middle", fill: "var(--text)", "font-size": 10.5
     });
-    lTxt.textContent = `${_shortLabel(r?.[labelKey] ?? "", 16)} — ${pct}%`;
+    lTxt.textContent = `${_shortLabel(r?.[labelKey] ?? "", 14)} — ${formatMetricValue(val, "integer")} (${pctStr})`;
     svg.appendChild(lTxt);
   });
   return svg;
@@ -440,6 +458,12 @@ export function createReportsViewerModule({ client, bus }) {
   let sortState = { key: "", type: "string", dir: "asc" };
   let runSeq = 0;
   let tooltipEl = null;
+  let mobilePane = "master";
+
+  function syncMobilePaneAttr() {
+    const splitEl = container?.querySelector(".rep-split");
+    if (splitEl) splitEl.dataset.mobilePane = mobilePane;
+  }
 
   function getSelectedReport() {
     return reports.find((r) => r.class_path === selectedClassPath) || null;
@@ -483,7 +507,7 @@ export function createReportsViewerModule({ client, bus }) {
 
     if (listError) {
       const err = _el("div", "", listError);
-      err.style.cssText = "padding:10px;margin:8px;background:var(--status-error-bg);border:1px solid var(--status-error);border-radius:6px;color:var(--status-error);font-size:0.73rem;";
+      err.style.cssText = "padding:10px;margin:8px;background:var(--status-danger-bg);border:1px solid var(--status-danger);border-radius:6px;color:var(--status-danger);font-size:0.73rem;";
       frag.appendChild(err);
       listHost.replaceChildren(frag);
       return;
@@ -542,6 +566,8 @@ export function createReportsViewerModule({ client, bus }) {
         row.appendChild(cp);
 
         row.addEventListener("click", () => {
+          mobilePane = "detail";
+          syncMobilePaneAttr();
           if (selectedClassPath === rep.class_path) return;
           selectedClassPath = rep.class_path;
           sortState = { key: "", type: "string", dir: "asc" };
@@ -584,9 +610,17 @@ export function createReportsViewerModule({ client, bus }) {
     const hdr = _el("div", "flock-sticky-hdr flock-pane-hdr--detail");
     hdr.style.cssText = "margin:0;padding:8px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--border);background:var(--bg-panel);";
     const hLeft = _el("div");
-    hLeft.style.cssText = "display:flex;flex-direction:column;gap:2px;min-width:0;";
+    hLeft.style.cssText = "display:flex;flex-direction:column;gap:2px;flex:1 1 220px;min-width:0;";
     const tRow = _el("div");
     tRow.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+    tRow.appendChild(_iconBtn("arrow-left", "Reports", {
+      className: "btn btn-sm btn-ghost rep-mobile-back-btn",
+      title: "Back to reports list",
+      handleClick: () => {
+        mobilePane = "master";
+        syncMobilePaneAttr();
+      }
+    }));
     const hIco = createSvgIcon("bar-chart-2", { size: 15 });
     if (hIco) tRow.appendChild(hIco);
     const repTitleEl = _el("span", "", rep.title || rep.class_path);
@@ -599,13 +633,13 @@ export function createReportsViewerModule({ client, bus }) {
     hLeft.appendChild(tRow);
     if (rep.description) {
       const desc = _el("div", "", rep.description);
-      desc.style.cssText = "font-size:0.72rem;color:var(--muted);";
+      desc.style.cssText = "font-size:0.72rem;color:var(--muted);word-break:break-word;";
       hLeft.appendChild(desc);
     }
     hdr.appendChild(hLeft);
 
     const actions = _el("div", "rep-actions");
-    actions.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+    actions.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;max-width:100%;";
     if (exportFormats.includes("csv")) {
       actions.appendChild(_iconBtn("download", "Export CSV", {
         className: "btn btn-sm btn-ghost rep-export-csv-btn",
@@ -710,7 +744,7 @@ export function createReportsViewerModule({ client, bus }) {
 
     if (runError) {
       const err = _el("div", "rep-error-banner");
-      err.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--status-error-bg);border:1px solid var(--status-error);border-radius:7px;color:var(--status-error);font-size:0.75rem;";
+      err.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--status-danger-bg);border:1px solid var(--status-danger);border-radius:7px;color:var(--status-danger);font-size:0.75rem;";
       err.appendChild(createSvgIcon("alert-triangle", { size: 14 }));
       err.appendChild(_el("span", "", runError));
       body.appendChild(err);
@@ -731,7 +765,6 @@ export function createReportsViewerModule({ client, bus }) {
       const kpisObj = reportResult.kpis || {};
       if (kpiDefs.length > 0) {
         const kpiGrid = _el("div", "rep-kpi-grid");
-        kpiGrid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:10px;";
         for (const kd of kpiDefs) {
           const card = _el("div", "rep-kpi-card");
           card.style.cssText = "padding:10px 12px;background:var(--bg-surface);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;gap:3px;";
@@ -751,7 +784,6 @@ export function createReportsViewerModule({ client, bus }) {
       const seriesObj = reportResult.series || {};
       if (chartDefs.length > 0) {
         const chartGrid = _el("div", "rep-chart-grid");
-        chartGrid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit, minmax(340px, 1fr));gap:12px;";
         for (const cd of chartDefs) {
           const card = _el("div", "rep-chart-card");
           card.style.cssText = "padding:12px;background:var(--bg-surface);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;gap:8px;";
@@ -788,8 +820,7 @@ export function createReportsViewerModule({ client, bus }) {
         tblCard.appendChild(tHdr);
 
         const sortedRows = sortState.key ? sortReportRows(rawRows, sortState.key, sortState.type, sortState.dir) : rawRows;
-        const tblWrap = _el("div");
-        tblWrap.style.cssText = "overflow-x:auto;";
+        const tblWrap = _el("div", "rep-table-wrap");
         const tbl = _el("table", "data-table");
         const thead = _el("thead");
         const htr = _el("tr");
@@ -886,9 +917,11 @@ export function createReportsViewerModule({ client, bus }) {
       if (!selectedClassPath || !reports.some((r) => r.class_path === selectedClassPath)) {
         const first = reports[0] || null;
         selectedClassPath = first ? first.class_path : "";
+        mobilePane = first ? "detail" : "master";
         reportResult = null;
         if (first) initParamsForReport(first);
       }
+      syncMobilePaneAttr();
     } catch (err) {
       listError = err?.message || "Failed loading available reports.";
       showPortalToast(listError, true);
@@ -917,11 +950,10 @@ export function createReportsViewerModule({ client, bus }) {
     root.appendChild(wsHdr);
 
     const split = _el("div", "rep-split");
-    split.style.cssText = "display:flex;flex:1 1 auto;min-height:0;overflow:hidden;";
+    split.dataset.mobilePane = mobilePane;
 
     // Left Rail
     const rail = _el("aside", "rep-rail");
-    rail.style.cssText = "width:260px;min-width:220px;max-width:300px;display:flex;flex-direction:column;border-right:1px solid var(--border);background:var(--bg-sidebar);min-height:0;";
     const railHdr = _el("div", "flock-sticky-hdr flock-pane-hdr--rail");
     railHdr.style.cssText = "margin:0;padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid var(--border);";
     const railLbl = _el("span", "flock-pane-hdr-label");
@@ -957,7 +989,6 @@ export function createReportsViewerModule({ client, bus }) {
     // Main Pane
     const main = _el("section", "rep-main");
     main.id = "rep-main-pane";
-    main.style.cssText = "flex:1 1 auto;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:var(--bg-canvas);";
 
     // Tooltip
     tooltipEl = _el("div", "rep-svg-tooltip");

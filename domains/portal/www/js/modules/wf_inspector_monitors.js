@@ -4,7 +4,7 @@ import {
   formatDateTime,
   showPortalToast,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500047";
+} from "../crypto_edge.js?v=1796500048";
 import {
   buildEdgeSelectSql,
   buildRuntimeTableSelectSql,
@@ -12,10 +12,10 @@ import {
   projectionFor,
   schemaKey,
   schemaLabel
-} from "../graph_sql_snippets.js?v=1796500047";
-import { buildInferenceTargetOptionsHtml } from "./cognition_workpools.js?v=1796500047";
-import { uiConfirm, uiPrompt, uiToast } from "../ui_chrome.js?v=1796500047";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500047";
+} from "../graph_sql_snippets.js?v=1796500048";
+import { buildInferenceTargetOptionsHtml } from "./cognition_workpools.js?v=1796500048";
+import { uiConfirm, uiPrompt, uiToast } from "../ui_chrome.js?v=1796500048";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500048";
 
 let activeInspectorClient = null;
 
@@ -4202,8 +4202,8 @@ export function createWorkflowApprovalsModule({ client, bus }) {
         return `
         <div class="si-box appr-card" data-aid="${escapeHtml(a.approval_id || "")}" style="border-color:${borderCol};display:flex;flex-direction:column;gap:6px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <b style="font-family:monospace;font-size:0.75rem;color:${isPending ? "var(--status-warn)" : "var(--text)"};display:inline-flex;align-items:center;gap:5px;">${iconSpanHtml("shield-check", { size: 13 })} ${escapeHtml(a.approval_id || a.ticket_id || "Ticket")}</b>
-            <div style="display:flex;align-items:center;gap:6px;">
+            <b style="font-family:monospace;font-size:0.75rem;color:${isPending ? "var(--status-warn)" : "var(--text)"};display:inline-flex;align-items:center;gap:5px;word-break:break-word;min-width:0;">${iconSpanHtml("shield-check", { size: 13 })} ${escapeHtml(a.approval_id || a.ticket_id || "Ticket")}</b>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               ${renderStatusBadge(st, a.executed_at)}
               ${
                 a.run_id
@@ -4220,7 +4220,7 @@ export function createWorkflowApprovalsModule({ client, bus }) {
           </div>
 
           <div style="font-size:0.71rem;color:var(--muted);font-family:monospace;display:flex;align-items:center;flex-wrap:wrap;gap:5px;">
-            <span style="display:inline-flex;align-items:center;gap:4px;">${iconSpanHtml("user", { size: 11 })} ${escapeHtml(requestor)}</span>${extraMetaParts.length ? ` <span>• ${escapeHtml(extraMetaParts.join(" • "))}</span>` : ""} <span>• Run: <code>${escapeHtml(a.run_id || "")}</code></span>
+            <span style="display:inline-flex;align-items:center;gap:4px;">${iconSpanHtml("user", { size: 11 })} ${escapeHtml(requestor)}</span>${extraMetaParts.length ? ` <span>• ${escapeHtml(extraMetaParts.join(" • "))}</span>` : ""} <span style="word-break:break-word;">• Run: <code>${escapeHtml(a.run_id || "")}</code></span>
           </div>
 
           <div style="padding:6px 8px;border-radius:6px;background:var(--bg-subtle);border:1px solid var(--border);display:flex;flex-direction:column;gap:4px;">
@@ -4242,7 +4242,7 @@ export function createWorkflowApprovalsModule({ client, bus }) {
           ${
             isPending && client.role === "admin"
               ? `
-            <div style="display:flex;gap:6px;margin-top:2px;">
+            <div style="display:flex;gap:6px;margin-top:2px;flex-wrap:wrap;">
               <button class="btn btn-sm hitl-q-btn" data-aid="${escapeHtml(a.approval_id)}" data-rid="${escapeHtml(a.run_id)}" data-dec="approved" style="background:var(--status-success);">✓ Authorize</button>
               <button class="btn btn-sm btn-ghost hitl-q-btn" data-aid="${escapeHtml(a.approval_id)}" data-rid="${escapeHtml(a.run_id)}" data-dec="rejected" style="color:var(--status-danger);border-color:var(--status-danger);">✕ Reject</button>
             </div>

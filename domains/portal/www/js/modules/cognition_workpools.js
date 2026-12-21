@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // FlockV Portal Modules: Named Cognitive Workpools (ui.cognition.workpool_list + ui.cognition.workpool_editor)
 
-import { escapeHtml, showPortalToast, unwrapClientOrThrow } from "../crypto_edge.js?v=1796500047";
-import { uiConfirm } from "../ui_chrome.js?v=1796500047";
-import { iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500047";
+import { escapeHtml, showPortalToast, unwrapClientOrThrow } from "../crypto_edge.js?v=1796500048";
+import { uiConfirm } from "../ui_chrome.js?v=1796500048";
+import { iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500048";
 
 export const WORKPOOL_ID_RE = /^[a-z][a-z0-9_-]{0,47}$/;
 const CLOUD_BACKENDS = new Set(["openai_api", "anthropic_api", "gemini_api"]);
