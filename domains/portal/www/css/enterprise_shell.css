@@ -1800,3 +1800,47 @@ select option {
     grid-auto-rows: minmax(220px, 1fr);
   }
 }
+
+@media print {
+  .ent-sidebar,
+  .ent-sidebar-backdrop,
+  .ent-topbar,
+  .ent-drawer,
+  .ent-wingman-drawer,
+  .flock-ws-only-hdr,
+  .rep-rail,
+  .rep-filter-bar,
+  .rep-actions,
+  .rep-svg-tooltip {
+    display: none !important;
+  }
+  html,
+  body,
+  .ent-shell,
+  .ent-main,
+  .ent-stage,
+  .rep-shell,
+  .rep-split,
+  .rep-main,
+  .rep-body {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .rep-kpi-card,
+  .rep-chart-card,
+  .rep-table-card {
+    break-inside: avoid;
+    background: #ffffff !important;
+    border-color: #d1d5db !important;
+    margin-bottom: 10px;
+  }
+  .data-table th {
+    background: #f3f4f6 !important;
+    color: #111827 !important;
+  }
+}

@@ -8,20 +8,20 @@ import {
   createClassExplorerModule,
   createSanctuaryWingmanModule,
   createPackageManagerModule
-} from "./modules/core_rooms_admin.js?v=1796500044";
+} from "./modules/core_rooms_admin.js?v=1796500047";
 import {
   createRoomArtifactsModule,
   createFileExplorerModule,
   createRoomModerationModule,
   createContextAnchorsModule
-} from "./modules/group_a_rooms_files.js?v=1796500044";
+} from "./modules/group_a_rooms_files.js?v=1796500047";
 import {
   createWorkflowDirectoryModule,
   createWorkflowDagCanvasModule,
   createWorkflowStepInspectorModule,
   createWorkflowRunMonitorModule,
   createWorkflowApprovalsModule
-} from "./modules/group_b_workflows.js?v=1796500044";
+} from "./modules/group_b_workflows.js?v=1796500047";
 import {
   createIdentityDirectoryModule,
   createPersonaVisualCardModule,
@@ -32,30 +32,31 @@ import {
   createCognitiveProfileEditorModule,
   createSkillListModule,
   createSkillEditorModule
-} from "./modules/group_c_identity_cognition.js?v=1796500044";
+} from "./modules/group_c_identity_cognition.js?v=1796500047";
 import {
   createCognitiveEngineListModule,
   createCognitiveEngineEditorModule
-} from "./modules/cognition_engines.js?v=1796500044";
+} from "./modules/cognition_engines.js?v=1796500047";
 import {
   createWorkpoolListModule,
   createWorkpoolEditorModule
-} from "./modules/cognition_workpools.js?v=1796500044";
+} from "./modules/cognition_workpools.js?v=1796500047";
 import {
   createHypervisorMonitorModule,
   createTopologyRingsModule,
   createSystemLogsModule
-} from "./modules/group_d_system_ops.js?v=1796500044";
-import { createDataGraphExplorerModule } from "./modules/data_graph_explorer.js?v=1796500044";
-import { createPromptSimulatorModule } from "./modules/prompt_simulator.js?v=1796500044";
+} from "./modules/group_d_system_ops.js?v=1796500047";
+import { createDataGraphExplorerModule } from "./modules/data_graph_explorer.js?v=1796500047";
+import { createPromptSimulatorModule } from "./modules/prompt_simulator.js?v=1796500047";
 import {
   createTrackerListModule,
   createTrackerDetailModule
-} from "./modules/tracker_board.js?v=1796500044";
+} from "./modules/tracker_board.js?v=1796500047";
 import {
   createSdlcJobsModule,
   createSdlcDetailModule
-} from "./modules/sdlc_studio.js?v=1796500044";
+} from "./modules/sdlc_studio.js?v=1796500047";
+import { createReportsViewerModule } from "./modules/reports_viewer.js?v=1796500047";
 
 export const PORTAL_MODULES = [
   ["ui.room.list", "flock.rooms_list", createRoomsListModule],
@@ -94,7 +95,8 @@ export const PORTAL_MODULES = [
   ["ui.tracker.list", "flock.tracker_list", createTrackerListModule],
   ["ui.tracker.detail", "flock.tracker_detail", createTrackerDetailModule],
   ["ui.sdlc.jobs", "flock.sdlc_jobs", createSdlcJobsModule],
-  ["ui.sdlc.detail", "flock.sdlc_detail", createSdlcDetailModule]
+  ["ui.sdlc.detail", "flock.sdlc_detail", createSdlcDetailModule],
+  ["ui.system.reports", "flock.reports_viewer", createReportsViewerModule]
 ];
 
 export function registerAllPortalModules(targetManager) {

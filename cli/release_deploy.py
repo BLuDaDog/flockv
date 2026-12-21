@@ -932,7 +932,7 @@ def make_schema_ddl_idempotent(raw_ddl: str) -> str:
             "'portal'::text, 'ui_module'::text, 'persona'::text, 'user'::text, 'role'::text, "
             "'cognitive_engine'::text, 'cognitive_profile'::text, 'workpool'::text, 'skill'::text, "
             "'surface'::text, 'room'::text, 'entity'::text, "
-            "'context_anchor'::text, 'worker'::text, 'artifact'::text, 'endpoint'::text, 'setting'::text, 'mode'::text"
+            "'context_anchor'::text, 'worker'::text, 'artifact'::text, 'endpoint'::text, 'setting'::text, 'mode'::text, 'report'::text"
             "])));\n"
             "EXCEPTION WHEN duplicate_object THEN NULL;\n"
             "END $flock_ddl$;\n"

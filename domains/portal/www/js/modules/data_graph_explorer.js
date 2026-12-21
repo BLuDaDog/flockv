@@ -8,8 +8,8 @@ import {
   hasCapability,
   unwrapClientOrThrow,
   showPortalToast
-} from "../crypto_edge.js?v=1796500044";
-import { createSvgIcon } from "../svg_icons.js?v=1796500044";
+} from "../crypto_edge.js?v=1796500047";
+import { createSvgIcon } from "../svg_icons.js?v=1796500047";
 
 function makeEl(tag, opts = {}, children = []) {
   const el = document.createElement(tag);

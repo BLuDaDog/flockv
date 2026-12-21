@@ -17,6 +17,8 @@ Strict security invariants:
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import html
 from html.parser import HTMLParser
 import importlib.util
@@ -41,6 +43,7 @@ from sdk.exceptions import (
     DriverConnectionError,
     DriverError,
     InvalidParamsError,
+    SealedPackIntegrityError,
     SecurityCapabilityError,
 )
 
@@ -1341,5 +1344,161 @@ async def fetch_public_url(
         if isinstance(exc, (PublicFetchError, SecurityCapabilityError, DriverConnectionError, DriverError)):
             raise
         raise DriverError(f"Public URL fetch error for '{current_url}': {exc}") from exc
+    finally:
+        await resolver.close()
+
+
+_HEX_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+async def fetch_public_json_https(
+    *,
+    url: str,
+    max_bytes: int,
+    max_redirects: int,
+    timeout_sec: float,
+    user_agent: str,
+    expected_sha256: Optional[str] = None,
+    accept_text_plain_json: bool = True,
+) -> dict[str, Any]:
+    """
+    Executes an SSRF-hardened, HTTPS-only (port 443), pinned-DNS GET request for static
+    pack registry indexes and .flock.json bundles. Fails closed on size overflow,
+    non-JSON responses, and SHA-256 mismatch (never truncates).
+    """
+    if not isinstance(url, str) or not url.strip():
+        raise InvalidParamsError("[1004] Parameter 'url' must be a non-empty https:// URL.")
+    if not isinstance(user_agent, str) or not user_agent.strip():
+        raise InvalidParamsError("[1004] Parameter 'user_agent' must be a non-empty string.")
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1024 or max_bytes > 15_000_000:
+        raise InvalidParamsError("[1004] Parameter 'max_bytes' must be an integer between 1024 and 15000000.")
+    if isinstance(max_redirects, bool) or not isinstance(max_redirects, int) or max_redirects < 0 or max_redirects > 5:
+        raise InvalidParamsError("[1004] Parameter 'max_redirects' must be an integer between 0 and 5.")
+    try:
+        eff_timeout = float(timeout_sec)
+    except (TypeError, ValueError) as exc:
+        raise InvalidParamsError("[1004] Parameter 'timeout_sec' must be numeric.") from exc
+    if eff_timeout < 1.0 or eff_timeout > 120.0:
+        raise InvalidParamsError("[1004] Parameter 'timeout_sec' must be between 1.0 and 120.0.")
+
+    exp_digest: Optional[str] = None
+    if expected_sha256 is not None:
+        raw_exp = str(expected_sha256).strip()
+        if not _HEX_SHA256_RE.fullmatch(raw_exp):
+            raise InvalidParamsError("[1004] expected_sha256 must be a 64-character hex SHA-256 digest.")
+        exp_digest = raw_exp.lower()
+
+    allowed_cts = frozenset({"application/json", "text/plain"} if accept_text_plain_json else {"application/json"})
+    resolver = PinnedPublicResolver()
+    connector = aiohttp.TCPConnector(resolver=resolver, limit=4)
+    loop = asyncio.get_running_loop()
+
+    current_url = url.strip()
+    hops = 0
+
+    try:
+        async with aiohttp.ClientSession(
+            connector=connector,
+            trust_env=False,
+            headers={
+                "User-Agent": user_agent.strip(),
+                "Accept": "application/json, text/plain;q=0.5" if accept_text_plain_json else "application/json",
+                "Accept-Encoding": _supported_accept_encoding(),
+            },
+        ) as session:
+            while True:
+                parsed, hostname, port = validate_public_url(current_url, [])
+                if parsed.scheme.lower() != "https" or port != 443:
+                    raise SecurityCapabilityError(
+                        "[2000] Pack registry fetch requires https:// on port 443."
+                    )
+                entries = await loop.run_in_executor(None, resolve_and_pin_public_ips, hostname, port)
+                resolver.pin(hostname, port, entries)
+
+                async with session.get(
+                    current_url,
+                    allow_redirects=False,
+                    timeout=aiohttp.ClientTimeout(total=eff_timeout),
+                ) as resp:
+                    if resp.status in REDIRECT_STATUS_CODES:
+                        loc = str(resp.headers.get("Location") or "").strip()
+                        if not loc:
+                            raise DriverConnectionError(
+                                f"Pack registry redirect HTTP {resp.status} missing Location header."
+                            )
+                        hops += 1
+                        if hops > max_redirects:
+                            raise DriverConnectionError(
+                                f"Pack registry URL exceeded max_redirects ({max_redirects})."
+                            )
+                        next_url = urllib.parse.urljoin(current_url, loc)
+                        next_parts = urllib.parse.urlsplit(next_url)
+                        if (next_parts.scheme or "").lower() != "https":
+                            raise SecurityCapabilityError(
+                                "[2000] Pack registry redirect to non-https scheme rejected."
+                            )
+                        current_url = next_url
+                        continue
+
+                    if resp.status < 200 or resp.status >= 300:
+                        raise DriverConnectionError(
+                            f"Pack registry upstream returned HTTP {resp.status}."
+                        )
+
+                    ct = _infer_content_type(str(resp.headers.get("Content-Type") or ""), current_url)
+                    if ct not in allowed_cts:
+                        raise PublicFetchError(
+                            f"Unsupported pack registry content_type '{ct or 'unknown'}' (allowed: {sorted(allowed_cts)})."
+                        )
+
+                    chunks: list[bytes] = []
+                    total_read = 0
+                    async for chunk in resp.content.iter_chunked(65536):
+                        if not chunk:
+                            continue
+                        if total_read + len(chunk) > max_bytes:
+                            raise InvalidParamsError(
+                                f"[1004] Pack registry payload exceeded max_bytes ({max_bytes})."
+                            )
+                        chunks.append(chunk)
+                        total_read += len(chunk)
+                    raw_bytes = b"".join(chunks)
+                    if not raw_bytes:
+                        raise InvalidParamsError("[1004] Pack registry upstream returned an empty response body.")
+
+                    actual_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+                    if exp_digest is not None and not hmac.compare_digest(actual_sha256, exp_digest):
+                        raise SealedPackIntegrityError(
+                            f"[1005] Pack bundle SHA-256 mismatch (expected {exp_digest[:16]}..., got {actual_sha256[:16]}...)."
+                        )
+
+                    try:
+                        decoded = raw_bytes.decode("utf-8")
+                    except UnicodeDecodeError as exc:
+                        raise InvalidParamsError(f"[1004] Pack registry payload is not valid UTF-8: {exc}") from exc
+                    try:
+                        payload = json.loads(decoded)
+                    except json.JSONDecodeError as exc:
+                        raise InvalidParamsError(f"[1004] Pack registry payload is not valid JSON: {exc}") from exc
+                    if not isinstance(payload, dict):
+                        raise InvalidParamsError("[1004] Pack registry JSON payload must be an object.")
+
+                    return {
+                        "final_url": current_url,
+                        "host": hostname,
+                        "sha256": actual_sha256,
+                        "bytes_downloaded": len(raw_bytes),
+                        "redirect_hops": hops,
+                        "payload": payload,
+                    }
+    except aiohttp.ClientError as exc:
+        raise DriverConnectionError(f"Pack registry fetch failed for '{current_url}': {exc}") from exc
+    except Exception as exc:
+        if isinstance(
+            exc,
+            (PublicFetchError, SecurityCapabilityError, DriverConnectionError, DriverError, InvalidParamsError, SealedPackIntegrityError),
+        ):
+            raise
+        raise DriverError(f"Pack registry fetch error for '{current_url}': {exc}") from exc
     finally:
         await resolver.close()

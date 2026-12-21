@@ -43,6 +43,7 @@ from sdk.exceptions import CapabilityDeniedException, InvalidParamsError, Sealed
 NODE_DIGEST_PREFIX = b"flockv-pack-node-v1\x00"
 MANIFEST_DIGEST_PREFIX = b"flockv-pack-manifest-v1\x00"
 MANIFEST_VERSION = "1.0"
+FLOCK_CORE_VERSION = "0.13.0"
 
 CORE_DENIED_DOMAINS = frozenset(
     {
@@ -450,6 +451,149 @@ def validate_publisher_entry(
             f"[1003] Publisher '{pub_id}/{key_id}' SPKI length invalid ({len(spki_der)} != {MLDSA87_SPKI_BYTES})."
         )
     return spki_der
+
+
+def _format_spki_fingerprint(spki_der: bytes) -> tuple[str, str]:
+    sha = hashlib.sha256(spki_der).hexdigest()
+    short = sha[:16]
+    return ":".join(short[i:i + 4] for i in range(0, 16, 4)), short
+
+
+def inspect_publisher_trust_store(
+    trust_file_path: Optional[str | Path] = None,
+    *,
+    now_utc: Optional[datetime.datetime] = None,
+) -> dict[str, Any]:
+    """
+    Read-only inspection of pack_publishers.json with per-entry validity evaluation
+    and truncated SHA-256 SPKI fingerprints (never mutates disk, safe under :ro mount).
+    """
+    p, trust_sha, entries = load_publisher_trust_store(trust_file_path)
+    items: list[dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            items.append({
+                "publisher_id": "",
+                "key_id": "",
+                "suite": "",
+                "allowed_prefixes": [],
+                "not_after": "",
+                "revoked": False,
+                "spki_fingerprint": "",
+                "spki_sha256_prefix": "",
+                "spki_bytes": 0,
+                "status": "invalid",
+                "status_reason": "[1003] Publisher trust entry must be a JSON object.",
+            })
+            continue
+        pub_id = str(entry.get("publisher_id") or "").strip()
+        key_id = str(entry.get("key_id") or "").strip()
+        suite = str(entry.get("suite") or "").strip()
+        raw_prefixes = entry.get("allowed_prefixes")
+        allowed_prefixes = [str(x).strip() for x in raw_prefixes if str(x or "").strip()] if isinstance(raw_prefixes, list) else []
+        not_after = str(entry.get("not_after") or "").strip()
+        revoked = entry.get("revoked") is True
+        spki_fp = ""
+        spki_prefix = ""
+        spki_bytes = 0
+        b64 = str(entry.get("public_key_spki_b64") or "").strip()
+        if b64:
+            try:
+                spki_der = base64.b64decode(b64, validate=True)
+                spki_bytes = len(spki_der)
+                spki_fp, spki_prefix = _format_spki_fingerprint(spki_der)
+            except Exception:
+                spki_fp = ""
+                spki_prefix = ""
+                spki_bytes = 0
+
+        if revoked:
+            status = "revoked"
+            status_reason = "Key is revoked."
+        else:
+            try:
+                validate_publisher_entry(entry, now_utc=now_utc)
+                status = "active"
+                status_reason = ""
+            except Exception as exc:
+                reason = str(exc)
+                status = "expired" if "expired" in reason.lower() else "invalid"
+                status_reason = reason
+
+        items.append({
+            "publisher_id": pub_id,
+            "key_id": key_id,
+            "suite": suite,
+            "allowed_prefixes": allowed_prefixes,
+            "not_after": not_after,
+            "revoked": revoked,
+            "spki_fingerprint": spki_fp,
+            "spki_sha256_prefix": spki_prefix,
+            "spki_bytes": spki_bytes,
+            "status": status,
+            "status_reason": status_reason,
+        })
+
+    return {
+        "trust_path": str(p),
+        "trust_sha256": trust_sha,
+        "read_only_enforced": True,
+        "publisher_count": len(items),
+        "active_count": sum(1 for x in items if x["status"] == "active"),
+        "publishers": items,
+    }
+
+
+def _write_trust_store_in_place(path: Path, payload: dict[str, Any]) -> str:
+    """
+    Validate and write pack_publishers.json strictly in-place (preserving inode) so
+    single-file :ro bind mounts inside running containers observe updates immediately.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("publishers"), list):
+        raise InvalidParamsError("[1004] Trust store payload must be an object containing a 'publishers' list.")
+    serialized = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    reparsed = json.loads(serialized)
+    if not isinstance(reparsed, dict) or not isinstance(reparsed.get("publishers"), list):
+        raise InvalidParamsError("[1004] Serialized trust store failed round-trip validation.")
+    raw = serialized.encode("utf-8")
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and path.is_dir():
+        raise InvalidParamsError(f"[1004] Trust store path is a directory: {path}")
+    fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.lseek(fd, 0, os.SEEK_SET)
+        written = 0
+        while written < len(raw):
+            written += os.write(fd, raw[written:])
+        os.ftruncate(fd, len(raw))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _read_spki_b64_from_file(pub_file: Path) -> str:
+    if not pub_file.is_file():
+        raise InvalidParamsError(f"[1004] Publisher SPKI file not found: {pub_file}")
+    raw = pub_file.read_bytes()
+    if pub_file.suffix.lower() == ".b64":
+        text = raw.decode("ascii").strip()
+        spki_der = base64.b64decode(text, validate=True)
+        return base64.b64encode(spki_der).decode("ascii")
+    if len(raw) == MLDSA87_SPKI_BYTES:
+        return base64.b64encode(raw).decode("ascii")
+    try:
+        text = raw.decode("ascii").strip()
+        spki_der = base64.b64decode(text, validate=True)
+        if len(spki_der) == MLDSA87_SPKI_BYTES:
+            return base64.b64encode(spki_der).decode("ascii")
+    except Exception:
+        pass
+    raise CapabilityDeniedException(
+        f"[1003] Publisher SPKI file '{pub_file}' must contain a {MLDSA87_SPKI_BYTES}-byte ML-DSA-87 SPKI DER or base64 encoding."
+    )
 
 
 def _class_path_allowed_for_prefixes(cp: str, kind: str, prefixes: list[str]) -> bool:
@@ -1030,6 +1174,81 @@ def _cmd_verify(args: argparse.Namespace) -> None:
     )
 
 
+def _cmd_trust_list(args: argparse.Namespace) -> None:
+    info = inspect_publisher_trust_store(trust_file_path=args.trust_file)
+    if args.json_out:
+        print(json.dumps(info, indent=2, ensure_ascii=False))
+        return
+    print(f"Trust store: {info['trust_path']} (sha256={info['trust_sha256'][:16]}..., active={info['active_count']}/{info['publisher_count']})")
+    if not info["publishers"]:
+        print("  (no trusted publishers configured)")
+        return
+    for item in info["publishers"]:
+        prefixes = ", ".join(item["allowed_prefixes"]) or "-"
+        fp = item["spki_fingerprint"] or "invalid"
+        print(
+            f"  - {item['publisher_id']}/{item['key_id']} "
+            f"[{item['status']}] prefixes=[{prefixes}] not_after={item['not_after']} fp={fp}"
+        )
+
+
+def _cmd_trust_add(args: argparse.Namespace) -> None:
+    pub_id = str(args.publisher_id or "").strip()
+    key_id = str(args.key_id or "").strip()
+    if not _PUBLISHER_ID_RE.fullmatch(pub_id):
+        raise InvalidParamsError(f"[1004] Invalid publisher_id '{pub_id}'.")
+    if not key_id:
+        raise InvalidParamsError("[1004] Non-empty --key-id is required.")
+    prefixes = [str(p or "").strip() for p in (args.prefix or []) if str(p or "").strip()]
+    if not prefixes:
+        raise InvalidParamsError("[1004] At least one --prefix is required.")
+    spki_b64 = _read_spki_b64_from_file(Path(args.pub_file))
+    entry = {
+        "publisher_id": pub_id,
+        "key_id": key_id,
+        "suite": SUITE_MLDSA87,
+        "public_key_spki_b64": spki_b64,
+        "allowed_prefixes": prefixes,
+        "not_after": str(args.not_after or "").strip(),
+        "revoked": False,
+    }
+    spki_der = validate_publisher_entry(entry)
+    trust_path = resolve_pack_publishers_path(args.trust_file)
+    if trust_path.is_file():
+        _, _, existing_entries = load_publisher_trust_store(trust_path)
+        publishers = list(existing_entries)
+    else:
+        publishers = []
+    for cur in publishers:
+        if isinstance(cur, dict) and str(cur.get("publisher_id") or "").strip() == pub_id and str(cur.get("key_id") or "").strip() == key_id:
+            raise InvalidParamsError(f"[1004] Publisher key '{pub_id}/{key_id}' already exists in trust store.")
+    publishers.append(entry)
+    new_sha = _write_trust_store_in_place(trust_path, {"publishers": publishers})
+    fp, _ = _format_spki_fingerprint(spki_der)
+    clear_manifest_verify_cache()
+    print(f"[✓] Trusted publisher '{pub_id}/{key_id}' (prefixes={prefixes}, fp={fp}, store_sha={new_sha[:16]}...) -> {trust_path}")
+
+
+def _cmd_trust_revoke(args: argparse.Namespace) -> None:
+    pub_id = str(args.publisher_id or "").strip()
+    key_id = str(args.key_id or "").strip()
+    if not pub_id or not key_id:
+        raise InvalidParamsError("[1004] Both --publisher-id and --key-id are required.")
+    trust_path, _, existing_entries = load_publisher_trust_store(args.trust_file)
+    publishers = [copy.deepcopy(x) for x in existing_entries]
+    found = False
+    for cur in publishers:
+        if isinstance(cur, dict) and str(cur.get("publisher_id") or "").strip() == pub_id and str(cur.get("key_id") or "").strip() == key_id:
+            cur["revoked"] = True
+            found = True
+            break
+    if not found:
+        raise InvalidParamsError(f"[1004] Publisher key '{pub_id}/{key_id}' not found in trust store '{trust_path}'.")
+    new_sha = _write_trust_store_in_place(trust_path, {"publishers": publishers})
+    clear_manifest_verify_cache()
+    print(f"[✓] Revoked publisher key '{pub_id}/{key_id}' (store_sha={new_sha[:16]}...) -> {trust_path}")
+
+
 def cli_main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(prog="fos pack", description="FlockV Commercial Pack Sealing & Verification CLI")
     sub = parser.add_subparsers(dest="pack_cmd", required=True)
@@ -1056,6 +1275,26 @@ def cli_main(argv: list[str]) -> None:
     p_ver.add_argument("--in", dest="in_file", required=True, help="Input sealed bundle JSON file")
     p_ver.add_argument("--trust-file", default=None, help="Override path to pack_publishers.json")
 
+    p_trust = sub.add_parser("trust", help="Inspect or manage host-side publisher trust store (in-place 0600)")
+    trust_sub = p_trust.add_subparsers(dest="trust_cmd", required=True)
+
+    p_tlist = trust_sub.add_parser("list", help="List trusted publisher entries and SPKI fingerprints")
+    p_tlist.add_argument("--trust-file", default=None, help="Override path to pack_publishers.json")
+    p_tlist.add_argument("--json", dest="json_out", action="store_true", help="Emit JSON output")
+
+    p_tadd = trust_sub.add_parser("add", help="Add an ML-DSA-87 publisher public key (in-place write)")
+    p_tadd.add_argument("--publisher-id", required=True, help="Publisher identifier")
+    p_tadd.add_argument("--key-id", required=True, help="Publisher key identifier")
+    p_tadd.add_argument("--pub-file", required=True, help="Path to ML-DSA-87 SPKI DER or .b64 public key")
+    p_tadd.add_argument("--prefix", action="append", required=True, help="Allowed dot-terminated namespace prefix (repeatable)")
+    p_tadd.add_argument("--not-after", required=True, help="UTC ISO expiration timestamp (e.g. 2028-01-01T00:00:00Z)")
+    p_tadd.add_argument("--trust-file", default=None, help="Override path to pack_publishers.json")
+
+    p_trev = trust_sub.add_parser("revoke", help="Revoke a trusted publisher key (in-place write)")
+    p_trev.add_argument("--publisher-id", required=True, help="Publisher identifier")
+    p_trev.add_argument("--key-id", required=True, help="Publisher key identifier")
+    p_trev.add_argument("--trust-file", default=None, help="Override path to pack_publishers.json")
+
     args = parser.parse_args(argv)
     if args.pack_cmd == "keygen":
         _cmd_keygen(args)
@@ -1063,6 +1302,13 @@ def cli_main(argv: list[str]) -> None:
         _cmd_seal(args)
     elif args.pack_cmd == "verify":
         _cmd_verify(args)
+    elif args.pack_cmd == "trust":
+        if args.trust_cmd == "list":
+            _cmd_trust_list(args)
+        elif args.trust_cmd == "add":
+            _cmd_trust_add(args)
+        elif args.trust_cmd == "revoke":
+            _cmd_trust_revoke(args)
 
 
 if __name__ == "__main__":

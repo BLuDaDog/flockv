@@ -2,8 +2,8 @@
 // FlockV Enterprise Business Portal Shell & Catalog-Driven Capability Router
 // Pure DOM element construction with createElementNS SVGs.
 
-import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500044";
-import { createSvgIcon } from "./svg_icons.js?v=1796500044";
+import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500047";
+import { createSvgIcon } from "./svg_icons.js?v=1796500047";
 
 export const PAGE_DESCRIPTIONS = Object.freeze({
   rooms: "Real-time rooms, direct messages, persona turns, and collaborative artifacts.",
@@ -14,6 +14,7 @@ export const PAGE_DESCRIPTIONS = Object.freeze({
   runs: "Execution audit log, step traces, and status history for workflow runs.",
   sdlc: "Autonomous workflow synthesis jobs, spec drafts, and verifier reports.",
   data_explorer: "Query entity schemas, structured records, semantic vectors, and graph edges.",
+  reports: "Declarative operational reports, pure-SVG charts, and CSV/JSON/print exports across Core and installed packs.",
   class_explorer: "Inspect and manage catalog nodes, classes, settings, modes, and inheritance.",
   personas: "Human users, AI personas, roles, external IDs, and persona cadence traits.",
   workpools: "Named routing pools that group text-generation engines with failover policies.",

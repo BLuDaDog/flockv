@@ -15,7 +15,7 @@ import {
   unwrapClientOrThrow,
   unwrapEdgeMutation,
   unwrapEdgeResult
-} from "../crypto_edge.js?v=1796500044";
+} from "../crypto_edge.js?v=1796500047";
 import {
   buildGraphCallStep,
   buildRuntimeTableSelectSql,
@@ -25,28 +25,28 @@ import {
   schemaFromNode,
   schemaKey,
   schemaLabel
-} from "../graph_sql_snippets.js?v=1796500044";
-import { openLargeTextEditorModal } from "./wf_inspector_monitors.js?v=1796500044";
+} from "../graph_sql_snippets.js?v=1796500047";
+import { openLargeTextEditorModal } from "./wf_inspector_monitors.js?v=1796500047";
 import {
   buildInferenceTargetGroups,
   buildInferenceTargetOptionsHtml,
   isInferenceRoutingSetting
-} from "./cognition_workpools.js?v=1796500044";
+} from "./cognition_workpools.js?v=1796500047";
 import {
   attachUniversalExpandButton,
   createPackSealBadgeEl,
   isPackNodeSealed,
   uiConfirm,
   uiToast
-} from "../ui_chrome.js?v=1796500044";
-import { createSvgIcon, hydrateSvgIcons, iconSpanHtml, SVG_ICON_PATHS } from "../svg_icons.js?v=1796500044";
+} from "../ui_chrome.js?v=1796500047";
+import { createSvgIcon, hydrateSvgIcons, iconSpanHtml, SVG_ICON_PATHS } from "../svg_icons.js?v=1796500047";
 
 export { unwrapEdgeMutation, unwrapEdgeResult };
 
 const KIND_ICONS = {
   instance: "🦅", domain: "🌐", class: "📁", portal: "🚪", workflow: "⚙️", entity: "📦", setting: "🎚️", mode: "🎛️", persona: "🤖",
   user: "🧑", role: "🛡️", cognitive_engine: "⚡", cognitive_profile: "🧠", workpool: "🔀", skill: "🛠️", room: "💬", artifact: "🗂️", context_anchor: "📌",
-  ui_module: "🧩", surface: "🔌", substrate: "🧱", worker: "🔧", endpoint: "🔌"
+  ui_module: "🧩", surface: "🔌", substrate: "🧱", worker: "🔧", endpoint: "🔌", report: "📊"
 };
 const KIND_SVG_ICONS = {
   instance: "network",
@@ -71,7 +71,8 @@ const KIND_SVG_ICONS = {
   surface: "plug",
   substrate: "database",
   worker: "server",
-  endpoint: "plug"
+  endpoint: "plug",
+  report: "bar-chart-2"
 };
 function kindIconHtml(kind, size = 12) {
   return iconSpanHtml(KIND_SVG_ICONS[kind] || "box", { size });
@@ -95,7 +96,7 @@ function readCssToken(name, fallbackHex) {
   } catch { /* SSR / headless mock fallback */ }
   return fallbackHex;
 }
-const KIND_ORDER = ["domain", "class", "portal", "workflow", "entity", "setting", "mode", "persona", "user", "role", "cognitive_engine", "cognitive_profile", "workpool", "skill", "room", "artifact", "context_anchor", "ui_module", "surface", "substrate", "worker", "endpoint"];
+const KIND_ORDER = ["domain", "class", "portal", "workflow", "report", "entity", "setting", "mode", "persona", "user", "role", "cognitive_engine", "cognitive_profile", "workpool", "skill", "room", "artifact", "context_anchor", "ui_module", "surface", "substrate", "worker", "endpoint"];
 
 export function getStarterDataTemplate(kind, nodesSource = null) {
   const k = String(kind || "").trim().toLowerCase();
@@ -1007,7 +1008,8 @@ const KIND_PLURALS = {
   surface: "Surfaces",
   portal: "Portals",
   class: "Classes",
-  domain: "Domains"
+  domain: "Domains",
+  report: "Reports"
 };
 
 function renderTypedSettingControlHtml(row, currentVal, cls, cp, disabled = false, inferenceCatalog = null) {

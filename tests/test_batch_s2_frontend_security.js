@@ -193,6 +193,8 @@ describe('Batch S2 Frontend XSS, CSP, Media Validation & Polish #2', () => {
       'domains/portal/www/js/enterprise_shell.js',
       'domains/portal/www/js/enterprise_boot.js',
       'domains/portal/www/js/ui_chrome.js',
+      'domains/portal/www/js/modules/package_manager_tabs.js',
+      'domains/portal/www/js/modules/reports_viewer.js',
     ];
     for (const rel of pureDomShellFiles) {
       const src = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
@@ -201,6 +203,15 @@ describe('Batch S2 Frontend XSS, CSP, Media Validation & Polish #2', () => {
       assert.equal(/\bon(?:click|change|input|submit|dragover|drop)\s*=(?!=)/i.test(src), false, `${rel}: must not contain inline on* handlers`);
       assert.equal(/\b(?:alert|confirm|prompt)\s*\(/.test(src), false, `${rel}: must not call native alert/confirm/prompt`);
     }
+
+    const coreAdminSrc = fs.readFileSync(path.join(REPO_ROOT, 'domains/portal/www/js/modules/core_rooms_admin.js'), 'utf8');
+    const pmStart = coreAdminSrc.indexOf('export function createPackageManagerModule(');
+    const pmEnd = coreAdminSrc.indexOf('export function initGlobalShellSearch(', pmStart);
+    assert.ok(pmStart > 0 && pmEnd > pmStart, 'createPackageManagerModule slice must exist');
+    const pmSlice = coreAdminSrc.slice(pmStart, pmEnd);
+    assert.equal(pmSlice.includes('.innerHTML') || pmSlice.includes('.outerHTML'), false, 'createPackageManagerModule must be pure DOM (zero innerHTML/outerHTML)');
+    assert.equal(pmSlice.includes('data:image/svg+xml'), false, 'createPackageManagerModule must contain zero data:image/svg+xml URIs');
+    assert.equal(/\b(?:alert|confirm|prompt)\s*\(/.test(pmSlice), false, 'createPackageManagerModule must not call native alert/confirm/prompt');
 
     for (const rel of ['domains/household/www/credits/app.js', 'domains/household/www/calendar/app.js']) {
       const js = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');

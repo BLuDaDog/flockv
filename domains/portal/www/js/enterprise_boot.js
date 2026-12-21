@@ -8,22 +8,22 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "./crypto_edge.js?v=1796500044";
-import { EventBus } from "./workspace_manager.js?v=1796500044";
-import { EnterpriseShellManager } from "./enterprise_shell.js?v=1796500044";
-import { registerAllPortalModules } from "./module_registry.js?v=1796500044";
-import { createFlockBrandMarkSvg, createSvgIcon } from "./svg_icons.js?v=1796500044";
-import { uiAlert, uiConfirm } from "./ui_chrome.js?v=1796500044";
+} from "./crypto_edge.js?v=1796500047";
+import { EventBus } from "./workspace_manager.js?v=1796500047";
+import { EnterpriseShellManager } from "./enterprise_shell.js?v=1796500047";
+import { registerAllPortalModules } from "./module_registry.js?v=1796500047";
+import { createFlockBrandMarkSvg, createSvgIcon } from "./svg_icons.js?v=1796500047";
+import { uiAlert, uiConfirm } from "./ui_chrome.js?v=1796500047";
 import {
   initGlobalShellSearch,
   initRoomStreamWebSocket,
   refreshPendingApprovals
-} from "./modules/core_rooms_admin.js?v=1796500044";
-import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500044";
+} from "./modules/core_rooms_admin.js?v=1796500047";
+import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500047";
 import {
   initTrackerReportModal,
   openTrackerReportModal
-} from "./modules/tracker_board.js?v=1796500044";
+} from "./modules/tracker_board.js?v=1796500047";
 
 const client = new EdgeClient();
 const bus = new EventBus();

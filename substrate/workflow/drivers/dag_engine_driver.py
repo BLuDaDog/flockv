@@ -52,10 +52,12 @@ from sdk.crypto_pqc import crypto_inventory as build_pqc_crypto_inventory
 from sdk.pack_seal import (
     BUNDLE_NODE_SECTIONS,
     CORE_DENIED_DOMAINS,
+    FLOCK_CORE_VERSION,
     clear_manifest_verify_cache,
     compute_node_digest,
     enforce_publisher_scope,
     extract_bundle_nodes,
+    inspect_publisher_trust_store,
     matches_extension_hook,
     resolve_pack_ipc_token,
     verify_manifest_signature,
@@ -77,6 +79,7 @@ from substrate.workflow.drivers.http_client import (
 )
 from substrate.workflow.drivers.public_web_fetch import (
     PublicFetchError,
+    fetch_public_json_https,
     fetch_public_url,
 )
 from substrate.inference.drivers.cloud_api_client import (
@@ -5975,6 +5978,23 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                 _t1_authorized=is_t1_uninst,
                 _caller_principal=run_state.get("principal"),
             )
+        elif target_substrate == "workflow" and action_name == "list_pack_publishers":
+            wf_cp_cur = str(run_state.get("class_path") or run_state.get("workflow_class_path") or "").strip()
+            is_t1_pub = (not is_tool) and (wf_cp_cur == "system.package.list_installed")
+            disp_res = await self.list_pack_publishers(
+                _t1_authorized=is_t1_pub,
+                _caller_principal=run_state.get("principal"),
+            )
+        elif target_substrate == "workflow" and action_name == "fetch_pack_registry":
+            wf_cp_cur = str(run_state.get("class_path") or run_state.get("workflow_class_path") or "").strip()
+            is_t1_reg = (not is_tool) and (wf_cp_cur in ("system.package.registry_index", "system.package.registry_fetch"))
+            disp_res = await self.fetch_pack_registry(
+                mode=str(resolved_params.get("mode") or ""),
+                registry_url=str(resolved_params.get("registry_url") or ""),
+                pack_id=str(resolved_params.get("pack_id") or ""),
+                _t1_authorized=is_t1_reg,
+                _caller_principal=run_state.get("principal"),
+            )
         elif target_substrate == "workflow" and action_name == "mint_break_glass_session":
             raise CapabilityDeniedException(
                 "[1003] Break-glass session minting is host-CLI-only and forbidden inside workflows."
@@ -9264,6 +9284,198 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
         if isinstance(out, str):
             out = json.loads(out)
         return out if isinstance(out, dict) else {"status": "uninstalled", "pack_id": clean_pack_id}
+
+    async def list_pack_publishers(
+        self,
+        *,
+        _t1_authorized: bool = False,
+        _caller_principal: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """T1-gated read-only inspection of /run/secrets/pack_publishers.json."""
+        if not _t1_authorized:
+            raise CapabilityDeniedException(
+                "[1003] workflow.list_pack_publishers may only be executed by locked system.package.list_installed."
+            )
+        p_dict = _caller_principal if isinstance(_caller_principal, dict) else {}
+        p_role = str(p_dict.get("role_id") or p_dict.get("role") or "").strip().lower()
+        p_id = str(p_dict.get("principal_id") or "").strip()
+        if p_role != "admin" and p_id != "system":
+            raise CapabilityDeniedException(
+                "[1003] Only admin principals can inspect trusted pack publishers."
+            )
+        info = inspect_publisher_trust_store()
+        info["core_version"] = FLOCK_CORE_VERSION
+        return info
+
+    @staticmethod
+    def _validate_registry_index_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
+        pack_id_re = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
+        sha256_re = re.compile(r"^[0-9a-fA-F]{64}$")
+        if not isinstance(payload, dict) or not isinstance(payload.get("packs"), list):
+            raise InvalidParamsError("[1004] Pack registry index must be a JSON object with a 'packs' list.")
+        raw_packs = payload["packs"]
+        if len(raw_packs) > 200:
+            raise InvalidParamsError("[1004] Pack registry index exceeds maximum 200 entries.")
+
+        seen_ids: set[str] = set()
+        normalized: list[dict[str, Any]] = []
+        for idx, raw in enumerate(raw_packs):
+            if not isinstance(raw, dict):
+                raise InvalidParamsError(f"[1004] Registry entry packs[{idx}] must be an object.")
+            pack_id = str(raw.get("pack_id") or "").strip()
+            if not pack_id_re.fullmatch(pack_id):
+                raise InvalidParamsError(f"[1004] Invalid pack_id '{pack_id}' at packs[{idx}].")
+            if pack_id in seen_ids:
+                raise InvalidParamsError(f"[1004] Duplicate pack_id '{pack_id}' in registry index.")
+            seen_ids.add(pack_id)
+
+            title = str(raw.get("title") or "").strip()
+            version = str(raw.get("version") or "").strip()
+            if not title or not version:
+                raise InvalidParamsError(f"[1004] Registry entry '{pack_id}' missing title or version.")
+
+            pack_seq = raw.get("pack_seq")
+            if isinstance(pack_seq, bool) or not isinstance(pack_seq, int) or pack_seq < 1:
+                raise InvalidParamsError(f"[1004] Registry entry '{pack_id}' requires positive integer pack_seq.")
+
+            tier = str(raw.get("tier") or "").strip().lower()
+            if tier not in ("community", "commercial"):
+                raise InvalidParamsError(f"[1004] Registry entry '{pack_id}' has invalid tier '{tier}'.")
+
+            sealed = raw.get("sealed")
+            if not isinstance(sealed, bool):
+                raise InvalidParamsError(f"[1004] Registry entry '{pack_id}' requires boolean 'sealed'.")
+            if tier == "commercial" and not sealed:
+                raise InvalidParamsError(f"[1004] Commercial pack '{pack_id}' must declare sealed=true.")
+
+            publisher_id = str(raw.get("publisher_id") or "").strip()
+            if sealed and not publisher_id:
+                raise InvalidParamsError(f"[1004] Sealed pack '{pack_id}' requires non-empty publisher_id.")
+
+            description = str(raw.get("description") or "").strip()
+            bundle_url = str(raw.get("bundle_url") or "").strip()
+            if not bundle_url.lower().startswith("https://"):
+                raise SecurityCapabilityError(
+                    f"[2000] Registry entry '{pack_id}' bundle_url must use https://."
+                )
+
+            sha256_hex = str(raw.get("sha256") or "").strip()
+            if not sha256_re.fullmatch(sha256_hex):
+                raise InvalidParamsError(
+                    f"[1004] Registry entry '{pack_id}' requires a 64-character hex sha256 digest."
+                )
+
+            requires_core_min = str(raw.get("requires_core_min") or "").strip()
+            docs_url = str(raw.get("docs_url") or "").strip()
+            if docs_url and not docs_url.lower().startswith("https://"):
+                raise SecurityCapabilityError(
+                    f"[2000] Registry entry '{pack_id}' docs_url must use https:// when present."
+                )
+
+            normalized.append({
+                "pack_id": pack_id,
+                "title": title,
+                "version": version,
+                "pack_seq": pack_seq,
+                "tier": tier,
+                "sealed": sealed,
+                "publisher_id": publisher_id,
+                "description": description,
+                "bundle_url": bundle_url,
+                "sha256": sha256_hex.lower(),
+                "requires_core_min": requires_core_min,
+                "docs_url": docs_url,
+            })
+        return normalized
+
+    async def fetch_pack_registry(
+        self,
+        *,
+        mode: str,
+        registry_url: str,
+        pack_id: str = "",
+        _t1_authorized: bool = False,
+        _caller_principal: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """T1-gated SSRF-hardened HTTPS pack registry reader (read-only; never applies bundles)."""
+        if not _t1_authorized:
+            raise CapabilityDeniedException(
+                "[1003] workflow.fetch_pack_registry may only be executed by locked system.package.registry_{index,fetch}."
+            )
+        p_dict = _caller_principal if isinstance(_caller_principal, dict) else {}
+        p_role = str(p_dict.get("role_id") or p_dict.get("role") or "").strip().lower()
+        p_id = str(p_dict.get("principal_id") or "").strip()
+        if p_role != "admin" and p_id != "system":
+            raise CapabilityDeniedException(
+                "[1003] Only admin principals can query the pack registry."
+            )
+
+        clean_mode = str(mode or "").strip().lower()
+        if clean_mode not in ("index", "bundle"):
+            raise InvalidParamsError("[1004] Parameter 'mode' must be 'index' or 'bundle'.")
+        clean_url = str(registry_url or "").strip()
+        if not clean_url:
+            raise InvalidParamsError("[1004] system.pack_registry_url is not configured.")
+        if not clean_url.lower().startswith("https://"):
+            raise SecurityCapabilityError("[2000] Pack registry URL must use https://.")
+
+        user_agent = f"FlockV-PackRegistry/{FLOCK_CORE_VERSION}"
+        idx_res = await fetch_public_json_https(
+            url=clean_url,
+            max_bytes=262_144,
+            max_redirects=3,
+            timeout_sec=20.0,
+            user_agent=user_agent,
+            expected_sha256=None,
+            accept_text_plain_json=True,
+        )
+        packs = self._validate_registry_index_payload(idx_res["payload"])
+
+        if clean_mode == "index":
+            return {
+                "configured": True,
+                "registry_url": clean_url,
+                "final_url": idx_res["final_url"],
+                "index_sha256": idx_res["sha256"],
+                "core_version": FLOCK_CORE_VERSION,
+                "packs": packs,
+            }
+
+        clean_pack_id = str(pack_id or "").strip()
+        if not clean_pack_id:
+            raise InvalidParamsError("[1004] Non-empty pack_id is required.")
+        entry = next((p for p in packs if p["pack_id"] == clean_pack_id), None)
+        if entry is None:
+            raise InvalidParamsError(f"[1004] Pack '{clean_pack_id}' was not found in the configured registry index.")
+
+        b_res = await fetch_public_json_https(
+            url=entry["bundle_url"],
+            max_bytes=10_485_760,
+            max_redirects=3,
+            timeout_sec=20.0,
+            user_agent=user_agent,
+            expected_sha256=entry["sha256"],
+            accept_text_plain_json=True,
+        )
+        bundle = b_res["payload"]
+        if str(bundle.get("bundle_version") or "") != "2.0" or not isinstance(bundle.get("nodes"), list):
+            raise InvalidParamsError(
+                f"[1004] Downloaded bundle for '{clean_pack_id}' is not a valid FlockV v2 bundle."
+            )
+        if entry["sealed"]:
+            manifest = bundle.get("pack_manifest")
+            if not isinstance(manifest, dict) or str(manifest.get("pack_id") or "").strip() != entry["pack_id"]:
+                raise SealedPackIntegrityError(
+                    f"[1005] Downloaded sealed pack '{clean_pack_id}' is missing a matching pack_manifest."
+                )
+
+        return {
+            "pack": entry,
+            "sha256": b_res["sha256"],
+            "bytes_downloaded": b_res["bytes_downloaded"],
+            "verified": True,
+            "bundle": bundle,
+        }
 
     async def _schedule_manifest_resync(self, delay_sec: float = 2.5) -> None:
         """Triggers `system.substrate.sync_manifests` after container startup/restart settles."""

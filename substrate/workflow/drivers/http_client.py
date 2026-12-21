@@ -59,7 +59,37 @@ def _format_exc_detail(
 VALID_INBOUND_METHODS = frozenset({"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "*"})
 VALID_OUTBOUND_METHODS = frozenset({"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"})
 VALID_AUTH_MODES = frozenset({"edge_schnorr", "header_secret", "public"})
-VALID_OUTBOUND_AUTH_TYPES = frozenset({"none", "bearer", "header", "api_key", "basic", "path_secret"})
+VALID_OUTBOUND_AUTH_TYPES = frozenset({"none", "bearer", "header", "api_key", "basic", "path_secret", "body_field"})
+
+_FORBIDDEN_SECRET_HEADERS = frozenset({
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "proxy-connection",
+    "keep-alive",
+    "te",
+    "trailer",
+    "upgrade",
+})
+
+
+def _add_scrub_variants(val: str, scrub_secrets: list[str]) -> None:
+    """Append raw and JSON-escaped variants of a secret for response/error scrubbing."""
+    if not val:
+        return
+    if val not in scrub_secrets:
+        scrub_secrets.append(val)
+    esc = json.dumps(val)[1:-1]
+    if esc and esc != val and esc not in scrub_secrets:
+        scrub_secrets.append(esc)
+
+
+def _strip_header_ci(headers: dict[str, str], target_name: str) -> None:
+    """Remove any existing header entries matching target_name case-insensitively."""
+    low = target_name.lower()
+    for existing in [k for k in headers.keys() if k.lower() == low]:
+        del headers[existing]
 
 _SENSITIVE_RESPONSE_HEADERS = frozenset({
     "authorization",
@@ -387,6 +417,24 @@ def validate_outbound_endpoint_contract(data: Any) -> dict[str, Any]:
         normalized["secret_env_key"] = secret_env_key
         normalized["secret_query_env_key"] = secret_query_env_key
         normalized["secret_query_optional"] = secret_query_optional
+    elif auth_type == "body_field":
+        secret_env_key = str(data.get("secret_env_key") or "").strip()
+        auth_body_field = str(data.get("auth_body_field") or "").strip()
+        if not secret_env_key:
+            raise EndpointContractError(
+                "Outbound endpoint with auth_type='body_field' requires explicit secret_env_key."
+            )
+        if (
+            not auth_body_field
+            or len(auth_body_field) > 128
+            or any(ch in auth_body_field for ch in ("\r", "\n", "\x00", "\t"))
+            or any(ch.isspace() for ch in auth_body_field)
+        ):
+            raise EndpointContractError(
+                "Outbound endpoint with auth_type='body_field' requires a valid non-empty auth_body_field (1..128 chars, no whitespace/control chars)."
+            )
+        normalized["secret_env_key"] = secret_env_key
+        normalized["auth_body_field"] = auth_body_field
     elif auth_type != "none":
         secret_env_key = str(data.get("secret_env_key") or "").strip()
         auth_header = str(data.get("auth_header") or "").strip()
@@ -402,6 +450,46 @@ def validate_outbound_endpoint_contract(data: Any) -> dict[str, Any]:
         normalized["secret_env_key"] = secret_env_key
         normalized["auth_header"] = auth_header
         normalized["auth_query_param"] = auth_query_param
+
+    raw_extra = data.get("extra_secret_headers")
+    extra_secret_headers: dict[str, str] = {}
+    if raw_extra is not None:
+        if not isinstance(raw_extra, dict):
+            raise EndpointContractError("Outbound endpoint extra_secret_headers must be a JSON object.")
+        primary_hdr_low = str(normalized.get("auth_header") or "").strip().lower()
+        seen_hdrs_low: set[str] = set()
+        for raw_hdr, raw_env_key in raw_extra.items():
+            hdr_name = str(raw_hdr or "").strip() if isinstance(raw_hdr, str) else ""
+            if (
+                not hdr_name
+                or ":" in hdr_name
+                or any(ch in hdr_name for ch in ("\r", "\n", "\x00", "\t"))
+                or any(ch.isspace() for ch in hdr_name)
+            ):
+                raise EndpointContractError(
+                    f"Outbound endpoint extra_secret_headers contains invalid header name {raw_hdr!r}."
+                )
+            hdr_low = hdr_name.lower()
+            if hdr_low in _FORBIDDEN_SECRET_HEADERS:
+                raise EndpointContractError(
+                    f"Outbound endpoint extra_secret_headers forbids reserved header '{hdr_name}'."
+                )
+            if primary_hdr_low and hdr_low == primary_hdr_low:
+                raise EndpointContractError(
+                    f"Outbound endpoint extra_secret_headers header '{hdr_name}' collides with auth_header."
+                )
+            if hdr_low in seen_hdrs_low:
+                raise EndpointContractError(
+                    f"Outbound endpoint extra_secret_headers contains duplicate header '{hdr_name}' (case-insensitive)."
+                )
+            env_key = str(raw_env_key or "").strip() if isinstance(raw_env_key, str) else ""
+            if not env_key or any(ch in env_key for ch in ("\r", "\n", "\x00", "\t")):
+                raise EndpointContractError(
+                    f"Outbound endpoint extra_secret_headers['{hdr_name}'] requires a valid non-empty secret_env_key."
+                )
+            seen_hdrs_low.add(hdr_low)
+            extra_secret_headers[hdr_name] = env_key
+    normalized["extra_secret_headers"] = extra_secret_headers
 
     return normalized
 
@@ -685,6 +773,7 @@ async def execute_outbound_http_request(
     scrub_secrets: list[str] = []
     auth_type = contract.get("auth_type", "none")
     eff_query_params = dict(query_params) if isinstance(query_params, dict) else {}
+    eff_body: Any = body
     if auth_type == "path_secret":
         if path is not None and str(path).strip() != "":
             raise EndpointContractError(
@@ -768,13 +857,32 @@ async def execute_outbound_http_request(
                 for sk, svals in vault_grouped.items():
                     merged_vault_q[sk] = svals[0] if len(svals) == 1 else svals
                 eff_query_params = merged_vault_q
+    elif auth_type == "body_field":
+        try:
+            secret_val = resolve_secret_value(contract["secret_env_key"])
+        except SecurityCapabilityError as exc:
+            raise EndpointContractError(str(exc)) from exc
+        _add_scrub_variants(secret_val, scrub_secrets)
+        if not isinstance(body, dict):
+            raise EndpointContractError(
+                "[1004] Outbound endpoint with auth_type='body_field' requires a JSON object body."
+            )
+        auth_body_field = contract["auth_body_field"]
+        if auth_body_field in body:
+            raise SecurityCapabilityError(
+                f"Caller body cannot supply or override vault-pinned field '{auth_body_field}'."
+            )
+        eff_body = dict(body)
+        eff_body[auth_body_field] = secret_val
+        eff_path = str(path).strip() if (path is not None and str(path).strip() != "") else str(contract.get("default_path") or "").strip()
     else:
         if auth_type != "none":
             secret_val = resolve_secret_value(contract["secret_env_key"])
             if secret_val:
-                scrub_secrets.append(secret_val)
+                _add_scrub_variants(secret_val, scrub_secrets)
                 if auth_type == "basic":
-                    scrub_secrets.append(base64.b64encode(secret_val.encode("utf-8")).decode("ascii"))
+                    b64_val = base64.b64encode(secret_val.encode("utf-8")).decode("ascii")
+                    _add_scrub_variants(b64_val, scrub_secrets)
         auth_query_param = str(contract.get("auth_query_param") or "").strip()
         if auth_type != "none" and auth_query_param and secret_val is not None:
             eff_query_params[auth_query_param] = secret_val
@@ -802,7 +910,7 @@ async def execute_outbound_http_request(
             if k:
                 req_headers[str(k)] = str(v)
 
-    if auth_type not in ("none", "path_secret") and secret_val is not None:
+    if auth_type not in ("none", "path_secret", "body_field") and secret_val is not None:
         auth_header = str(contract.get("auth_header") or "").strip()
         if auth_header:
             raw_prefix = contract.get("auth_prefix")
@@ -813,9 +921,17 @@ async def execute_outbound_http_request(
             injected_val = secret_val
             if auth_type == "basic" and ":" in secret_val and auth_prefix.lower().startswith("basic"):
                 injected_val = base64.b64encode(secret_val.encode("utf-8")).decode("ascii")
-                if injected_val not in scrub_secrets:
-                    scrub_secrets.append(injected_val)
+                _add_scrub_variants(injected_val, scrub_secrets)
+            _strip_header_ci(req_headers, auth_header)
             req_headers[auth_header] = f"{auth_prefix}{injected_val}"
+
+    extra_secret_hdrs = contract.get("extra_secret_headers") or {}
+    if isinstance(extra_secret_hdrs, dict):
+        for hdr_name, env_key in extra_secret_hdrs.items():
+            extra_val = resolve_secret_value(env_key)
+            _add_scrub_variants(extra_val, scrub_secrets)
+            _strip_header_ci(req_headers, hdr_name)
+            req_headers[hdr_name] = extra_val
 
     pinned_entries = _resolve_pinned_entries(
         hostname,
@@ -838,13 +954,13 @@ async def execute_outbound_http_request(
         "timeout": aiohttp.ClientTimeout(total=eff_timeout),
         "allow_redirects": False,
     }
-    if body is not None and body != "":
-        if isinstance(body, (dict, list)):
-            req_kwargs["json"] = body
-        elif isinstance(body, (bytes, bytearray)):
-            req_kwargs["data"] = bytes(body)
+    if eff_body is not None and eff_body != "":
+        if isinstance(eff_body, (dict, list)):
+            req_kwargs["json"] = eff_body
+        elif isinstance(eff_body, (bytes, bytearray)):
+            req_kwargs["data"] = bytes(eff_body)
         else:
-            req_kwargs["data"] = str(body).encode("utf-8")
+            req_kwargs["data"] = str(eff_body).encode("utf-8")
 
     connector = aiohttp.TCPConnector(resolver=resolver)
     try:

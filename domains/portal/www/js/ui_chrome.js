@@ -1,7 +1,7 @@
 // Shared Pure-DOM Portal Chrome, Dialogs, Sticky Headers, Large Editor Modal & Chat Markdown
 // Strict CSP, zero inline handlers, pure DOM node construction throughout.
 
-import { createSvgIcon } from "./svg_icons.js?v=1796500044";
+import { createSvgIcon } from "./svg_icons.js?v=1796500047";
 
 let _lastActiveFocusEl = null;
 
@@ -134,6 +134,8 @@ export function uiConfirm(optsOrMessage) {
   const confirmLabel = opts.confirmLabel || (opts.danger ? "Delete" : "Confirm");
   const cancelLabel = opts.cancelLabel || "Cancel";
   const isDanger = Boolean(opts.danger);
+  const requireText = (typeof opts.requireText === "string" && opts.requireText.length > 0) ? opts.requireText : "";
+  const requirePlaceholder = opts.requirePlaceholder !== undefined ? String(opts.requirePlaceholder) : requireText;
 
   return new Promise((resolve) => {
     document.getElementById("flock-dialog-backdrop")?.remove();
@@ -156,11 +158,34 @@ export function uiConfirm(optsOrMessage) {
     const msgEl = _el("div", "flock-dialog-msg", message);
     body.appendChild(msgEl);
 
+    let reqInput = null;
+    if (requireText) {
+      const reqWrap = _el("div", "flock-dialog-require");
+      reqWrap.style.cssText = "display:flex;flex-direction:column;gap:5px;margin-top:10px;";
+      const reqLabel = _el("label", "", `Type "${requireText}" to confirm:`);
+      reqLabel.htmlFor = "flock-dialog-require-input";
+      reqLabel.style.cssText = "font-size:0.74rem;color:var(--muted);";
+      reqInput = _el("input", "inp");
+      reqInput.id = "flock-dialog-require-input";
+      reqInput.type = "text";
+      reqInput.autocomplete = "off";
+      reqInput.placeholder = requirePlaceholder;
+      reqInput.style.cssText = "width:100%;font-family:monospace;font-size:0.78rem;";
+      reqWrap.appendChild(reqLabel);
+      reqWrap.appendChild(reqInput);
+      body.appendChild(reqWrap);
+    }
+
     const ftr = _el("div", "flock-dialog-ftr");
     const cancelBtn = _styleBtn(_el("button", "", cancelLabel), "ghost");
     const okBtn = _styleBtn(_el("button", "", confirmLabel), isDanger ? "danger" : "accent");
     okBtn.id = "flock-dialog-ok";
     cancelBtn.id = "flock-dialog-cancel";
+    if (requireText) {
+      okBtn.disabled = true;
+      okBtn.style.opacity = "0.55";
+      okBtn.style.cursor = "not-allowed";
+    }
     ftr.appendChild(cancelBtn);
     ftr.appendChild(okBtn);
 
@@ -180,6 +205,17 @@ export function uiConfirm(optsOrMessage) {
       resolve(Boolean(val));
     };
 
+    const syncRequireState = () => {
+      if (!requireText || !reqInput) return;
+      const matched = reqInput.value.trim() === requireText;
+      okBtn.disabled = !matched;
+      okBtn.style.opacity = matched ? "" : "0.55";
+      okBtn.style.cursor = matched ? "" : "not-allowed";
+    };
+    if (reqInput) {
+      reqInput.addEventListener("input", syncRequireState);
+    }
+
     const onKeyDown = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -188,6 +224,7 @@ export function uiConfirm(optsOrMessage) {
       } else if (e.key === "Enter" && document.activeElement !== cancelBtn && document.activeElement !== xBtn) {
         e.preventDefault();
         e.stopPropagation();
+        if (okBtn.disabled) return;
         finish(true);
       }
     };
@@ -198,9 +235,12 @@ export function uiConfirm(optsOrMessage) {
     });
     xBtn.addEventListener("click", () => finish(false));
     cancelBtn.addEventListener("click", () => finish(false));
-    okBtn.addEventListener("click", () => finish(true));
+    okBtn.addEventListener("click", () => {
+      if (okBtn.disabled) return;
+      finish(true);
+    });
 
-    try { (isDanger ? cancelBtn : okBtn).focus(); } catch {}
+    try { (reqInput || (isDanger ? cancelBtn : okBtn)).focus(); } catch {}
   });
 }
 

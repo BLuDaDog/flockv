@@ -537,7 +537,7 @@ def test_batch_w1_live_legislation_read_full_text_and_introspection():
     assert "dom_web" in init_sql
     assert "wrk_web_searxng" in init_sql
     assert "ent_web_page" in init_sql
-    assert "wf_legislation_research_read_full_text" in init_sql
+    assert "wf_web_fetch" in init_sql
     assert "web.settings\t" not in init_sql
 
 

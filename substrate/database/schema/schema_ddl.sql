@@ -763,7 +763,7 @@ SELECT
     AND p_kind = ANY (ARRAY[
         'domain', 'class', 'substrate', 'surface', 'portal', 'worker',
         'endpoint', 'entity', 'artifact', 'ui_module', 'skill', 'role',
-        'workflow', 'persona'
+        'workflow', 'persona', 'report'
     ]::text[])
     AND p_class_path <> 'cognition.skill.core_agent_protocol'
     AND p_class_path NOT LIKE 'identity.user.%'
@@ -2298,6 +2298,7 @@ BEGIN
             WHEN 'surface' THEN 4
             WHEN 'portal' THEN 5
             WHEN 'worker' THEN 6
+            WHEN 'report' THEN 8
             ELSE 7
         END;
         v_depth_sort := COALESCE(array_length(string_to_array(v_cp, '.'), 1), 1);
@@ -3543,6 +3544,7 @@ BEGIN
                 WHEN 'surface' THEN 4
                 WHEN 'portal' THEN 5
                 WHEN 'worker' THEN 6
+                WHEN 'report' THEN 8
                 ELSE 7
             END AS kind_rank
         FROM jsonb_array_elements(p_nodes) AS elem
@@ -6197,6 +6199,23 @@ BEGIN
         END IF;
     END IF;
 
+    -- 3j. report data_workflow -> calls_workflow
+    IF NEW.kind = 'report' THEN
+        v_target_wf := COALESCE(NULLIF(btrim(NEW.data->>'data_workflow'), ''), '');
+        IF v_target_wf != '' AND position('{' in v_target_wf) = 0 THEN
+            SELECT class_path INTO v_resolved_wf
+            FROM public.catalog_nodes
+            WHERE kind = 'workflow'
+              AND (class_path = v_target_wf OR node_id = v_target_wf OR jsonb_exists(data->'aliases', v_target_wf))
+            LIMIT 1;
+            IF v_resolved_wf IS NOT NULL THEN
+                INSERT INTO public.catalog_edges (source_class_path, rel_type, target_class_path, metadata)
+                VALUES (NEW.class_path, 'calls_workflow', v_resolved_wf, '{"via": "data_workflow"}'::jsonb)
+                ON CONFLICT (source_class_path, rel_type, target_class_path) DO NOTHING;
+            END IF;
+        END IF;
+    END IF;
+
     END IF;
 
     RETURN NEW;
@@ -6317,7 +6336,7 @@ CREATE TABLE IF NOT EXISTS public.catalog_nodes (
     created_at double precision NOT NULL,
     updated_at double precision NOT NULL,
     pack_seal jsonb,
-    CONSTRAINT catalog_nodes_kind_check CHECK ((kind = ANY (ARRAY['instance'::text, 'domain'::text, 'class'::text, 'substrate'::text, 'workflow'::text, 'portal'::text, 'ui_module'::text, 'persona'::text, 'user'::text, 'role'::text, 'cognitive_engine'::text, 'cognitive_profile'::text, 'workpool'::text, 'skill'::text, 'surface'::text, 'room'::text, 'entity'::text, 'context_anchor'::text, 'worker'::text, 'artifact'::text, 'endpoint'::text, 'setting'::text, 'mode'::text]))),
+    CONSTRAINT catalog_nodes_kind_check CHECK ((kind = ANY (ARRAY['instance'::text, 'domain'::text, 'class'::text, 'substrate'::text, 'workflow'::text, 'portal'::text, 'ui_module'::text, 'persona'::text, 'user'::text, 'role'::text, 'cognitive_engine'::text, 'cognitive_profile'::text, 'workpool'::text, 'skill'::text, 'surface'::text, 'room'::text, 'entity'::text, 'context_anchor'::text, 'worker'::text, 'artifact'::text, 'endpoint'::text, 'setting'::text, 'mode'::text, 'report'::text]))),
     CONSTRAINT catalog_nodes_tier_check CHECK ((tier = ANY (ARRAY['primitive'::text, 'composite'::text, 'system'::text, 'user'::text])))
 );
 ALTER TABLE public.catalog_nodes ADD COLUMN IF NOT EXISTS pack_seal jsonb;
@@ -7557,6 +7576,6 @@ CREATE POLICY flock_pack_installer_edges_all ON public.catalog_edges TO flock_pa
 
 DO $flock_ddl$ BEGIN
     ALTER TABLE public.catalog_nodes DROP CONSTRAINT IF EXISTS catalog_nodes_kind_check;
-    ALTER TABLE public.catalog_nodes ADD CONSTRAINT catalog_nodes_kind_check CHECK ((kind = ANY (ARRAY['instance'::text, 'domain'::text, 'class'::text, 'substrate'::text, 'workflow'::text, 'portal'::text, 'ui_module'::text, 'persona'::text, 'user'::text, 'role'::text, 'cognitive_engine'::text, 'cognitive_profile'::text, 'workpool'::text, 'skill'::text, 'surface'::text, 'room'::text, 'entity'::text, 'context_anchor'::text, 'worker'::text, 'artifact'::text, 'endpoint'::text, 'setting'::text, 'mode'::text])));
+    ALTER TABLE public.catalog_nodes ADD CONSTRAINT catalog_nodes_kind_check CHECK ((kind = ANY (ARRAY['instance'::text, 'domain'::text, 'class'::text, 'substrate'::text, 'workflow'::text, 'portal'::text, 'ui_module'::text, 'persona'::text, 'user'::text, 'role'::text, 'cognitive_engine'::text, 'cognitive_profile'::text, 'workpool'::text, 'skill'::text, 'surface'::text, 'room'::text, 'entity'::text, 'context_anchor'::text, 'worker'::text, 'artifact'::text, 'endpoint'::text, 'setting'::text, 'mode'::text, 'report'::text])));
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $flock_ddl$;

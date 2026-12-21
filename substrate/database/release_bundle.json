@@ -36,10 +36,10 @@
     "auth_providers": 1,
     "engines": 3,
     "modes": 4,
-    "nodes": 354,
+    "nodes": 370,
     "profiles": 3,
     "seed_skills": 1,
-    "settings": 50,
+    "settings": 51,
     "workpools": 1
   },
   "domains": [
@@ -894,6 +894,26 @@
       "parent_class_path": "cognition",
       "tier": "system",
       "title": "Token Quotas & Usage Governance"
+    },
+    {
+      "allowed_surfaces": [],
+      "class_path": "cognition.report",
+      "data": {
+        "auto_created": false,
+        "segment": "report"
+      },
+      "description": "Locked backing workflows for declarative reports.",
+      "domain": "cognition",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": true,
+      "kind": "class",
+      "node_id": "cls_cognition_report",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "cognition",
+      "tier": "system",
+      "title": "Cognition Report Queries"
     },
     {
       "allowed_surfaces": [],
@@ -2014,6 +2034,26 @@
     },
     {
       "allowed_surfaces": [],
+      "class_path": "system.report",
+      "data": {
+        "auto_created": false,
+        "segment": "report"
+      },
+      "description": "Locked backing workflows for declarative reports.",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": true,
+      "kind": "class",
+      "node_id": "cls_system_report",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "system",
+      "tier": "system",
+      "title": "System Report Workflows"
+    },
+    {
+      "allowed_surfaces": [],
       "class_path": "system.settings",
       "data": {},
       "description": "Domain-owned settings namespace for system.",
@@ -2127,6 +2167,26 @@
       "parent_class_path": "tracker",
       "tier": "system",
       "title": "Tracker Slash Commands"
+    },
+    {
+      "allowed_surfaces": [],
+      "class_path": "tracker.report",
+      "data": {
+        "auto_created": false,
+        "segment": "report"
+      },
+      "description": "Locked backing workflows for declarative reports.",
+      "domain": "tracker",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": true,
+      "kind": "class",
+      "node_id": "cls_tracker_report",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "tracker",
+      "tier": "system",
+      "title": "Tracker Report Queries"
     },
     {
       "allowed_surfaces": [],
@@ -2253,6 +2313,26 @@
       "parent_class_path": "workflow",
       "tier": "system",
       "title": "Public"
+    },
+    {
+      "allowed_surfaces": [],
+      "class_path": "workflow.report",
+      "data": {
+        "auto_created": false,
+        "segment": "report"
+      },
+      "description": "Locked backing workflows for declarative reports.",
+      "domain": "workflow",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": true,
+      "kind": "class",
+      "node_id": "cls_workflow_report",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "workflow",
+      "tier": "system",
+      "title": "Workflow Report Queries"
     },
     {
       "allowed_surfaces": [],
@@ -2660,27 +2740,28 @@
           "engine": "PostgreSQL 16",
           "graph_kinds": {
             "artifact": 10,
-            "class": 104,
+            "class": 107,
             "cognitive_engine": 7,
             "cognitive_profile": 8,
             "context_anchor": 42,
-            "domain": 20,
+            "domain": 19,
             "endpoint": 24,
-            "entity": 34,
+            "entity": 33,
             "instance": 1,
             "mode": 4,
             "persona": 4,
             "portal": 2,
+            "report": 4,
             "role": 5,
             "room": 14,
-            "setting": 113,
+            "setting": 114,
             "skill": 9,
             "substrate": 6,
             "surface": 7,
-            "ui_module": 38,
+            "ui_module": 39,
             "user": 7,
             "worker": 8,
-            "workflow": 240,
+            "workflow": 247,
             "workpool": 3
           },
           "graph_schema_hint": "catalog_nodes stores declarative objects as virtual schemas keyed by kind. Call introspect(target='kind:<kind>') for one kind's data keys/types, or run workflow system.database.schema for all virtual schemas and catalog_edges rel_type counts.",
@@ -4619,6 +4700,43 @@
               }
             }
           },
+          "fetch_pack_registry": {
+            "arguments": [
+              "mode",
+              "registry_url",
+              "pack_id",
+              "_t1_authorized",
+              "_caller_principal"
+            ],
+            "doc": "T1-gated SSRF-hardened HTTPS pack registry reader (read-only; never applies bundles).",
+            "parameters": {
+              "_caller_principal": {
+                "default": null,
+                "required": false,
+                "type": "Optional[dict[str, Any]]"
+              },
+              "_t1_authorized": {
+                "default": false,
+                "required": false,
+                "type": "bool"
+              },
+              "mode": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              },
+              "pack_id": {
+                "default": "",
+                "required": false,
+                "type": "str"
+              },
+              "registry_url": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              }
+            }
+          },
           "get_run_state": {
             "arguments": [
               "run_id"
@@ -4746,6 +4864,25 @@
                 "default": null,
                 "required": false,
                 "type": "Optional[str]"
+              }
+            }
+          },
+          "list_pack_publishers": {
+            "arguments": [
+              "_t1_authorized",
+              "_caller_principal"
+            ],
+            "doc": "T1-gated read-only inspection of /run/secrets/pack_publishers.json.",
+            "parameters": {
+              "_caller_principal": {
+                "default": null,
+                "required": false,
+                "type": "Optional[dict[str, Any]]"
+              },
+              "_t1_authorized": {
+                "default": false,
+                "required": false,
+                "type": "bool"
               }
             }
           },
@@ -4970,6 +5107,43 @@
                 }
               }
             },
+            "fetch_pack_registry": {
+              "arguments": [
+                "mode",
+                "registry_url",
+                "pack_id",
+                "_t1_authorized",
+                "_caller_principal"
+              ],
+              "doc": "T1-gated SSRF-hardened HTTPS pack registry reader (read-only; never applies bundles).",
+              "parameters": {
+                "_caller_principal": {
+                  "default": null,
+                  "required": false,
+                  "type": "Optional[dict[str, Any]]"
+                },
+                "_t1_authorized": {
+                  "default": false,
+                  "required": false,
+                  "type": "bool"
+                },
+                "mode": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                },
+                "pack_id": {
+                  "default": "",
+                  "required": false,
+                  "type": "str"
+                },
+                "registry_url": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                }
+              }
+            },
             "get_run_state": {
               "arguments": [
                 "run_id"
@@ -5097,6 +5271,25 @@
                   "default": null,
                   "required": false,
                   "type": "Optional[str]"
+                }
+              }
+            },
+            "list_pack_publishers": {
+              "arguments": [
+                "_t1_authorized",
+                "_caller_principal"
+              ],
+              "doc": "T1-gated read-only inspection of /run/secrets/pack_publishers.json.",
+              "parameters": {
+                "_caller_principal": {
+                  "default": null,
+                  "required": false,
+                  "type": "Optional[dict[str, Any]]"
+                },
+                "_t1_authorized": {
+                  "default": false,
+                  "required": false,
+                  "type": "bool"
                 }
               }
             },
@@ -5505,6 +5698,38 @@
               "input_schema": {},
               "name": "Save Inference Engine",
               "tag": "cognition.save"
+            },
+            {
+              "description": "Read-only aggregation of token_usage_ledger across engines, profiles, and principals.",
+              "input_schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "deployment": {
+                    "enum": [
+                      "all",
+                      "local",
+                      "cloud"
+                    ],
+                    "type": "string"
+                  },
+                  "window": {
+                    "enum": [
+                      "24h",
+                      "7d",
+                      "30d",
+                      "all"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "window",
+                  "deployment"
+                ],
+                "type": "object"
+              },
+              "name": "Token Usage Query",
+              "tag": "cognition.token_usage"
             },
             {
               "description": "Return grounded role-filtered guide snippets and clickable quick options matching workspace_context or query keywords.",
@@ -8591,6 +8816,23 @@
               "tag": "export_bundle"
             },
             {
+              "description": "Server-resolves pack_id from system.pack_registry_url, verifies HTTPS + pinned DNS + raw SHA-256, and returns the bundle for dry-run preview without applying it.",
+              "input_schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "pack_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pack_id"
+                ],
+                "type": "object"
+              },
+              "name": "Fetch Pack Bundle from Registry",
+              "tag": "registry_fetch"
+            },
+            {
               "description": "Fetches a single record from public.data_records by record_id or (class_path, external_key) under strict read isolation.",
               "input_schema": {
                 "properties": {
@@ -8822,6 +9064,16 @@
               "tag": "link"
             },
             {
+              "description": "Returns enabled declarative reports filtered by caller role and CBAC.",
+              "input_schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              },
+              "name": "List Available Reports",
+              "tag": "list"
+            },
+            {
               "description": "Lists enabled kind='setting' nodes filtered by caller scope and optional domain/prefix.",
               "input_schema": {
                 "properties": {
@@ -8838,6 +9090,26 @@
               },
               "name": "List Domain or Personal Settings",
               "tag": "list"
+            },
+            {
+              "description": "Returns installed sealed packs with live catalog_nodes integrity counts, non-Core unsealed domains, and read-only trusted publisher entries.",
+              "input_schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              },
+              "name": "List Installed Packs & Publishers",
+              "tag": "list_installed"
+            },
+            {
+              "description": "Fetches the configured HTTPS static pack registry index.json (returns configured=false with zero outbound I/O when system.pack_registry_url is empty).",
+              "input_schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              },
+              "name": "Load Pack Registry Index",
+              "tag": "registry_index"
             },
             {
               "description": "Evaluates operator conversational style across the canonical 7 avian axes.",
@@ -9433,6 +9705,38 @@
               "tag": "tracker.get"
             },
             {
+              "description": "Read-only aggregation of tracker.ticket records by severity, component, and status.",
+              "input_schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "ticket_type": {
+                    "enum": [
+                      "all",
+                      "bug",
+                      "feature"
+                    ],
+                    "type": "string"
+                  },
+                  "window": {
+                    "enum": [
+                      "7d",
+                      "30d",
+                      "90d",
+                      "all"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "window",
+                  "ticket_type"
+                ],
+                "type": "object"
+              },
+              "name": "Issue Metrics Query",
+              "tag": "tracker.issue_metrics"
+            },
+            {
               "description": "Lists tracker tickets with filters, summary counts, and Option 1A context_snapshot redaction.",
               "input_schema": {
                 "properties": {
@@ -9739,6 +10043,38 @@
               "input_schema": {},
               "name": "Toggle Workflow System Lock",
               "tag": "workflow.set_lock"
+            },
+            {
+              "description": "Read-only aggregation of workflow_runs volume, failures, and durations.",
+              "input_schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "status_filter": {
+                    "enum": [
+                      "all",
+                      "completed",
+                      "failed",
+                      "waiting_approval"
+                    ],
+                    "type": "string"
+                  },
+                  "window": {
+                    "enum": [
+                      "24h",
+                      "7d",
+                      "30d"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "window",
+                  "status_filter"
+                ],
+                "type": "object"
+              },
+              "name": "Workflow Execution Health Query",
+              "tag": "workflow.execution_health"
             }
           ],
           "objects": {
@@ -9757,6 +10093,7 @@
             "cognition.sift": "Parameterized T1 primitive that extracts an episodic context anchor from a dialogue transcript, decays existing anchors via cognition.context.decay, and persists the new anchor.",
             "cognition.simulate": "Read-only dry-run assembly of the exact cognition.core.turn ChatML prompt, 8-section token budget breakdown, and runtime-equivalent CBAC tool catalog inspection with zero LLM calls or side effects.",
             "cognition.status": "Inspect local/cloud LLM token limits, active UTC window consumption, remaining budget, and backend breakdown.",
+            "cognition.token_usage": "Read-only aggregation of token_usage_ledger across engines, profiles, and principals.",
             "cognition.tool_loop": "Iterative inference generation, regex tool extraction, and dynamic dispatch",
             "cognition.turn": "Declarative context assembly, turn accumulation, and LLM generation for chat rooms",
             "control": "Admin primitive to start, stop, restart, destroy, or spawn a managed container.",
@@ -9851,6 +10188,7 @@
             "link": "Upserts or deletes a typed weighted edge between data_records. Requires explicit action ('upsert' or 'delete'); enforces source-owned cross-domain edge isolation and strict user-only T2 isolation.",
             "links": "Lists outgoing/incoming weighted edges and scoped peer records from public.data_edges without leaking private identity.user.* records.",
             "list": "Lists enabled kind='setting' nodes filtered by caller scope and optional domain/prefix.",
+            "list_installed": "Returns installed sealed packs with live catalog_nodes integrity counts, non-Core unsealed domains, and read-only trusted publisher entries.",
             "logs": "Streams stdout and stderr logs for a managed container runtime.",
             "news.cluster_one": "Clusters unclustered news.article records around a seed via pgvector, synthesizes a neutral news.story via guided AI json_schema decoding, links covers edges, and optionally links cross-domain related_policy edges to legislation.",
             "news.detail": "Fetches one news.story with covered source articles, linked related federal policies (via legislation.portal public URL), and semantically similar stories.",
@@ -9864,6 +10202,8 @@
             "news.sync": "Scheduled news pipeline (52 */2 * * *): validates news.* settings, ingests enabled RSS/Atom feeds, synthesizes factual briefs via configured AI profile, and triggers news.digest.publish.",
             "news.synthesize": "Selects diverse unclustered news.article seeds within cluster_window_hours and synthesizes up to max_stories_per_run neutral news.story briefs via news.analyze.cluster_one.",
             "query": "Filtered query across catalog_nodes and catalog_edges by subtree prefix, parent_class_path, kind, domain, tier, surface, or rel_type.",
+            "registry_fetch": "Server-resolves pack_id from system.pack_registry_url, verifies HTTPS + pinned DNS + raw SHA-256, and returns the bundle for dry-run preview without applying it.",
+            "registry_index": "Fetches the configured HTTPS static pack registry index.json (returns configured=false with zero outbound I/O when system.pack_registry_url is empty).",
             "room.append_message": "Tier 1 primitive that verifies room access, inserts a message into messages, broadcasts to room stream, and optionally emits a turn event.",
             "room.attach": "Dynamically resolves a skill from global:skills by criteria or skill_id and attaches it as an active room_skill chip.",
             "room.broadcast_anchors_updated": "T1 room primitive that publishes ANCHORS_UPDATED to room:<room_id>:stream.",
@@ -9926,6 +10266,7 @@
             "tracker.drain": "Processes open INC and FEAT tickets awaiting AI triage; paused in default mode and scheduled by tracker.mode.sleep.",
             "tracker.feature": "Slash command /feature to file a tracker feature ticket with Option 2A inline tag and workspace inference.",
             "tracker.get": "Fetches a single ticket by ticket_key with Option 1A context_snapshot redaction.",
+            "tracker.issue_metrics": "Read-only aggregation of tracker.ticket records by severity, component, and status.",
             "tracker.list": "Lists tracker tickets with filters, summary counts, and Option 1A context_snapshot redaction.",
             "tracker.plan_feat": "Runs read-only AI architectural planning on a FEAT ticket and persists structured Markdown enhancement_plan.",
             "tracker.search": "Hybrid semantic + lexical tracker ticket search with Option 1A context_snapshot redaction.",
@@ -9938,6 +10279,7 @@
             "web.search": "Search the public web via the self-hosted internal SearXNG worker. Requires explicit query and limit; returns compact, deduplicated results safe for 8k-context agents.",
             "workflow.clone_template": "Copies a template workflow into a new personal T2 composite macro owned by the caller.",
             "workflow.delete": "Deletes a workflow if is_locked=false and caller is owner or admin.",
+            "workflow.execution_health": "Read-only aggregation of workflow_runs volume, failures, and durations.",
             "workflow.get_revision": "Returns the full snapshot_json for a specific workflow version.",
             "workflow.list": "Returns all workflows with class_path, tier, is_locked, owner_principal_id, is_template, and steps_json.",
             "workflow.list_approvals": "Returns pending and historical HITL tickets from workflow_approvals.",
@@ -10492,6 +10834,190 @@
       "parent_class_path": "system.default",
       "tier": "system",
       "title": "Default Worker Template"
+    },
+    {
+      "allowed_surfaces": [],
+      "class_path": "cognition.token_usage",
+      "data": {
+        "data_workflow": "cognition.report.token_usage",
+        "default_role": "admin",
+        "export_formats": [
+          "csv",
+          "json"
+        ],
+        "layout": {
+          "charts": [
+            {
+              "format": "integer",
+              "id": "daily_tokens",
+              "series_key": "daily_tokens",
+              "title": "Daily Token Usage",
+              "type": "line",
+              "x_key": "day",
+              "y_key": "total_tokens"
+            },
+            {
+              "format": "integer",
+              "id": "by_engine",
+              "series_key": "by_engine",
+              "title": "Tokens by Engine",
+              "type": "bar",
+              "x_key": "label",
+              "y_key": "value"
+            },
+            {
+              "id": "local_vs_cloud",
+              "label_key": "label",
+              "series_key": "local_vs_cloud",
+              "title": "Local vs Cloud Tokens",
+              "type": "donut",
+              "value_key": "value"
+            }
+          ],
+          "kpis": [
+            {
+              "format": "integer",
+              "key": "total_tokens",
+              "label": "Total Tokens"
+            },
+            {
+              "format": "integer",
+              "key": "prompt_tokens",
+              "label": "Prompt Tokens"
+            },
+            {
+              "format": "integer",
+              "key": "completion_tokens",
+              "label": "Completion Tokens"
+            },
+            {
+              "format": "integer",
+              "key": "request_count",
+              "label": "Requests"
+            },
+            {
+              "format": "percent",
+              "key": "cloud_share_pct",
+              "label": "Cloud Share"
+            }
+          ],
+          "table": {
+            "columns": [
+              {
+                "key": "principal_id",
+                "label": "Principal",
+                "type": "string"
+              },
+              {
+                "key": "role_id",
+                "label": "Role",
+                "type": "string"
+              },
+              {
+                "key": "engine_id",
+                "label": "Engine",
+                "type": "string"
+              },
+              {
+                "key": "profile_id",
+                "label": "Profile",
+                "type": "string"
+              },
+              {
+                "key": "backend",
+                "label": "Backend",
+                "type": "string"
+              },
+              {
+                "key": "deployment",
+                "label": "Deployment",
+                "type": "string"
+              },
+              {
+                "key": "request_count",
+                "label": "Requests",
+                "type": "integer"
+              },
+              {
+                "key": "prompt_tokens",
+                "label": "Prompt",
+                "type": "integer"
+              },
+              {
+                "key": "completion_tokens",
+                "label": "Completion",
+                "type": "integer"
+              },
+              {
+                "key": "total_tokens",
+                "label": "Total Tokens",
+                "type": "integer"
+              }
+            ],
+            "rows_key": "rows",
+            "title": "Usage by Principal, Engine & Profile"
+          }
+        },
+        "parameters": [
+          {
+            "default": "30d",
+            "label": "Window",
+            "name": "window",
+            "options": [
+              {
+                "label": "Last 24h",
+                "value": "24h"
+              },
+              {
+                "label": "Last 7d",
+                "value": "7d"
+              },
+              {
+                "label": "Last 30d",
+                "value": "30d"
+              },
+              {
+                "label": "All Time",
+                "value": "all"
+              }
+            ],
+            "type": "time_range"
+          },
+          {
+            "default": "all",
+            "label": "Deployment",
+            "name": "deployment",
+            "options": [
+              {
+                "label": "All (Local + Cloud)",
+                "value": "all"
+              },
+              {
+                "label": "Local Only",
+                "value": "local"
+              },
+              {
+                "label": "Cloud Only",
+                "value": "cloud"
+              }
+            ],
+            "type": "select"
+          }
+        ],
+        "required_cap": "workflow.cognition.report.token_usage"
+      },
+      "description": "Token consumption and inference request counts across engines, profiles, principals, and local vs cloud.",
+      "domain": "cognition",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": true,
+      "kind": "report",
+      "node_id": "rpt_cognition_token_usage",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "cognition",
+      "tier": "system",
+      "title": "Token Usage & Compute"
     },
     {
       "allowed_surfaces": [
@@ -11262,6 +11788,175 @@
       "parent_class_path": "system",
       "tier": "system",
       "title": "Shared Workflow"
+    },
+    {
+      "allowed_surfaces": [],
+      "class_path": "tracker.issue_metrics",
+      "data": {
+        "data_workflow": "tracker.report.issue_metrics",
+        "default_role": "member",
+        "export_formats": [
+          "csv",
+          "json"
+        ],
+        "layout": {
+          "charts": [
+            {
+              "id": "by_severity",
+              "label_key": "label",
+              "series_key": "by_severity",
+              "title": "Tickets by Severity",
+              "type": "donut",
+              "value_key": "value"
+            },
+            {
+              "format": "integer",
+              "id": "by_component",
+              "series_key": "by_component",
+              "title": "Tickets by Component",
+              "type": "bar",
+              "x_key": "label",
+              "y_key": "value"
+            },
+            {
+              "format": "integer",
+              "id": "daily_created",
+              "series_key": "daily_created",
+              "title": "Tickets Created per Day",
+              "type": "line",
+              "x_key": "day",
+              "y_key": "count"
+            }
+          ],
+          "kpis": [
+            {
+              "format": "integer",
+              "key": "total_tickets",
+              "label": "Total Tickets"
+            },
+            {
+              "format": "integer",
+              "key": "open_tickets",
+              "label": "Open Tickets"
+            },
+            {
+              "format": "integer",
+              "key": "resolved_tickets",
+              "label": "Resolved"
+            },
+            {
+              "format": "integer",
+              "key": "high_critical_open",
+              "label": "High/Critical Open"
+            }
+          ],
+          "table": {
+            "columns": [
+              {
+                "key": "ticket_key",
+                "label": "Key",
+                "type": "string"
+              },
+              {
+                "key": "title",
+                "label": "Title",
+                "type": "string"
+              },
+              {
+                "key": "ticket_type",
+                "label": "Type",
+                "type": "string"
+              },
+              {
+                "key": "severity",
+                "label": "Severity",
+                "type": "string"
+              },
+              {
+                "key": "component",
+                "label": "Component",
+                "type": "string"
+              },
+              {
+                "key": "status",
+                "label": "Status",
+                "type": "string"
+              },
+              {
+                "key": "reporter_name",
+                "label": "Reporter",
+                "type": "string"
+              },
+              {
+                "key": "created_at",
+                "label": "Created (UTC)",
+                "type": "string"
+              }
+            ],
+            "rows_key": "rows",
+            "title": "Recent Tickets"
+          }
+        },
+        "parameters": [
+          {
+            "default": "all",
+            "label": "Window",
+            "name": "window",
+            "options": [
+              {
+                "label": "Last 7d",
+                "value": "7d"
+              },
+              {
+                "label": "Last 30d",
+                "value": "30d"
+              },
+              {
+                "label": "Last 90d",
+                "value": "90d"
+              },
+              {
+                "label": "All Time",
+                "value": "all"
+              }
+            ],
+            "type": "time_range"
+          },
+          {
+            "default": "all",
+            "label": "Ticket Type",
+            "name": "ticket_type",
+            "options": [
+              {
+                "label": "All Types",
+                "value": "all"
+              },
+              {
+                "label": "Bugs (INC)",
+                "value": "bug"
+              },
+              {
+                "label": "Features (FEAT)",
+                "value": "feature"
+              }
+            ],
+            "type": "select"
+          }
+        ],
+        "required_cap": "workflow.tracker.report.issue_metrics"
+      },
+      "description": "Open vs resolved tickets, severity and component breakdown, and daily ticket creation velocity.",
+      "domain": "tracker",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": true,
+      "kind": "report",
+      "node_id": "rpt_tracker_issue_metrics",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "tracker",
+      "tier": "system",
+      "title": "Issue Tracker Metrics"
     },
     {
       "allowed_surfaces": [],
@@ -12038,6 +12733,180 @@
       "parent_class_path": "web",
       "tier": "primitive",
       "title": "Search the Open Web (SearXNG)"
+    },
+    {
+      "allowed_surfaces": [],
+      "class_path": "workflow.execution_health",
+      "data": {
+        "data_workflow": "workflow.report.execution_health",
+        "default_role": "admin",
+        "export_formats": [
+          "csv",
+          "json"
+        ],
+        "layout": {
+          "charts": [
+            {
+              "format": "integer",
+              "id": "daily_trend",
+              "series_key": "daily_trend",
+              "title": "Daily Run Volume",
+              "type": "line",
+              "x_key": "day",
+              "y_key": "total"
+            },
+            {
+              "id": "by_status",
+              "label_key": "label",
+              "series_key": "by_status",
+              "title": "Runs by Status",
+              "type": "donut",
+              "value_key": "value"
+            },
+            {
+              "format": "integer",
+              "id": "top_failing",
+              "series_key": "top_failing",
+              "title": "Top Failing Workflows",
+              "type": "bar",
+              "x_key": "label",
+              "y_key": "value"
+            }
+          ],
+          "kpis": [
+            {
+              "format": "integer",
+              "key": "total_runs",
+              "label": "Total Runs"
+            },
+            {
+              "format": "percent",
+              "key": "success_rate_pct",
+              "label": "Success Rate"
+            },
+            {
+              "format": "integer",
+              "key": "failed_runs",
+              "label": "Failed Runs"
+            },
+            {
+              "format": "integer",
+              "key": "waiting_approval_runs",
+              "label": "Pending Approval"
+            },
+            {
+              "format": "duration_ms",
+              "key": "avg_duration_ms",
+              "label": "Avg Duration"
+            },
+            {
+              "format": "duration_ms",
+              "key": "p95_duration_ms",
+              "label": "P95 Duration"
+            }
+          ],
+          "table": {
+            "columns": [
+              {
+                "key": "workflow",
+                "label": "Workflow",
+                "type": "string"
+              },
+              {
+                "key": "total_runs",
+                "label": "Total",
+                "type": "integer"
+              },
+              {
+                "key": "completed_runs",
+                "label": "Completed",
+                "type": "integer"
+              },
+              {
+                "key": "failed_runs",
+                "label": "Failed",
+                "type": "integer"
+              },
+              {
+                "key": "success_rate_pct",
+                "label": "Success %",
+                "type": "percent"
+              },
+              {
+                "key": "avg_duration_ms",
+                "label": "Avg (ms)",
+                "type": "duration_ms"
+              },
+              {
+                "key": "p95_duration_ms",
+                "label": "P95 (ms)",
+                "type": "duration_ms"
+              }
+            ],
+            "rows_key": "rows",
+            "title": "Workflow Execution Breakdown"
+          }
+        },
+        "parameters": [
+          {
+            "default": "7d",
+            "label": "Window",
+            "name": "window",
+            "options": [
+              {
+                "label": "Last 24h",
+                "value": "24h"
+              },
+              {
+                "label": "Last 7d",
+                "value": "7d"
+              },
+              {
+                "label": "Last 30d",
+                "value": "30d"
+              }
+            ],
+            "type": "time_range"
+          },
+          {
+            "default": "all",
+            "label": "Status",
+            "name": "status_filter",
+            "options": [
+              {
+                "label": "All Statuses",
+                "value": "all"
+              },
+              {
+                "label": "Completed",
+                "value": "completed"
+              },
+              {
+                "label": "Failed",
+                "value": "failed"
+              },
+              {
+                "label": "Waiting Approval",
+                "value": "waiting_approval"
+              }
+            ],
+            "type": "select"
+          }
+        ],
+        "required_cap": "workflow.workflow.report.execution_health"
+      },
+      "description": "Run volume, success/failure rates, pending approvals, avg/p95 durations, and top failing workflows.",
+      "domain": "workflow",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": true,
+      "kind": "report",
+      "node_id": "rpt_workflow_execution_health",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "workflow",
+      "tier": "system",
+      "title": "Workflow Execution Health"
     },
     {
       "allowed_surfaces": [
@@ -14330,6 +15199,156 @@
       "parent_class_path": "cognition.quota",
       "tier": "primitive",
       "title": "Get Token Quota Status"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
+      "class_path": "cognition.report.token_usage",
+      "data": {
+        "ai_invokable": false,
+        "category": "report",
+        "cron_expression": "",
+        "default_role": "admin",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "action": "query",
+            "depends_on": [],
+            "id": "validate_input",
+            "params": {
+              "params": [
+                "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else '') | string | trim }}",
+                "{{ ((run.principal.role_id if (run.principal.role_id is defined and run.principal.role_id is not none and (run.principal.role_id | string | trim) != '') else (run.principal.role if (run.principal.role is defined and run.principal.role is not none) else '')) | string | trim) }}",
+                "{{ (run.context.window if (run.context.window is defined and run.context.window is string) else '') | string | trim }}",
+                "{{ (run.context.deployment if (run.context.deployment is defined and run.context.deployment is string) else '') | string | trim }}"
+              ],
+              "query": "WITH inp AS MATERIALIZED (\n    SELECT btrim($1::text) AS caller_pid, lower(btrim($2::text)) AS caller_role,\n           lower(btrim($3::text)) AS win, lower(btrim($4::text)) AS dep\n)\nSELECT\n    CASE\n        WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN 1003\n        WHEN win NOT IN ('24h', '7d', '30d', 'all') OR dep NOT IN ('all', 'local', 'cloud') THEN 1004\n        ELSE 0\n    END AS error_code,\n    CASE\n        WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN '[1003] Forbidden: admin access required for cognition.token_usage.'\n        WHEN win NOT IN ('24h', '7d', '30d', 'all') THEN '[1004] Invalid window (expected 24h|7d|30d|all).'\n        WHEN dep NOT IN ('all', 'local', 'cloud') THEN '[1004] Invalid deployment (expected all|local|cloud).'\n        ELSE ''\n    END AS error_msg,\n    win,\n    dep\nFROM inp;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "cases": [
+              {
+                "expression": "{{ (steps.validate_input.output | length) == 0 or steps.validate_input.output[0].error_code == 1003 }}",
+                "target": "fail_forbidden"
+              },
+              {
+                "expression": "{{ steps.validate_input.output[0].error_code == 1004 }}",
+                "target": "fail_invalid"
+              }
+            ],
+            "default": "query_report",
+            "depends_on": [
+              "validate_input"
+            ],
+            "flow": "break",
+            "id": "route_input",
+            "mode": "distinct",
+            "type": "switch"
+          },
+          {
+            "depends_on": [
+              "route_input"
+            ],
+            "error_code": 1003,
+            "error_message": "{{ steps.validate_input.output[0].error_msg if ((steps.validate_input.output | length) > 0) else '[1003] Forbidden.' }}",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "depends_on": [
+              "route_input"
+            ],
+            "error_code": 1004,
+            "error_message": "{{ steps.validate_input.output[0].error_msg if ((steps.validate_input.output | length) > 0) else '[1004] Invalid parameters.' }}",
+            "id": "fail_invalid",
+            "type": "fail"
+          },
+          {
+            "action": "query",
+            "depends_on": [
+              "route_input"
+            ],
+            "id": "query_report",
+            "params": {
+              "params": [
+                "{{ steps.validate_input.output[0].win }}",
+                "{{ steps.validate_input.output[0].dep }}"
+              ],
+              "query": "WITH base AS MATERIALIZED (\n    SELECT\n        principal_id, role_id, engine_id, profile_id, backend, is_cloud,\n        prompt_tokens, completion_tokens, total_tokens, created_at\n    FROM public.token_usage_ledger\n    WHERE (\n        $1::text = 'all'\n        OR ($1::text = '24h' AND created_at >= NOW() - INTERVAL '24 hours')\n        OR ($1::text = '7d' AND created_at >= NOW() - INTERVAL '7 days')\n        OR ($1::text = '30d' AND created_at >= NOW() - INTERVAL '30 days')\n    )\n    AND (\n        $2::text = 'all'\n        OR ($2::text = 'local' AND is_cloud = false)\n        OR ($2::text = 'cloud' AND is_cloud = true)\n    )\n),\nsummary AS (\n    SELECT\n        COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,\n        COALESCE(SUM(prompt_tokens), 0)::bigint AS prompt_tokens,\n        COALESCE(SUM(completion_tokens), 0)::bigint AS completion_tokens,\n        COUNT(*)::int AS request_count,\n        ROUND(COALESCE(100.0 * SUM(CASE WHEN is_cloud THEN total_tokens ELSE 0 END) / NULLIF(SUM(total_tokens), 0), 0)::numeric, 1)::double precision AS cloud_share_pct\n    FROM base\n),\ndaily AS (\n    SELECT\n        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,\n        COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,\n        COUNT(*)::int AS request_count\n    FROM base\n    GROUP BY 1\n    ORDER BY 1 ASC\n),\nby_engine AS (\n    SELECT engine_id AS label, COALESCE(SUM(total_tokens), 0)::bigint AS value\n    FROM base\n    GROUP BY 1\n    ORDER BY 2 DESC, 1 ASC\n    LIMIT 10\n),\nsplit_dep AS (\n    SELECT\n        CASE WHEN is_cloud THEN 'Cloud' ELSE 'Local' END AS label,\n        COALESCE(SUM(total_tokens), 0)::bigint AS value\n    FROM base\n    GROUP BY 1\n    ORDER BY 2 DESC\n),\ngrouped AS (\n    SELECT\n        principal_id, role_id, engine_id, profile_id, backend,\n        CASE WHEN is_cloud THEN 'cloud' ELSE 'local' END AS deployment,\n        COUNT(*)::int AS request_count,\n        COALESCE(SUM(prompt_tokens), 0)::bigint AS prompt_tokens,\n        COALESCE(SUM(completion_tokens), 0)::bigint AS completion_tokens,\n        COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens\n    FROM base\n    GROUP BY 1, 2, 3, 4, 5, 6\n    ORDER BY total_tokens DESC\n    LIMIT 50\n)\nSELECT\n    (SELECT to_jsonb(summary) FROM summary) AS kpis,\n    jsonb_build_object(\n        'daily_tokens', COALESCE((SELECT jsonb_agg(to_jsonb(daily) ORDER BY daily.day ASC) FROM daily), '[]'::jsonb),\n        'by_engine', COALESCE((SELECT jsonb_agg(to_jsonb(by_engine) ORDER BY by_engine.value DESC) FROM by_engine), '[]'::jsonb),\n        'local_vs_cloud', COALESCE((SELECT jsonb_agg(to_jsonb(split_dep) ORDER BY split_dep.value DESC) FROM split_dep), '[]'::jsonb)\n    ) AS series,\n    COALESCE((SELECT jsonb_agg(to_jsonb(grouped)) FROM grouped), '[]'::jsonb) AS rows,\n    to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS generated_at;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "query_report"
+            ],
+            "id": "format_report",
+            "mapping": {
+              "generated_at": "{{ steps.query_report.output[0].generated_at }}",
+              "kpis": "{{ steps.query_report.output[0].kpis }}",
+              "rows": "{{ steps.query_report.output[0].rows }}",
+              "series": "{{ steps.query_report.output[0].series }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "token_usage",
+        "tags": [
+          "cognition",
+          "report",
+          "system"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_cognition_report_token_usage"
+      },
+      "description": "Read-only aggregation of token_usage_ledger across engines, profiles, and principals.",
+      "domain": "cognition",
+      "enabled": true,
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "deployment": {
+            "enum": [
+              "all",
+              "local",
+              "cloud"
+            ],
+            "type": "string"
+          },
+          "window": {
+            "enum": [
+              "24h",
+              "7d",
+              "30d",
+              "all"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "window",
+          "deployment"
+        ],
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_cognition_report_token_usage",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "cognition.report",
+      "tier": "primitive",
+      "title": "Token Usage Query"
     },
     {
       "allowed_surfaces": [
@@ -18901,6 +19920,7 @@
           "dispatch:workflow:trigger:system.domain.introspect",
           "dispatch:workflow:trigger:system.graph.*",
           "dispatch:workflow:trigger:system.mode.status",
+          "dispatch:workflow:trigger:system.report.list",
           "dispatch:workflow:trigger:system.settings.*",
           "dispatch:workflow:trigger:tracker.*",
           "dispatch:workflow:trigger:web.fetch",
@@ -18914,16 +19934,16 @@
           "state.household.*",
           "state.identity.read",
           "state.identity.write",
-          "state.room.*",
-          "state.system.read",
-          "state.system.write",
-          "state.workflow.read",
-          "state.workflow.write",
           "state:read:*",
           "state:read:docs:*",
           "state:read:gameserver:*",
           "state:read:household:*",
           "state:read:identity:pairing_pin:*",
+          "state.room.*",
+          "state.system.read",
+          "state.system.write",
+          "state.workflow.read",
+          "state.workflow.write",
           "state:write:cognition:*",
           "state:write:gameserver:*",
           "state:write:household:*",
@@ -18955,6 +19975,7 @@
           "ui.room.wingman",
           "ui.system.class_explorer",
           "ui.system.file_explorer",
+          "ui.system.reports",
           "ui.tracker.detail",
           "ui.tracker.list",
           "ui.workflow.dag_canvas",
@@ -18992,6 +20013,7 @@
           "workflow.system.graph.*",
           "workflow.system.mode.status",
           "workflow.system.public.bootstrap_workspace",
+          "workflow.system.report.list",
           "workflow.system.settings.*",
           "workflow.tracker.*",
           "workflow.web.fetch",
@@ -31168,6 +32190,83 @@
     },
     {
       "allowed_surfaces": [],
+      "class_path": "system.default.report",
+      "data": {
+        "data_workflow": "domain.report_query_workflow",
+        "default_role": "admin",
+        "export_formats": [
+          "csv",
+          "json"
+        ],
+        "layout": {
+          "charts": [
+            {
+              "id": "trend",
+              "series_key": "daily_trend",
+              "title": "Trend",
+              "type": "line",
+              "x_key": "day",
+              "y_key": "count"
+            }
+          ],
+          "kpis": [
+            {
+              "format": "integer",
+              "key": "total",
+              "label": "Total"
+            }
+          ],
+          "table": {
+            "columns": [
+              {
+                "key": "name",
+                "label": "Name",
+                "type": "string"
+              }
+            ],
+            "rows_key": "rows",
+            "title": "Details"
+          }
+        },
+        "parameters": [
+          {
+            "default": "7d",
+            "label": "Time Window",
+            "name": "window",
+            "options": [
+              {
+                "label": "Last 24h",
+                "value": "24h"
+              },
+              {
+                "label": "Last 7d",
+                "value": "7d"
+              },
+              {
+                "label": "Last 30d",
+                "value": "30d"
+              }
+            ],
+            "type": "select"
+          }
+        ],
+        "required_cap": "workflow.domain.report_query_workflow"
+      },
+      "description": "Canonical declarative report contract template for Catalog Browser + New Node.",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": false,
+      "kind": "report",
+      "node_id": "default_report",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "system.default",
+      "tier": "system",
+      "title": "Default Report Template"
+    },
+    {
+      "allowed_surfaces": [],
       "class_path": "system.default.role",
       "data": {
         "capabilities": [
@@ -33669,6 +34768,405 @@
         "http",
         "edge"
       ],
+      "class_path": "system.package.list_installed",
+      "data": {
+        "ai_invokable": false,
+        "category": "package",
+        "cron_expression": "",
+        "default_role": "admin",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "action": "query",
+            "depends_on": [],
+            "id": "validate_admin",
+            "params": {
+              "params": [
+                "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else '') | string | trim }}",
+                "{{ ((run.principal.role_id if (run.principal.role_id is defined and run.principal.role_id is not none and (run.principal.role_id | string | trim) != '') else (run.principal.role if (run.principal.role is defined and run.principal.role is not none) else '')) | string | trim) }}"
+              ],
+              "query": "WITH inp AS MATERIALIZED (\n    SELECT btrim($1::text) AS caller_pid, lower(btrim($2::text)) AS caller_role\n)\nSELECT\n    CASE WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN 1003 ELSE 0 END AS error_code,\n    CASE WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN '[1003] Forbidden: only admin principals can inspect installed packs and trust store.' ELSE '' END AS error_msg\nFROM inp;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "cases": [
+              {
+                "expression": "{{ (steps.validate_admin.output | length) == 0 or steps.validate_admin.output[0].error_code == 1003 }}",
+                "target": "fail_forbidden"
+              }
+            ],
+            "default": "query_installed_inventory",
+            "depends_on": [
+              "validate_admin"
+            ],
+            "flow": "break",
+            "id": "route_admin",
+            "mode": "distinct",
+            "type": "switch"
+          },
+          {
+            "depends_on": [
+              "route_admin"
+            ],
+            "error_code": 1003,
+            "error_message": "{{ steps.validate_admin.output[0].error_msg if ((steps.validate_admin.output | length) > 0) else '[1003] Forbidden.' }}",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "action": "query",
+            "depends_on": [
+              "route_admin"
+            ],
+            "id": "query_installed_inventory",
+            "params": {
+              "params": [],
+              "query": "WITH core_doms AS MATERIALIZED (\n    SELECT ARRAY['cognition','database','docs','ekv','http','hypervisor','identity','inference','room','sdlc','system','tracker','web','workflow']::text[] AS domains\n),\nsealed_rows AS (\n    SELECT\n        pi.pack_id,\n        pi.pack_version,\n        pi.pack_seq,\n        pi.publisher_id,\n        pi.key_id,\n        pi.manifest_digest,\n        pi.extension_hooks,\n        pi.installed_at,\n        jsonb_array_length(pi.node_list)::int AS expected_node_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.pack_seal->>'pack_id' = pi.pack_id\n        ), 0) AS live_sealed_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), 0) AS live_owned_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.kind = 'setting' AND cn.pack_seal IS NULL\n              AND cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), 0) AS live_setting_count,\n        COALESCE((\n            SELECT jsonb_agg(DISTINCT cn.domain ORDER BY cn.domain)\n            FROM public.catalog_nodes cn\n            WHERE cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), '[]'::jsonb) AS domains\n    FROM public.pack_installs pi\n),\nsealed_domains AS (\n    SELECT DISTINCT cn.domain\n    FROM public.catalog_nodes cn\n    WHERE cn.pack_seal IS NOT NULL\n       OR EXISTS (\n           SELECT 1 FROM public.pack_installs pi\n           WHERE jsonb_exists(pi.node_list, cn.class_path)\n       )\n),\nunsealed_rows AS (\n    SELECT\n        cn.domain,\n        COUNT(*)::int AS node_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'workflow')::int AS workflow_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'setting')::int AS setting_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'ui_module')::int AS ui_module_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'entity')::int AS entity_count\n    FROM public.catalog_nodes cn\n    CROSS JOIN core_doms cd\n    WHERE cn.domain <> ALL(cd.domains)\n      AND cn.domain NOT IN (SELECT domain FROM sealed_domains)\n    GROUP BY cn.domain\n)\nSELECT\n    COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n            'pack_id', sr.pack_id,\n            'pack_version', sr.pack_version,\n            'pack_seq', sr.pack_seq,\n            'publisher_id', sr.publisher_id,\n            'key_id', sr.key_id,\n            'manifest_digest', sr.manifest_digest,\n            'extension_hooks', sr.extension_hooks,\n            'installed_at', sr.installed_at,\n            'expected_node_count', sr.expected_node_count,\n            'live_sealed_count', sr.live_sealed_count,\n            'live_owned_count', sr.live_owned_count,\n            'live_setting_count', sr.live_setting_count,\n            'integrity_ok', (sr.live_owned_count = sr.expected_node_count),\n            'domains', sr.domains\n        ) ORDER BY sr.pack_id ASC) FROM sealed_rows sr\n    ), '[]'::jsonb) AS sealed_packs,\n    COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n            'domain', ur.domain,\n            'node_count', ur.node_count,\n            'workflow_count', ur.workflow_count,\n            'setting_count', ur.setting_count,\n            'ui_module_count', ur.ui_module_count,\n            'entity_count', ur.entity_count\n        ) ORDER BY ur.domain ASC) FROM unsealed_rows ur\n    ), '[]'::jsonb) AS unsealed_domains,\n    COALESCE((public.fn_resolve_setting('system.pack_registry_url'))->>'value', '') AS registry_url;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "action": "list_pack_publishers",
+            "depends_on": [
+              "query_installed_inventory"
+            ],
+            "id": "load_trust_store",
+            "params": {},
+            "substrate": "workflow",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "query_installed_inventory",
+              "load_trust_store"
+            ],
+            "id": "format_result",
+            "mapping": {
+              "core_version": "{{ steps.load_trust_store.output.core_version }}",
+              "registry_url": "{{ steps.query_installed_inventory.output[0].registry_url }}",
+              "sealed_packs": "{{ steps.query_installed_inventory.output[0].sealed_packs }}",
+              "trust_store": "{{ steps.load_trust_store.output }}",
+              "unsealed_domains": "{{ steps.query_installed_inventory.output[0].unsealed_domains }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "list_installed",
+        "tags": [
+          "system",
+          "package",
+          "registry"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_system_package_list_installed"
+      },
+      "description": "Returns installed sealed packs with live catalog_nodes integrity counts, non-Core unsealed domains, and read-only trusted publisher entries.",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_system_package_list_installed",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "system.package",
+      "tier": "primitive",
+      "title": "List Installed Packs & Publishers"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
+      "class_path": "system.package.registry_fetch",
+      "data": {
+        "ai_invokable": false,
+        "category": "package",
+        "cron_expression": "",
+        "default_role": "admin",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "action": "query",
+            "depends_on": [],
+            "id": "validate_fetch",
+            "params": {
+              "params": [
+                "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else '') | string | trim }}",
+                "{{ ((run.principal.role_id if (run.principal.role_id is defined and run.principal.role_id is not none and (run.principal.role_id | string | trim) != '') else (run.principal.role if (run.principal.role is defined and run.principal.role is not none) else '')) | string | trim) }}",
+                "{{ (run.context.pack_id if (run.context.pack_id is defined and run.context.pack_id is string) else '') | string | trim }}"
+              ],
+              "query": "WITH inp AS MATERIALIZED (\n    SELECT btrim($1::text) AS caller_pid, lower(btrim($2::text)) AS caller_role, btrim($3::text) AS pack_id,\n           btrim(COALESCE((public.fn_resolve_setting('system.pack_registry_url'))->>'value', '')) AS registry_url\n)\nSELECT\n    CASE\n        WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN 1003\n        WHEN pack_id = '' OR registry_url = '' OR lower(registry_url) NOT LIKE 'https://%' THEN 1004\n        ELSE 0\n    END AS error_code,\n    CASE\n        WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN '[1003] Forbidden: only admin principals can fetch packs from the registry.'\n        WHEN pack_id = '' THEN '[1004] Invalid parameters: non-empty pack_id is required (zero-default policy).'\n        WHEN registry_url = '' THEN '[1004] system.pack_registry_url is not configured (air-gapped mode).'\n        WHEN lower(registry_url) NOT LIKE 'https://%' THEN '[2000] system.pack_registry_url must use https://.'\n        ELSE ''\n    END AS error_msg,\n    pack_id,\n    registry_url\nFROM inp;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "cases": [
+              {
+                "expression": "{{ (steps.validate_fetch.output | length) == 0 or steps.validate_fetch.output[0].error_code == 1003 }}",
+                "target": "fail_forbidden"
+              },
+              {
+                "expression": "{{ steps.validate_fetch.output[0].error_code == 1004 }}",
+                "target": "fail_invalid"
+              }
+            ],
+            "default": "exec_fetch",
+            "depends_on": [
+              "validate_fetch"
+            ],
+            "flow": "break",
+            "id": "route_fetch",
+            "mode": "distinct",
+            "type": "switch"
+          },
+          {
+            "depends_on": [
+              "route_fetch"
+            ],
+            "error_code": 1003,
+            "error_message": "{{ steps.validate_fetch.output[0].error_msg if ((steps.validate_fetch.output | length) > 0) else '[1003] Forbidden.' }}",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "depends_on": [
+              "route_fetch"
+            ],
+            "error_code": 1004,
+            "error_message": "{{ steps.validate_fetch.output[0].error_msg if ((steps.validate_fetch.output | length) > 0) else '[1004] Invalid parameters.' }}",
+            "id": "fail_invalid",
+            "type": "fail"
+          },
+          {
+            "action": "fetch_pack_registry",
+            "depends_on": [
+              "route_fetch"
+            ],
+            "id": "exec_fetch",
+            "params": {
+              "mode": "bundle",
+              "pack_id": "{{ steps.validate_fetch.output[0].pack_id }}",
+              "registry_url": "{{ steps.validate_fetch.output[0].registry_url }}"
+            },
+            "substrate": "workflow",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "exec_fetch"
+            ],
+            "id": "format_fetch",
+            "mapping": "{{ steps.exec_fetch.output }}",
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "registry_fetch",
+        "tags": [
+          "system",
+          "package",
+          "registry"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_system_package_registry_fetch"
+      },
+      "description": "Server-resolves pack_id from system.pack_registry_url, verifies HTTPS + pinned DNS + raw SHA-256, and returns the bundle for dry-run preview without applying it.",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "pack_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pack_id"
+        ],
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_system_package_registry_fetch",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "system.package",
+      "tier": "primitive",
+      "title": "Fetch Pack Bundle from Registry"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
+      "class_path": "system.package.registry_index",
+      "data": {
+        "ai_invokable": false,
+        "category": "package",
+        "cron_expression": "",
+        "default_role": "admin",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "action": "query",
+            "depends_on": [],
+            "id": "check_config",
+            "params": {
+              "params": [
+                "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else '') | string | trim }}",
+                "{{ ((run.principal.role_id if (run.principal.role_id is defined and run.principal.role_id is not none and (run.principal.role_id | string | trim) != '') else (run.principal.role if (run.principal.role is defined and run.principal.role is not none) else '')) | string | trim) }}"
+              ],
+              "query": "WITH inp AS MATERIALIZED (\n    SELECT btrim($1::text) AS caller_pid, lower(btrim($2::text)) AS caller_role,\n           btrim(COALESCE((public.fn_resolve_setting('system.pack_registry_url'))->>'value', '')) AS registry_url\n),\ncore_doms AS MATERIALIZED (SELECT ARRAY['cognition','database','docs','ekv','http','hypervisor','identity','inference','room','sdlc','system','tracker','web','workflow']::text[] AS domains),\nsealed_domains AS (\n    SELECT DISTINCT cn.domain FROM public.catalog_nodes cn\n    WHERE cn.pack_seal IS NOT NULL OR EXISTS (SELECT 1 FROM public.pack_installs pi WHERE jsonb_exists(pi.node_list, cn.class_path))\n)\nSELECT\n    CASE\n        WHEN NOT (inp.caller_role = 'admin' OR inp.caller_pid = 'system') THEN 1003\n        WHEN inp.registry_url <> '' AND lower(inp.registry_url) NOT LIKE 'https://%' THEN 1004\n        ELSE 0\n    END AS error_code,\n    CASE\n        WHEN NOT (inp.caller_role = 'admin' OR inp.caller_pid = 'system') THEN '[1003] Forbidden: only admin principals can browse the pack registry.'\n        WHEN inp.registry_url <> '' AND lower(inp.registry_url) NOT LIKE 'https://%' THEN '[2000] system.pack_registry_url must use https:// (or be empty for air-gapped operation).'\n        ELSE ''\n    END AS error_msg,\n    (inp.registry_url <> '') AS is_configured,\n    inp.registry_url,\n    COALESCE((\n        SELECT jsonb_object_agg(pi.pack_id, jsonb_build_object('pack_version', pi.pack_version, 'pack_seq', pi.pack_seq))\n        FROM public.pack_installs pi\n    ), '{}'::jsonb) AS installed_sealed,\n    COALESCE((\n        SELECT jsonb_agg(DISTINCT cn.domain ORDER BY cn.domain)\n        FROM public.catalog_nodes cn CROSS JOIN core_doms cd\n        WHERE cn.domain <> ALL(cd.domains)\n          AND cn.domain NOT IN (SELECT domain FROM sealed_domains)\n    ), '[]'::jsonb) AS installed_unsealed_domains\nFROM inp;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "cases": [
+              {
+                "expression": "{{ (steps.check_config.output | length) == 0 or steps.check_config.output[0].error_code == 1003 }}",
+                "target": "fail_forbidden"
+              },
+              {
+                "expression": "{{ steps.check_config.output[0].error_code == 1004 }}",
+                "target": "fail_invalid"
+              },
+              {
+                "expression": "{{ not steps.check_config.output[0].is_configured }}",
+                "target": "format_unconfigured"
+              }
+            ],
+            "default": "fetch_index",
+            "depends_on": [
+              "check_config"
+            ],
+            "flow": "break",
+            "id": "route_config",
+            "mode": "distinct",
+            "type": "switch"
+          },
+          {
+            "depends_on": [
+              "route_config"
+            ],
+            "error_code": 1003,
+            "error_message": "{{ steps.check_config.output[0].error_msg if ((steps.check_config.output | length) > 0) else '[1003] Forbidden.' }}",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "depends_on": [
+              "route_config"
+            ],
+            "error_code": 1004,
+            "error_message": "{{ steps.check_config.output[0].error_msg if ((steps.check_config.output | length) > 0) else '[1004] Invalid pack registry URL.' }}",
+            "id": "fail_invalid",
+            "type": "fail"
+          },
+          {
+            "depends_on": [
+              "route_config"
+            ],
+            "id": "format_unconfigured",
+            "mapping": {
+              "configured": false,
+              "core_version": "0.13.0",
+              "final_url": "",
+              "index_sha256": "",
+              "installed_sealed": "{{ steps.check_config.output[0].installed_sealed }}",
+              "installed_unsealed_domains": "{{ steps.check_config.output[0].installed_unsealed_domains }}",
+              "packs": [],
+              "registry_url": ""
+            },
+            "output_key": "result",
+            "type": "transform"
+          },
+          {
+            "action": "fetch_pack_registry",
+            "depends_on": [
+              "route_config"
+            ],
+            "id": "fetch_index",
+            "params": {
+              "mode": "index",
+              "pack_id": "",
+              "registry_url": "{{ steps.check_config.output[0].registry_url }}"
+            },
+            "substrate": "workflow",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "fetch_index"
+            ],
+            "id": "format_index",
+            "mapping": {
+              "configured": true,
+              "core_version": "{{ steps.fetch_index.output.core_version }}",
+              "final_url": "{{ steps.fetch_index.output.final_url }}",
+              "index_sha256": "{{ steps.fetch_index.output.index_sha256 }}",
+              "installed_sealed": "{{ steps.check_config.output[0].installed_sealed }}",
+              "installed_unsealed_domains": "{{ steps.check_config.output[0].installed_unsealed_domains }}",
+              "packs": "{{ steps.fetch_index.output.packs }}",
+              "registry_url": "{{ steps.fetch_index.output.registry_url }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "registry_index",
+        "tags": [
+          "system",
+          "package",
+          "registry"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_system_package_registry_index"
+      },
+      "description": "Fetches the configured HTTPS static pack registry index.json (returns configured=false with zero outbound I/O when system.pack_registry_url is empty).",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_system_package_registry_index",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "system.package",
+      "tier": "primitive",
+      "title": "Load Pack Registry Index"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
       "class_path": "system.package.uninstall_pack",
       "data": {
         "ai_invokable": false,
@@ -33921,6 +35419,75 @@
       "parent_class_path": "system.public",
       "tier": "primitive",
       "title": "Public Workspace Bootstrap"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
+      "class_path": "system.report.list",
+      "data": {
+        "ai_invokable": false,
+        "category": "report",
+        "cron_expression": "",
+        "default_role": "member",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "action": "query",
+            "depends_on": [],
+            "id": "list_reports",
+            "params": {
+              "params": [
+                "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else '') | string | trim }}",
+                "{{ ((run.principal.role_id if (run.principal.role_id is defined and run.principal.role_id is not none and (run.principal.role_id | string | trim) != '') else (run.principal.role if (run.principal.role is defined and run.principal.role is not none) else '')) | string | trim) }}"
+              ],
+              "query": "WITH inp AS MATERIALIZED (\n    SELECT btrim($1::text) AS caller_pid, lower(btrim($2::text)) AS caller_role\n),\nrole_info AS (\n    SELECT COALESCE(cn.data->'capabilities', '[]'::jsonb) AS caps\n    FROM inp\n    LEFT JOIN public.catalog_nodes cn\n      ON cn.kind = 'role' AND cn.class_path = 'identity.role.' || inp.caller_role\n),\nvisible AS (\n    SELECT\n        r.class_path,\n        r.node_id,\n        r.domain,\n        r.title,\n        r.description,\n        r.data,\n        (r.pack_seal IS NOT NULL) AS is_sealed,\n        COALESCE(r.pack_seal->>'pack_id', '') AS pack_id\n    FROM public.catalog_nodes r\n    CROSS JOIN inp\n    CROSS JOIN role_info ri\n    WHERE r.kind = 'report'\n      AND r.enabled = true\n      AND r.class_path <> 'system.default.report'\n      AND (\n          inp.caller_role = 'admin'\n          OR inp.caller_pid = 'system'\n          OR (\n              lower(COALESCE(NULLIF(btrim(r.data->>'default_role'), ''), 'admin')) <> 'admin'\n              AND public.fn_role_allows_workflow_trigger(ri.caps, COALESCE(r.data->>'data_workflow', ''), '', r.domain)\n              AND (\n                  COALESCE(btrim(r.data->>'required_cap'), '') = ''\n                  OR jsonb_exists(ri.caps, btrim(r.data->>'required_cap'))\n                  OR public.fn_role_allows_workflow_trigger(ri.caps, regexp_replace(btrim(r.data->>'required_cap'), '^workflow\\.', ''), '', r.domain)\n              )\n          )\n      )\n)\nSELECT\n    COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n            'class_path', v.class_path,\n            'node_id', v.node_id,\n            'domain', v.domain,\n            'title', v.title,\n            'description', v.description,\n            'data', v.data,\n            'is_sealed', v.is_sealed,\n            'pack_id', v.pack_id\n        ) ORDER BY v.domain ASC, v.title ASC, v.class_path ASC)\n        FROM visible v\n    ), '[]'::jsonb) AS reports,\n    (SELECT COUNT(*)::int FROM visible) AS count;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "list_reports"
+            ],
+            "id": "format_list",
+            "mapping": {
+              "count": "{{ steps.list_reports.output[0].count }}",
+              "reports": "{{ steps.list_reports.output[0].reports }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "list",
+        "tags": [
+          "system",
+          "report"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_system_report_list"
+      },
+      "description": "Returns enabled declarative reports filtered by caller role and CBAC.",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_system_report_list",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "system.report",
+      "tier": "primitive",
+      "title": "List Available Reports"
     },
     {
       "allowed_surfaces": [
@@ -35351,6 +36918,156 @@
       "parent_class_path": "tracker.command",
       "tier": "primitive",
       "title": "Request Feature (/feature)"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
+      "class_path": "tracker.report.issue_metrics",
+      "data": {
+        "ai_invokable": false,
+        "category": "report",
+        "cron_expression": "",
+        "default_role": "member",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "action": "query",
+            "depends_on": [],
+            "id": "validate_input",
+            "params": {
+              "params": [
+                "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else '') | string | trim }}",
+                "{{ ((run.principal.role_id if (run.principal.role_id is defined and run.principal.role_id is not none and (run.principal.role_id | string | trim) != '') else (run.principal.role if (run.principal.role is defined and run.principal.role is not none) else '')) | string | trim) }}",
+                "{{ (run.context.window if (run.context.window is defined and run.context.window is string) else '') | string | trim }}",
+                "{{ (run.context.ticket_type if (run.context.ticket_type is defined and run.context.ticket_type is string) else '') | string | trim }}"
+              ],
+              "query": "WITH inp AS MATERIALIZED (\n    SELECT btrim($1::text) AS caller_pid, lower(btrim($2::text)) AS caller_role,\n           lower(btrim($3::text)) AS win, lower(btrim($4::text)) AS ttype\n)\nSELECT\n    CASE\n        WHEN NOT (caller_role IN ('admin', 'member') OR caller_pid = 'system') THEN 1003\n        WHEN win NOT IN ('7d', '30d', '90d', 'all') OR ttype NOT IN ('all', 'bug', 'feature') THEN 1004\n        ELSE 0\n    END AS error_code,\n    CASE\n        WHEN NOT (caller_role IN ('admin', 'member') OR caller_pid = 'system') THEN '[1003] Forbidden: member or admin access required for tracker.issue_metrics.'\n        WHEN win NOT IN ('7d', '30d', '90d', 'all') THEN '[1004] Invalid window (expected 7d|30d|90d|all).'\n        WHEN ttype NOT IN ('all', 'bug', 'feature') THEN '[1004] Invalid ticket_type (expected all|bug|feature).'\n        ELSE ''\n    END AS error_msg,\n    win,\n    ttype\nFROM inp;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "cases": [
+              {
+                "expression": "{{ (steps.validate_input.output | length) == 0 or steps.validate_input.output[0].error_code == 1003 }}",
+                "target": "fail_forbidden"
+              },
+              {
+                "expression": "{{ steps.validate_input.output[0].error_code == 1004 }}",
+                "target": "fail_invalid"
+              }
+            ],
+            "default": "query_report",
+            "depends_on": [
+              "validate_input"
+            ],
+            "flow": "break",
+            "id": "route_input",
+            "mode": "distinct",
+            "type": "switch"
+          },
+          {
+            "depends_on": [
+              "route_input"
+            ],
+            "error_code": 1003,
+            "error_message": "{{ steps.validate_input.output[0].error_msg if ((steps.validate_input.output | length) > 0) else '[1003] Forbidden.' }}",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "depends_on": [
+              "route_input"
+            ],
+            "error_code": 1004,
+            "error_message": "{{ steps.validate_input.output[0].error_msg if ((steps.validate_input.output | length) > 0) else '[1004] Invalid parameters.' }}",
+            "id": "fail_invalid",
+            "type": "fail"
+          },
+          {
+            "action": "query",
+            "depends_on": [
+              "route_input"
+            ],
+            "id": "query_report",
+            "params": {
+              "params": [
+                "{{ steps.validate_input.output[0].win }}",
+                "{{ steps.validate_input.output[0].ttype }}"
+              ],
+              "query": "WITH base AS MATERIALIZED (\n    SELECT\n        COALESCE(data->>'ticket_key', record_id) AS ticket_key,\n        COALESCE(data->>'title', '') AS title,\n        lower(COALESCE(NULLIF(btrim(data->>'ticket_type'), ''), 'unknown')) AS ticket_type,\n        lower(COALESCE(NULLIF(btrim(data->>'severity'), ''), 'unspecified')) AS severity,\n        COALESCE(NULLIF(btrim(data->>'component'), ''), 'unassigned') AS component,\n        lower(COALESCE(NULLIF(btrim(data->>'status'), ''), 'open')) AS status,\n        COALESCE(data->>'reporter_name', '') AS reporter_name,\n        created_at\n    FROM public.data_records\n    WHERE class_path = 'tracker.ticket'\n      AND (\n          $1::text = 'all'\n          OR ($1::text = '7d' AND created_at >= NOW() - INTERVAL '7 days')\n          OR ($1::text = '30d' AND created_at >= NOW() - INTERVAL '30 days')\n          OR ($1::text = '90d' AND created_at >= NOW() - INTERVAL '90 days')\n      )\n      AND ($2::text = 'all' OR lower(COALESCE(data->>'ticket_type', '')) = $2::text)\n),\nsummary AS (\n    SELECT\n        COUNT(*)::int AS total_tickets,\n        COUNT(*) FILTER (WHERE status NOT IN ('resolved', 'closed', 'done'))::int AS open_tickets,\n        COUNT(*) FILTER (WHERE status IN ('resolved', 'closed', 'done'))::int AS resolved_tickets,\n        COUNT(*) FILTER (WHERE status NOT IN ('resolved', 'closed', 'done') AND severity IN ('high', 'critical'))::int AS high_critical_open\n    FROM base\n),\nby_sev AS (\n    SELECT severity AS label, COUNT(*)::int AS value\n    FROM base\n    GROUP BY 1\n    ORDER BY 2 DESC, 1 ASC\n),\nby_comp AS (\n    SELECT component AS label, COUNT(*)::int AS value\n    FROM base\n    GROUP BY 1\n    ORDER BY 2 DESC, 1 ASC\n    LIMIT 10\n),\ndaily AS (\n    SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*)::int AS count\n    FROM base\n    GROUP BY 1\n    ORDER BY 1 ASC\n),\nrecent AS (\n    SELECT\n        ticket_key, title, ticket_type, severity, component, status, reporter_name,\n        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created_at\n    FROM base\n    ORDER BY base.created_at DESC\n    LIMIT 50\n)\nSELECT\n    (SELECT to_jsonb(summary) FROM summary) AS kpis,\n    jsonb_build_object(\n        'by_severity', COALESCE((SELECT jsonb_agg(to_jsonb(by_sev) ORDER BY by_sev.value DESC) FROM by_sev), '[]'::jsonb),\n        'by_component', COALESCE((SELECT jsonb_agg(to_jsonb(by_comp) ORDER BY by_comp.value DESC) FROM by_comp), '[]'::jsonb),\n        'daily_created', COALESCE((SELECT jsonb_agg(to_jsonb(daily) ORDER BY daily.day ASC) FROM daily), '[]'::jsonb)\n    ) AS series,\n    COALESCE((SELECT jsonb_agg(to_jsonb(recent)) FROM recent), '[]'::jsonb) AS rows,\n    to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS generated_at;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "query_report"
+            ],
+            "id": "format_report",
+            "mapping": {
+              "generated_at": "{{ steps.query_report.output[0].generated_at }}",
+              "kpis": "{{ steps.query_report.output[0].kpis }}",
+              "rows": "{{ steps.query_report.output[0].rows }}",
+              "series": "{{ steps.query_report.output[0].series }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "issue_metrics",
+        "tags": [
+          "tracker",
+          "report",
+          "system"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_tracker_report_issue_metrics"
+      },
+      "description": "Read-only aggregation of tracker.ticket records by severity, component, and status.",
+      "domain": "tracker",
+      "enabled": true,
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "ticket_type": {
+            "enum": [
+              "all",
+              "bug",
+              "feature"
+            ],
+            "type": "string"
+          },
+          "window": {
+            "enum": [
+              "7d",
+              "30d",
+              "90d",
+              "all"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "window",
+          "ticket_type"
+        ],
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_tracker_report_issue_metrics",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "tracker.report",
+      "tier": "primitive",
+      "title": "Issue Metrics Query"
     },
     {
       "allowed_surfaces": [
@@ -38378,6 +40095,55 @@
     },
     {
       "allowed_surfaces": [],
+      "class_path": "ui.system.reports",
+      "data": {
+        "allowed_surfaces": [
+          "edge",
+          "http"
+        ],
+        "category": "System & Architecture",
+        "component_class": "flock.reports_viewer",
+        "default_slot": "center",
+        "description": "Declarative operational reports with pure-SVG charts, filter controls, and CSV/JSON/print exports across Core and installed packs.",
+        "icon": "\ud83d\udcca",
+        "is_locked": true,
+        "legacy_id": "flock.reports_viewer",
+        "nav": {
+          "layout": "single",
+          "page": "reports",
+          "page_icon": "bar-chart-2",
+          "page_label": "Reports",
+          "page_order": 15,
+          "role": "primary",
+          "section": "knowledge",
+          "section_label": "Knowledge & Data",
+          "section_order": 30
+        },
+        "order_idx": 168,
+        "required_cap": "ui.system.reports",
+        "script_url": "/js/modules/reports_viewer.js",
+        "slot": "center",
+        "surfaces": [
+          "edge",
+          "http"
+        ],
+        "title": "Reports"
+      },
+      "description": "Declarative operational reports with pure-SVG charts, filter controls, and CSV/JSON/print exports across Core and installed packs.",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": true,
+      "kind": "ui_module",
+      "node_id": "ui_system_reports",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "system",
+      "tier": "system",
+      "title": "Reports"
+    },
+    {
+      "allowed_surfaces": [],
       "class_path": "ui.system.topology_rings",
       "data": {
         "allowed_surfaces": [
@@ -39190,6 +40956,156 @@
       "parent_class_path": "workflow.public",
       "tier": "primitive",
       "title": "Resolve HITL Approval Gate"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
+      "class_path": "workflow.report.execution_health",
+      "data": {
+        "ai_invokable": false,
+        "category": "report",
+        "cron_expression": "",
+        "default_role": "admin",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "action": "query",
+            "depends_on": [],
+            "id": "validate_input",
+            "params": {
+              "params": [
+                "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else '') | string | trim }}",
+                "{{ ((run.principal.role_id if (run.principal.role_id is defined and run.principal.role_id is not none and (run.principal.role_id | string | trim) != '') else (run.principal.role if (run.principal.role is defined and run.principal.role is not none) else '')) | string | trim) }}",
+                "{{ (run.context.window if (run.context.window is defined and run.context.window is string) else '') | string | trim }}",
+                "{{ (run.context.status_filter if (run.context.status_filter is defined and run.context.status_filter is string) else '') | string | trim }}"
+              ],
+              "query": "WITH inp AS MATERIALIZED (\n    SELECT btrim($1::text) AS caller_pid, lower(btrim($2::text)) AS caller_role,\n           lower(btrim($3::text)) AS win, lower(btrim($4::text)) AS status_flt\n)\nSELECT\n    CASE\n        WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN 1003\n        WHEN win NOT IN ('24h', '7d', '30d') OR status_flt NOT IN ('all', 'completed', 'failed', 'waiting_approval') THEN 1004\n        ELSE 0\n    END AS error_code,\n    CASE\n        WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN '[1003] Forbidden: admin access required for workflow.execution_health.'\n        WHEN win NOT IN ('24h', '7d', '30d') THEN '[1004] Invalid window (expected 24h|7d|30d).'\n        WHEN status_flt NOT IN ('all', 'completed', 'failed', 'waiting_approval') THEN '[1004] Invalid status_filter.'\n        ELSE ''\n    END AS error_msg,\n    CASE win\n        WHEN '24h' THEN EXTRACT(EPOCH FROM (NOW() - INTERVAL '24 hours'))\n        WHEN '7d' THEN EXTRACT(EPOCH FROM (NOW() - INTERVAL '7 days'))\n        ELSE EXTRACT(EPOCH FROM (NOW() - INTERVAL '30 days'))\n    END::double precision AS since_epoch,\n    status_flt\nFROM inp;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "cases": [
+              {
+                "expression": "{{ (steps.validate_input.output | length) == 0 or steps.validate_input.output[0].error_code == 1003 }}",
+                "target": "fail_forbidden"
+              },
+              {
+                "expression": "{{ steps.validate_input.output[0].error_code == 1004 }}",
+                "target": "fail_invalid"
+              }
+            ],
+            "default": "query_report",
+            "depends_on": [
+              "validate_input"
+            ],
+            "flow": "break",
+            "id": "route_input",
+            "mode": "distinct",
+            "type": "switch"
+          },
+          {
+            "depends_on": [
+              "route_input"
+            ],
+            "error_code": 1003,
+            "error_message": "{{ steps.validate_input.output[0].error_msg if ((steps.validate_input.output | length) > 0) else '[1003] Forbidden.' }}",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "depends_on": [
+              "route_input"
+            ],
+            "error_code": 1004,
+            "error_message": "{{ steps.validate_input.output[0].error_msg if ((steps.validate_input.output | length) > 0) else '[1004] Invalid parameters.' }}",
+            "id": "fail_invalid",
+            "type": "fail"
+          },
+          {
+            "action": "query",
+            "depends_on": [
+              "route_input"
+            ],
+            "id": "query_report",
+            "params": {
+              "params": [
+                "{{ steps.validate_input.output[0].since_epoch }}",
+                "{{ steps.validate_input.output[0].status_flt }}"
+              ],
+              "query": "WITH base AS MATERIALIZED (\n    SELECT\n        COALESCE(cn.class_path, wr.workflow_id) AS wf_cp,\n        wr.status,\n        wr.created_at,\n        CASE\n            WHEN wr.completed_at IS NOT NULL AND wr.completed_at >= wr.created_at\n            THEN (wr.completed_at - wr.created_at) * 1000.0\n            ELSE NULL\n        END AS dur_ms\n    FROM public.workflow_runs wr\n    LEFT JOIN public.catalog_nodes cn ON cn.node_id = wr.workflow_id\n    WHERE wr.created_at >= $1::double precision\n      AND ($2::text = 'all' OR wr.status = $2::text)\n),\nsummary AS (\n    SELECT\n        COUNT(*)::int AS total_runs,\n        COUNT(*) FILTER (WHERE status = 'completed')::int AS completed_runs,\n        COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_runs,\n        COUNT(*) FILTER (WHERE status = 'waiting_approval')::int AS waiting_approval_runs,\n        ROUND(COALESCE(100.0 * COUNT(*) FILTER (WHERE status = 'completed') / NULLIF(COUNT(*), 0), 0)::numeric, 1)::double precision AS success_rate_pct,\n        ROUND(COALESCE(AVG(dur_ms), 0)::numeric, 1)::double precision AS avg_duration_ms,\n        ROUND(COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY dur_ms), 0)::numeric, 1)::double precision AS p95_duration_ms\n    FROM base\n),\ndaily AS (\n    SELECT\n        to_char(to_timestamp(created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,\n        COUNT(*)::int AS total,\n        COUNT(*) FILTER (WHERE status = 'completed')::int AS completed,\n        COUNT(*) FILTER (WHERE status = 'failed')::int AS failed\n    FROM base\n    GROUP BY 1\n    ORDER BY 1 ASC\n),\nby_status AS (\n    SELECT status AS label, COUNT(*)::int AS value\n    FROM base\n    GROUP BY 1\n    ORDER BY 2 DESC, 1 ASC\n),\nby_wf AS (\n    SELECT\n        wf_cp AS workflow,\n        COUNT(*)::int AS total_runs,\n        COUNT(*) FILTER (WHERE status = 'completed')::int AS completed_runs,\n        COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_runs,\n        ROUND(COALESCE(100.0 * COUNT(*) FILTER (WHERE status = 'completed') / NULLIF(COUNT(*), 0), 0)::numeric, 1)::double precision AS success_rate_pct,\n        ROUND(COALESCE(AVG(dur_ms), 0)::numeric, 1)::double precision AS avg_duration_ms,\n        ROUND(COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY dur_ms), 0)::numeric, 1)::double precision AS p95_duration_ms\n    FROM base\n    GROUP BY 1\n    ORDER BY failed_runs DESC, total_runs DESC\n    LIMIT 25\n),\ntop_fail AS (\n    SELECT workflow AS label, failed_runs AS value\n    FROM by_wf\n    WHERE failed_runs > 0\n    ORDER BY failed_runs DESC, total_runs DESC\n    LIMIT 10\n)\nSELECT\n    (SELECT to_jsonb(summary) FROM summary) AS kpis,\n    jsonb_build_object(\n        'daily_trend', COALESCE((SELECT jsonb_agg(to_jsonb(daily) ORDER BY daily.day ASC) FROM daily), '[]'::jsonb),\n        'by_status', COALESCE((SELECT jsonb_agg(to_jsonb(by_status) ORDER BY by_status.value DESC) FROM by_status), '[]'::jsonb),\n        'top_failing', COALESCE((SELECT jsonb_agg(to_jsonb(top_fail) ORDER BY top_fail.value DESC) FROM top_fail), '[]'::jsonb)\n    ) AS series,\n    COALESCE((SELECT jsonb_agg(to_jsonb(by_wf)) FROM by_wf), '[]'::jsonb) AS rows,\n    to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS generated_at;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "query_report"
+            ],
+            "id": "format_report",
+            "mapping": {
+              "generated_at": "{{ steps.query_report.output[0].generated_at }}",
+              "kpis": "{{ steps.query_report.output[0].kpis }}",
+              "rows": "{{ steps.query_report.output[0].rows }}",
+              "series": "{{ steps.query_report.output[0].series }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "execution_health",
+        "tags": [
+          "workflow",
+          "report",
+          "system"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_workflow_report_execution_health"
+      },
+      "description": "Read-only aggregation of workflow_runs volume, failures, and durations.",
+      "domain": "workflow",
+      "enabled": true,
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "status_filter": {
+            "enum": [
+              "all",
+              "completed",
+              "failed",
+              "waiting_approval"
+            ],
+            "type": "string"
+          },
+          "window": {
+            "enum": [
+              "24h",
+              "7d",
+              "30d"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "window",
+          "status_filter"
+        ],
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_workflow_report_execution_health",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "workflow.report",
+      "tier": "primitive",
+      "title": "Workflow Execution Health Query"
     },
     {
       "allowed_surfaces": [
@@ -41419,6 +43335,27 @@
       "parent_class_path": "system",
       "tier": "system",
       "title": "Operating Mode Timezone"
+    },
+    {
+      "class_path": "system.pack_registry_url",
+      "data": {
+        "allow_empty": true,
+        "description": "HTTPS URL of static FlockV Pack Registry index.json (leave empty for air-gapped operation).",
+        "value": "",
+        "value_type": "string"
+      },
+      "description": "HTTPS URL of a static FlockV Pack Registry index.json. Leave empty for air-gapped operation (zero outbound requests).",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": false,
+      "kind": "setting",
+      "node_id": "setting_system_pack_registry_url",
+      "output_schema": {},
+      "owner_principal_id": "principal_operator",
+      "parent_class_path": "system",
+      "tier": "system",
+      "title": "Pack Registry Index URL"
     },
     {
       "class_path": "tracker.triage_max_per_tick",

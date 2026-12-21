@@ -13,15 +13,15 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500044";
-import { createTreeNavigator } from "../tree_navigator.js?v=1796500044";
+} from "../crypto_edge.js?v=1796500047";
+import { createTreeNavigator } from "../tree_navigator.js?v=1796500047";
 import {
   attachFileDropZone,
   formatByteSize,
   readDroppedFile,
   saveStagedToRoom,
   showUploadToast
-} from "./file_drop_utils.js?v=1796500044";
+} from "./file_drop_utils.js?v=1796500047";
 import {
   clearArtifactCaches,
   fetchArtifact,
@@ -30,15 +30,16 @@ import {
   markArtifactDeleted,
   primeImageUrl,
   toRenderableMediaUrl
-} from "./artifact_cache.js?v=1796500044";
-import { formatTrackerTicketCardHtml } from "./tracker_board.js?v=1796500044";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500044";
+} from "./artifact_cache.js?v=1796500047";
+import { formatTrackerTicketCardHtml } from "./tracker_board.js?v=1796500047";
+import { renderInstalledTrustTab, renderRegistryTab } from "./package_manager_tabs.js?v=1796500047";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500047";
 import {
   renderChatMarkdownToFragment,
   uiConfirm,
   uiPrompt,
   uiToast
-} from "../ui_chrome.js?v=1796500044";
+} from "../ui_chrome.js?v=1796500047";
 
 const _seenWsMessageIds = new Set();
 
@@ -3990,7 +3991,7 @@ export function createUiControlPanelModule({ client, bus }) {
 
 // ui.system.class_explorer now lives in ./class_explorer.js (Graph & LCA Navigator + virtual-schema query builder).
 // Re-exported here so existing imports of createClassExplorerModule from core_rooms_admin.js keep working.
-export { createClassExplorerModule } from "./class_explorer.js?v=1796500044";
+export { createClassExplorerModule } from "./class_explorer.js?v=1796500047";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 6. ui.system.package_manager (Admin Package v2 Exporter & Scoped Sync Manager)
@@ -4054,6 +4055,7 @@ export function formatPackageImportSummary(out, importMode, isDryRun) {
 
 export function createPackageManagerModule({ client, bus }) {
   let container = null;
+  let activeTab = "bundles"; // "bundles" | "installed" | "registry"
   let liveBundle = null;
   let scopeMode = "full_system"; // "full_system" | "domains"
   let scopeDomainsText = "";
@@ -4073,6 +4075,41 @@ export function createPackageManagerModule({ client, bus }) {
   let importStatusMsg = "";
   let dryRunPreview = null;
 
+  // Installed Packs & Trust tab state
+  let installedData = null;
+  let installedLoading = false;
+  let installedError = "";
+
+  // Registry tab state
+  let registryData = null;
+  let registryLoading = false;
+  let registryError = "";
+  let registrySearch = "";
+  let registryTier = "all";
+  let registryFetchingPackId = "";
+
+  // Helper DOM builders (strictly pure DOM)
+  const _pEl = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  };
+  const _pIconBtn = (iconName, label, { id = "", className = "btn btn-sm btn-ghost", style = "", title = "", handleClick = null } = {}) => {
+    const btn = _pEl("button", className);
+    if (id) btn.id = id;
+    btn.type = "button";
+    btn.style.cssText = `display:inline-flex;align-items:center;gap:5px;white-space:nowrap;${style}`;
+    if (title) btn.title = title;
+    if (iconName) {
+      const ico = createSvgIcon(iconName, { size: 13 });
+      if (ico) btn.appendChild(ico);
+    }
+    if (label) btn.appendChild(_pEl("span", "", label));
+    if (typeof handleClick === "function") btn.addEventListener("click", handleClick);
+    return btn;
+  };
+
   const KIND_TO_COLLECTION = {
     workflow: "workflows",
     ui_module: "ui_modules",
@@ -4081,7 +4118,8 @@ export function createPackageManagerModule({ client, bus }) {
     cognitive_engine: "cognitive_engines",
     cognitive_profile: "cognitive_profiles",
     skill: "skills",
-    domain: "domain_registry"
+    domain: "domain_registry",
+    report: "reports"
   };
 
   function normalizeBundlePayload(raw) {
@@ -4147,7 +4185,7 @@ export function createPackageManagerModule({ client, bus }) {
         label: String(n.title || cp),
         sublabel: `[${n.kind}] ${cp}`,
         badge: n.kind === "workflow" ? (n.tier === "primitive" ? "T1" : "T2") : String(n.kind || ""),
-        statusTag: compareLiveBundle ? (existsInLive ? "• EXISTS" : "+ NEW") : String(n.domain || ""),
+        statusTag: compareLiveBundle ? (existsInLive ? "EXISTS" : "+ NEW") : String(n.domain || ""),
         statusColor: compareLiveBundle ? (existsInLive ? "var(--status-warn-bg)" : "var(--status-success-bg)") : "var(--accent-soft)",
         statusTextColor: compareLiveBundle ? (existsInLive ? "var(--status-warn)" : "var(--status-success)") : "var(--accent-text)",
         raw: n
@@ -4166,7 +4204,7 @@ export function createPackageManagerModule({ client, bus }) {
         label: String(s.title || cp),
         sublabel: `[setting] ${cp} = ${JSON.stringify(s.data?.value)}`,
         badge: "CFG",
-        statusTag: compareLiveBundle ? (existsInLive ? "• KEEP" : "+ SEED") : String(s.domain || ""),
+        statusTag: compareLiveBundle ? (existsInLive ? "KEEP" : "+ SEED") : String(s.domain || ""),
         statusColor: compareLiveBundle ? (existsInLive ? "var(--status-info-bg)" : "var(--status-success-bg)") : "var(--status-info-bg)",
         statusTextColor: compareLiveBundle ? (existsInLive ? "var(--status-info)" : "var(--status-success)") : "var(--status-info)",
         raw: s
@@ -4182,11 +4220,65 @@ export function createPackageManagerModule({ client, bus }) {
       .filter(Boolean);
   }
 
+  function isActiveLoading() {
+    if (activeTab === "installed") return installedLoading;
+    if (activeTab === "registry") return registryLoading;
+    return loadingLive;
+  }
+
+  function renderHeaderStatus() {
+    const btn = container?.querySelector("#pkg-refresh-btn");
+    if (btn) {
+      const busy = isActiveLoading();
+      btn.disabled = busy;
+      const span = btn.querySelector("span");
+      const label = busy ? "Loading..." : (activeTab === "installed" ? "Refresh Installed" : activeTab === "registry" ? "Refresh Registry" : "Refresh Inventory");
+      if (span) span.textContent = label;
+      else btn.textContent = label;
+    }
+    const statusEl = container?.querySelector("#pkg-status-banner");
+    if (statusEl) {
+      statusEl.style.display = importStatusMsg ? "block" : "none";
+      statusEl.textContent = importStatusMsg;
+    }
+  }
+
+  function syncTabVisibility() {
+    const bundlesPane = container?.querySelector("#pkg-tab-bundles");
+    const installedPane = container?.querySelector("#pkg-tab-installed");
+    const registryPane = container?.querySelector("#pkg-tab-registry");
+    if (bundlesPane) bundlesPane.style.display = activeTab === "bundles" ? "flex" : "none";
+    if (installedPane) installedPane.style.display = activeTab === "installed" ? "flex" : "none";
+    if (registryPane) registryPane.style.display = activeTab === "registry" ? "flex" : "none";
+
+    container?.querySelectorAll(".pkg-tab-btn").forEach((b) => {
+      const on = b.dataset.tab === activeTab;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+      b.style.background = on ? "var(--accent-subtle)" : "transparent";
+      b.style.color = on ? "var(--accent)" : "var(--muted)";
+      b.style.borderColor = on ? "var(--accent)" : "transparent";
+    });
+    renderHeaderStatus();
+  }
+
+  function switchTab(nextTab) {
+    activeTab = nextTab;
+    syncTabVisibility();
+    if (nextTab === "installed") {
+      if (!installedData && !installedLoading) loadInstalledTrust();
+      else renderInstalledTabHost();
+    } else if (nextTab === "registry") {
+      if (!registryData && !registryLoading) loadRegistryIndex();
+      else renderRegistryTabHost();
+    }
+  }
+
   async function refreshLiveCatalog() {
     if (loadingLive) return;
     const domains = scopeMode === "domains" ? parseDomainsList(scopeDomainsText) : [];
     if (scopeMode === "domains" && domains.length === 0) {
-      importStatusMsg = "⚠️ Enter at least one domain slug when Scope Mode is 'domains'.";
+      importStatusMsg = "Enter at least one domain slug when Scope Mode is 'domains'.";
       renderHeaderStatus();
       return;
     }
@@ -4214,11 +4306,147 @@ export function createPackageManagerModule({ client, bus }) {
       }
     } catch (err) {
       const msg = err?.message || "Failed exporting live catalog bundle";
-      importStatusMsg = `⚠️ Export error: ${msg}`;
+      importStatusMsg = `Export error: ${msg}`;
       showPortalToast(msg, true);
     } finally {
       loadingLive = false;
       renderHeaderStatus();
+    }
+  }
+
+  async function copyCliCommand(cmdText, label) {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(cmdText);
+        showPortalToast(`Copied ${label} to clipboard.`);
+        return;
+      }
+    } catch (_) {}
+    showPortalToast(cmdText);
+  }
+
+  async function handleUninstallPack(pk) {
+    const packId = String(pk?.pack_id || "").trim();
+    if (!packId) return;
+    const confirmed = await uiConfirm({
+      title: "Uninstall Sealed Pack",
+      message: `This removes sealed pack "${packId}" (${pk.live_owned_count ?? pk.expected_node_count ?? 0} nodes) and its pack_installs record from this instance.`,
+      danger: true,
+      confirmLabel: "Uninstall Pack",
+      requireText: packId
+    });
+    if (!confirmed) return;
+    try {
+      const resp = await client.call("system/package/uninstall_pack", { pack_id: packId });
+      unwrapClientOrThrow(client, resp);
+      showPortalToast(`Uninstalled sealed pack ${packId}.`);
+      importStatusMsg = `Uninstalled sealed pack ${packId}.`;
+      bus?.emit("workflow:catalog:refresh");
+      bus?.emit("identity:updated", {});
+      bus?.emit("ui_modules:updated");
+      await Promise.all([loadInstalledTrust(), refreshLiveCatalog()]);
+    } catch (err) {
+      const msg = err?.message || `Failed uninstalling pack ${packId}`;
+      showPortalToast(msg, true);
+    }
+  }
+
+  function handleQuickExportDomain(domainSlug) {
+    const dom = String(domainSlug || "").trim();
+    if (!dom) return;
+    scopeMode = "domains";
+    scopeDomainsText = dom;
+    const sel = container?.querySelector("#pkg-scope-select");
+    if (sel) sel.value = "domains";
+    const dw = container?.querySelector("#pkg-domains-wrap");
+    if (dw) dw.style.display = "flex";
+    const inp = container?.querySelector("#pkg-domains-inp");
+    if (inp) inp.value = dom;
+    switchTab("bundles");
+    refreshLiveCatalog();
+  }
+
+  function renderInstalledTabHost() {
+    const host = container?.querySelector("#pkg-tab-installed");
+    if (!host) return;
+    renderInstalledTrustTab(host, {
+      data: installedData,
+      loading: installedLoading,
+      error: installedError,
+      onRefresh: () => loadInstalledTrust(),
+      onUninstallPack: (pk) => handleUninstallPack(pk),
+      onQuickExportDomain: (dom) => handleQuickExportDomain(dom),
+      onCopyCommand: (cmd, label) => copyCliCommand(cmd, label)
+    });
+  }
+
+  async function loadInstalledTrust() {
+    if (installedLoading) return;
+    installedLoading = true;
+    installedError = "";
+    renderHeaderStatus();
+    renderInstalledTabHost();
+    try {
+      const resp = await client.call("system/package/list_installed", {});
+      installedData = unwrapClientOrThrow(client, resp) || {};
+    } catch (err) {
+      installedError = err?.message || "Failed loading installed packs and trust store.";
+      showPortalToast(installedError, true);
+    } finally {
+      installedLoading = false;
+      renderHeaderStatus();
+      renderInstalledTabHost();
+    }
+  }
+
+  function renderRegistryTabHost() {
+    const host = container?.querySelector("#pkg-tab-registry");
+    if (!host) return;
+    renderRegistryTab(host, {
+      data: registryData,
+      loading: registryLoading,
+      error: registryError,
+      searchText: registrySearch,
+      tierFilter: registryTier,
+      fetchingPackId: registryFetchingPackId,
+      onSearchChange: (val) => {
+        registrySearch = String(val || "");
+        renderRegistryTabHost();
+        const inp = host.querySelector(".pkg-registry-search");
+        if (inp) {
+          inp.focus();
+          try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (_) {}
+        }
+      },
+      onTierChange: (val) => {
+        registryTier = String(val || "all");
+        renderRegistryTabHost();
+      },
+      onRefresh: () => loadRegistryIndex(),
+      onOpenSettings: (settingCp) => {
+        bus?.switchToModuleTab?.("ui.system.class_explorer", "system_ops");
+        setTimeout(() => bus?.emit("class_explorer:select", settingCp), 60);
+      },
+      onFetchAndPreview: (pk) => handleRegistryFetchAndPreview(pk)
+    });
+  }
+
+  async function loadRegistryIndex() {
+    if (registryLoading) return;
+    registryLoading = true;
+    registryError = "";
+    renderHeaderStatus();
+    renderRegistryTabHost();
+    try {
+      const resp = await client.call("system/package/registry_index", {});
+      registryData = unwrapClientOrThrow(client, resp) || { configured: false, packs: [] };
+    } catch (err) {
+      registryError = err?.message || "Failed loading pack registry index.";
+      showPortalToast(registryError, true);
+    } finally {
+      registryLoading = false;
+      renderHeaderStatus();
+      renderRegistryTabHost();
     }
   }
 
@@ -4278,16 +4506,6 @@ export function createPackageManagerModule({ client, bus }) {
     };
   }
 
-  function renderHeaderStatus() {
-    const btn = container?.querySelector("#pkg-refresh-btn");
-    if (btn) btn.textContent = loadingLive ? "⏳ Loading..." : "🔄 Refresh Inventory";
-    const statusEl = container?.querySelector("#pkg-status-banner");
-    if (statusEl) {
-      statusEl.style.display = importStatusMsg ? "block" : "none";
-      statusEl.textContent = importStatusMsg;
-    }
-  }
-
   function renderDryRunPreviewBox() {
     const box = container?.querySelector("#pkg-dryrun-box");
     if (!box) return;
@@ -4307,8 +4525,7 @@ export function createPackageManagerModule({ client, bus }) {
   function buildSealedPackBadgeEl() {
     const man = importedBundle?.pack_manifest || {};
     const packId = String(man.pack_id || "").trim();
-    const badge = document.createElement("span");
-    badge.className = "mod-badge live pkg-sealed-pack-badge";
+    const badge = _pEl("span", "mod-badge live pkg-sealed-pack-badge");
     badge.style.cssText = "display:inline-flex;align-items:center;gap:4px;";
     badge.title = "Signed commercial pack: installs atomically (all nodes), verified server-side before any write.";
     badge.appendChild(createSvgIcon("lock", { size: 11 }));
@@ -4316,39 +4533,165 @@ export function createPackageManagerModule({ client, bus }) {
     return badge;
   }
 
+  async function runBundleImport(isDryRun) {
+    if (!importedBundle) return;
+    const selectedSet = importTree ? importTree.getSelectedKeys() : importSelectedKeys;
+    // Sealed packs are atomic: send the verbatim signed bundle (incl. pack_manifest), never a re-filtered copy.
+    const filteredImport = isSealedImport()
+      ? importedBundle.sealed_raw
+      : buildFilteredBundleFromKeys(importedBundle, selectedSet);
+    importStatusMsg = isDryRun ? "Computing bundle dry-run plan..." : `Applying v2 ${importMode} import...`;
+    renderHeaderStatus();
+    try {
+      const resp = await client.call("system/package/import_bundle", {
+        bundle: filteredImport,
+        import_mode: importMode,
+        dry_run: isDryRun
+      });
+      const out = unwrapClientOrThrow(client, resp);
+      if (!out || !out.counts) {
+        throw new Error("Package import returned no counts");
+      }
+      if (isDryRun) {
+        dryRunPreview = out;
+        renderDryRunPreviewBox();
+        importStatusMsg = formatPackageImportSummary(out, importMode, true).statusText;
+        renderHeaderStatus();
+        return;
+      }
+      dryRunPreview = null;
+      renderDryRunPreviewBox();
+      importStatusMsg = formatPackageImportSummary(out, importMode, false).statusText;
+      showPortalToast(out.sealed_pack === true ? "Sealed pack applied." : "v2 bundle applied.");
+      bus?.emit("workflow:catalog:refresh");
+      bus?.emit("identity:updated", {});
+      bus?.emit("ui_modules:updated");
+      installedData = null;
+      registryData = null;
+      await refreshLiveCatalog();
+    } catch (err) {
+      const msg = err?.message || "Unknown import error";
+      importStatusMsg = `Import error: ${msg}`;
+      showPortalToast(msg, true);
+      renderHeaderStatus();
+    }
+  }
+
+  async function handleRegistryFetchAndPreview(pk) {
+    const packId = String(pk?.pack_id || "").trim();
+    if (!packId || registryFetchingPackId) return;
+    registryFetchingPackId = packId;
+    renderRegistryTabHost();
+    try {
+      const resp = await client.call("system/package/registry_fetch", { pack_id: packId });
+      const out = unwrapClientOrThrow(client, resp);
+      const norm = normalizeBundlePayload(out?.bundle);
+      if (!norm) {
+        throw new Error("Fetched registry bundle is not a valid FlockV v2 bundle.");
+      }
+      importedBundle = norm;
+      importedFileName = `${packId}-v${out?.pack?.version || pk.version || "0"}.flock.json`;
+      dryRunPreview = null;
+      importItems = buildNavigatorItems(importedBundle, liveBundle);
+      importSelectedKeys = new Set(importItems.map(i => i.key));
+      importStatusMsg = `Fetched and SHA-256 verified ${importedFileName}. Running Dry-Run Preview...`;
+      switchTab("bundles");
+      renderImportControls();
+      await runBundleImport(true);
+    } catch (err) {
+      const msg = err?.message || `Failed fetching pack ${packId}`;
+      registryError = msg;
+      showPortalToast(msg, true);
+      renderRegistryTabHost();
+    } finally {
+      registryFetchingPackId = "";
+      renderRegistryTabHost();
+    }
+  }
+
   function renderImportControls() {
     const wrap = container?.querySelector("#pkg-import-body");
     if (!wrap) return;
     if (isSealedImport()) importMode = "sync_scoped";
+    const frag = document.createDocumentFragment();
     if (!importedBundle) {
-      wrap.innerHTML = `<div style="flex:1 1 auto;display:flex;align-items:center;justify-content:center;padding:22px;color:var(--muted);font-size:0.76rem;text-align:center;background:var(--bg-canvas);border:1px dashed var(--border);border-radius:7px;">Load a v2 <code>.flock.json</code> bundle (<code>bundle_version: "2.0"</code>) or Personal Artifact above to inspect its hierarchy and preview or apply sync.</div>`;
+      const empty = _pEl("div");
+      empty.style.cssText = "flex:1 1 auto;display:flex;align-items:center;justify-content:center;padding:22px;color:var(--muted);font-size:0.76rem;text-align:center;background:var(--bg-canvas);border:1px dashed var(--border);border-radius:7px;";
+      empty.appendChild(document.createTextNode("Load a v2 "));
+      empty.appendChild(_pEl("code", "", ".flock.json"));
+      empty.appendChild(document.createTextNode(" bundle ("));
+      empty.appendChild(_pEl("code", "", 'bundle_version: "2.0"'));
+      empty.appendChild(document.createTextNode("), Personal Artifact, or fetch from Pack Registry to inspect its hierarchy and preview or apply sync."));
+      frag.appendChild(empty);
+      wrap.replaceChildren(frag);
       return;
     }
     const scLabel = importedBundle.scope_mode === "domains"
       ? `domains: [${(importedBundle.domains || []).join(", ")}]`
       : "full_system";
-    wrap.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span style="font-size:0.75rem;font-weight:700;color:var(--status-success);">📋 Loaded: <code>${escapeHtml(importedFileName)}</code></span>
-        <span class="mod-badge stub">v2 Scope: ${escapeHtml(scLabel)}</span>
-        <span id="pkg-sealed-badge-slot"></span>
-      </div>
-      <div id="pkg-import-tree-host" style="flex:1 1 auto;min-height:240px;display:flex;flex-direction:column;overflow:hidden;"></div>
-      <pre id="pkg-dryrun-box" style="display:none;margin:0;padding:8px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:6px;font-size:0.7rem;white-space:pre-wrap;max-height:130px;overflow-y:auto;color:var(--text);"></pre>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;flex-wrap:wrap;">
-        <div style="display:flex;align-items:center;gap:6px;">
-          <span style="font-size:0.72rem;color:var(--muted);">Import Mode:</span>
-          <select id="pkg-import-mode" class="inp" style="width:auto;height:26px;font-size:0.72rem;padding:2px 8px;">
-            <option value="merge" ${importMode === "merge" ? "selected" : ""}>🔀 Merge (Upsert Code, Seed Missing Settings)</option>
-            <option value="sync_scoped" ${importMode === "sync_scoped" ? "selected" : ""}>🧹 Scoped Sync (Upsert + Prune Removed Nodes in Scope)</option>
-          </select>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" id="pkg-dryrun-import-btn" class="btn btn-sm btn-ghost">🔍 Dry-Run Preview</button>
-          <button type="button" id="pkg-exec-import-btn" class="btn btn-sm" style="background:var(--status-success);color:#ffffff;font-weight:700;">🚀 Apply Bundle</button>
-        </div>
-      </div>
-    `;
+
+    const topRow = _pEl("div");
+    topRow.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;";
+    const loadedSpan = _pEl("span");
+    loadedSpan.style.cssText = "display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;font-weight:700;color:var(--status-success);";
+    loadedSpan.appendChild(createSvgIcon("file-text", { size: 13 }));
+    loadedSpan.appendChild(document.createTextNode("Loaded: "));
+    loadedSpan.appendChild(_pEl("code", "", importedFileName));
+    topRow.appendChild(loadedSpan);
+    topRow.appendChild(_pEl("span", "mod-badge stub", `v2 Scope: ${scLabel}`));
+    const badgeSlot = _pEl("span");
+    badgeSlot.id = "pkg-sealed-badge-slot";
+    topRow.appendChild(badgeSlot);
+    frag.appendChild(topRow);
+
+    const treeHost = _pEl("div");
+    treeHost.id = "pkg-import-tree-host";
+    treeHost.style.cssText = "flex:1 1 auto;min-height:240px;display:flex;flex-direction:column;overflow:hidden;";
+    frag.appendChild(treeHost);
+
+    const dryBox = _pEl("pre");
+    dryBox.id = "pkg-dryrun-box";
+    dryBox.style.cssText = "display:none;margin:0;padding:8px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:6px;font-size:0.7rem;white-space:pre-wrap;max-height:130px;overflow-y:auto;color:var(--text);";
+    frag.appendChild(dryBox);
+
+    const actionRow = _pEl("div");
+    actionRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;flex-wrap:wrap;";
+    const modeGroup = _pEl("div");
+    modeGroup.style.cssText = "display:flex;align-items:center;gap:6px;";
+    const modeLbl = _pEl("span", "", "Import Mode:");
+    modeLbl.style.cssText = "font-size:0.72rem;color:var(--muted);";
+    const modeSel = _pEl("select", "inp");
+    modeSel.id = "pkg-import-mode";
+    modeSel.style.cssText = "width:auto;height:26px;font-size:0.72rem;padding:2px 8px;";
+    const optMerge = _pEl("option", "", "Merge (Upsert Code, Seed Missing Settings)");
+    optMerge.value = "merge";
+    optMerge.selected = importMode === "merge";
+    const optSync = _pEl("option", "", "Scoped Sync (Upsert + Prune Removed Nodes in Scope)");
+    optSync.value = "sync_scoped";
+    optSync.selected = importMode === "sync_scoped";
+    modeSel.appendChild(optMerge);
+    modeSel.appendChild(optSync);
+    modeGroup.appendChild(modeLbl);
+    modeGroup.appendChild(modeSel);
+
+    const btns = _pEl("div");
+    btns.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+    btns.appendChild(_pIconBtn("search", "Dry-Run Preview", {
+      id: "pkg-dryrun-import-btn",
+      className: "btn btn-sm btn-ghost",
+      handleClick: () => runBundleImport(true)
+    }));
+    btns.appendChild(_pIconBtn("upload", "Apply Bundle", {
+      id: "pkg-exec-import-btn",
+      className: "btn btn-sm",
+      style: "background:var(--status-success);color:#ffffff;font-weight:700;",
+      handleClick: () => runBundleImport(false)
+    }));
+    actionRow.appendChild(modeGroup);
+    actionRow.appendChild(btns);
+    frag.appendChild(actionRow);
+
+    wrap.replaceChildren(frag);
 
     importTree = createTreeNavigator({
       selectable: true,
@@ -4363,7 +4706,7 @@ export function createPackageManagerModule({ client, bus }) {
         renderDryRunPreviewBox();
       }
     });
-    importTree.mount(wrap.querySelector("#pkg-import-tree-host"));
+    importTree.mount(treeHost);
     importTree.setItems(importItems, importSelectedKeys);
     renderDryRunPreviewBox();
 
@@ -4371,137 +4714,316 @@ export function createPackageManagerModule({ client, bus }) {
       importSelectedKeys = new Set(importItems.map(i => i.key));
       importTree.setSelectedKeys(importSelectedKeys);
       importTree.setSelectionLocked(true);
-      wrap.querySelector("#pkg-sealed-badge-slot")?.replaceChildren(buildSealedPackBadgeEl());
-      const modeSel = wrap.querySelector("#pkg-import-mode");
-      if (modeSel) {
-        modeSel.value = "sync_scoped";
-        modeSel.disabled = true;
-        modeSel.title = "Sealed packs always install via Scoped Sync (atomic, all-or-nothing).";
-      }
+      badgeSlot.replaceChildren(buildSealedPackBadgeEl());
+      modeSel.value = "sync_scoped";
+      modeSel.disabled = true;
+      modeSel.title = "Sealed packs always install via Scoped Sync (atomic, all-or-nothing).";
     }
 
-    wrap.querySelector("#pkg-import-mode")?.addEventListener("change", (e) => {
+    modeSel.addEventListener("change", (e) => {
       importMode = e.target.value;
       dryRunPreview = null;
       renderDryRunPreviewBox();
     });
+  }
 
-    async function runBundleImport(isDryRun) {
-      if (!importedBundle) return;
-      const selectedSet = importTree ? importTree.getSelectedKeys() : importSelectedKeys;
-      // Sealed packs are atomic: send the verbatim signed bundle (incl. pack_manifest), never a re-filtered copy.
-      const filteredImport = isSealedImport()
-        ? importedBundle.sealed_raw
-        : buildFilteredBundleFromKeys(importedBundle, selectedSet);
-      importStatusMsg = isDryRun ? "⏳ Computing bundle dry-run plan..." : `⏳ Applying v2 ${importMode} import...`;
-      renderHeaderStatus();
-      try {
-        const resp = await client.call("system/package/import_bundle", {
-          bundle: filteredImport,
-          import_mode: importMode,
-          dry_run: isDryRun
-        });
-        const out = unwrapClientOrThrow(client, resp);
-        if (!out || !out.counts) {
-          throw new Error("Package import returned no counts");
+  function openPersonalArtifactPickerModal(bundleArtifacts) {
+    let modal = document.getElementById("pkg-personal-art-modal");
+    if (modal) modal.remove();
+    modal = _pEl("div");
+    modal.id = "pkg-personal-art-modal";
+    modal.style.cssText = "position:fixed;inset:0;background:var(--bg-backdrop);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;";
+
+    const dialog = _pEl("div");
+    dialog.style.cssText = "width:480px;max-width:95vw;max-height:80vh;background:var(--bg-panel);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-lg);";
+    const hdr = _pEl("div");
+    hdr.style.cssText = "display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px;";
+    const titleSpan = _pEl("span");
+    titleSpan.style.cssText = "display:inline-flex;align-items:center;gap:6px;font-size:0.84rem;font-weight:700;color:var(--status-info);";
+    titleSpan.appendChild(createSvgIcon("folder", { size: 14 }));
+    titleSpan.appendChild(document.createTextNode("Select Bundle from Personal Artifacts"));
+    const closeBtn = _pEl("button", "pnl-btn", "×");
+    closeBtn.id = "pkg-art-modal-close";
+    closeBtn.type = "button";
+    hdr.appendChild(titleSpan);
+    hdr.appendChild(closeBtn);
+    dialog.appendChild(hdr);
+
+    const list = _pEl("div");
+    list.style.cssText = "display:flex;flex-direction:column;gap:5px;overflow-y:auto;max-height:55vh;";
+    bundleArtifacts.forEach((a, idx) => {
+      const rowBtn = _pEl("button", "pkg-art-pick-row");
+      rowBtn.type = "button";
+      rowBtn.dataset.idx = String(idx);
+      rowBtn.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:6px;color:var(--text);cursor:pointer;text-align:left;gap:8px;";
+
+      const info = _pEl("div");
+      info.style.cssText = "display:flex;flex-direction:column;gap:2px;min-width:0;";
+      const nameRow = _pEl("span");
+      nameRow.style.cssText = "display:inline-flex;align-items:center;gap:5px;font-size:0.78rem;font-weight:700;font-family:monospace;color:var(--text);";
+      nameRow.appendChild(createSvgIcon("file-text", { size: 13 }));
+      nameRow.appendChild(document.createTextNode(a.name || a.artifact_id || ""));
+      const cpRow = _pEl("span", "", a.class_path || "");
+      cpRow.style.cssText = "font-size:0.66rem;color:var(--muted);font-family:monospace;";
+      info.appendChild(nameRow);
+      info.appendChild(cpRow);
+
+      const sz = _pEl("span", "mod-badge live", `${Math.max(1, Math.round(Number(a.size_bytes || 0) / 1024))} KB`);
+      rowBtn.appendChild(info);
+      rowBtn.appendChild(sz);
+
+      rowBtn.addEventListener("click", async () => {
+        const picked = bundleArtifacts[idx];
+        modal.remove();
+        if (!picked) return;
+        let art = picked;
+        let meta = (typeof art.metadata === "string") ? (() => { try { return JSON.parse(art.metadata); } catch (_) { return {}; } })() : (art.metadata || {});
+        let rawText = meta.content || art.content || "";
+        if (!rawText && art.artifact_id) {
+          const hydrated = await fetchArtifact(client, art).catch(() => null);
+          if (hydrated) {
+            art = hydrated;
+            meta = (typeof art.metadata === "string") ? (() => { try { return JSON.parse(art.metadata); } catch (_) { return {}; } })() : (art.metadata || {});
+            rawText = meta.content || art.content || "";
+          }
         }
-        if (isDryRun) {
-          dryRunPreview = out;
-          renderDryRunPreviewBox();
-          importStatusMsg = formatPackageImportSummary(out, importMode, true).statusText;
-          renderHeaderStatus();
+        if (!rawText) {
+          uiToast("Selected artifact has no text content.", "warn");
           return;
         }
-        dryRunPreview = null;
-        renderDryRunPreviewBox();
-        importStatusMsg = formatPackageImportSummary(out, importMode, false).statusText;
-        showPortalToast(out.sealed_pack === true ? "Sealed pack applied." : "v2 bundle applied.");
-        bus.emit("workflow:catalog:refresh");
-        bus.emit("identity:updated", {});
-        bus.emit("ui_modules:updated");
-        await refreshLiveCatalog();
-      } catch (err) {
-        const msg = err?.message || "Unknown import error";
-        importStatusMsg = `⚠️ Import error: ${msg}`;
-        showPortalToast(msg, true);
-        renderHeaderStatus();
-      }
-    }
-
-    wrap.querySelector("#pkg-dryrun-import-btn")?.addEventListener("click", () => runBundleImport(true));
-    wrap.querySelector("#pkg-exec-import-btn")?.addEventListener("click", () => runBundleImport(false));
+        try {
+          const parsed = JSON.parse(rawText);
+          const norm = normalizeBundlePayload(parsed.bundle || parsed);
+          if (!norm) {
+            throw new Error("Expected v2 bundle with bundle_version='2.0' and nodes array.");
+          }
+          importedBundle = norm;
+          importedFileName = art.name || art.artifact_id;
+          dryRunPreview = null;
+          importItems = buildNavigatorItems(importedBundle, liveBundle);
+          importSelectedKeys = new Set(importItems.map(i => i.key));
+          importStatusMsg = "";
+          renderHeaderStatus();
+          renderImportControls();
+        } catch (err) {
+          uiToast("Selected artifact is not a valid JSON bundle: " + err.message, "error");
+        }
+      });
+      list.appendChild(rowBtn);
+    });
+    dialog.appendChild(list);
+    modal.appendChild(dialog);
+    document.body.appendChild(modal);
+    closeBtn.addEventListener("click", () => modal.remove());
+    modal.addEventListener("click", (ev) => { if (ev.target === modal) modal.remove(); });
   }
 
   function renderShell() {
     if (!container) return;
     if (client.role !== "admin") {
-      container.innerHTML = `<div style="padding:18px;color:var(--muted);font-size:0.82rem;">🔒 Package & Sync Manager requires an <b>admin</b> principal.</div>`;
+      const denied = _pEl("div");
+      denied.style.cssText = "display:flex;align-items:center;gap:8px;padding:18px;color:var(--muted);font-size:0.82rem;";
+      denied.appendChild(createSvgIcon("lock", { size: 15 }));
+      denied.appendChild(document.createTextNode("Package & Sync Manager requires an "));
+      denied.appendChild(_pEl("b", "", "admin"));
+      denied.appendChild(document.createTextNode(" principal."));
+      container.replaceChildren(denied);
       return;
     }
 
-    container.innerHTML = `
-      <div style="display:flex;flex-direction:column;height:100%;min-height:0;padding:0;gap:0;overflow-y:auto;">
-        <div class="flock-sticky-hdr flock-ws-only-hdr" style="margin:0;top:0;padding:10px 14px;background:var(--bg-panel);">
-          <div>
-            <div style="font-size:0.88rem;font-weight:700;display:flex;align-items:center;gap:6px;">${iconSpanHtml("package", { size: 15 })} Package & Sync Manager (v2)</div>
-            <div style="font-size:0.72rem;color:var(--muted);">Schema-complete deterministic bundles with <b>full_system</b> / <b>domains</b> export, setting preservation (<code>ON CONFLICT DO NOTHING</code>), dry-run preview & scoped pruning.</div>
-          </div>
-        </div>
-        <div class="flock-page-toolbar">
-          <span class="flock-pane-hdr-label">${iconSpanHtml("package", { size: 14 })} V2 Bundles &amp; Sealed Packs</span>
-          <button type="button" id="pkg-refresh-btn" class="btn btn-sm btn-ghost" style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;">${iconSpanHtml("refresh-cw", { size: 13 })} Refresh Inventory</button>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:12px;padding:12px;flex:1 1 auto;min-height:0;">
+    const root = _pEl("div");
+    root.style.cssText = "display:flex;flex-direction:column;height:100%;min-height:0;padding:0;gap:0;overflow-y:auto;";
 
-        <div id="pkg-status-banner" style="display:none;padding:8px 10px;background:var(--status-info-bg);border:1px solid var(--status-info);border-radius:6px;font-size:0.74rem;color:var(--status-info);"></div>
+    // Workspace-only sticky header
+    const wsHdr = _pEl("div", "flock-sticky-hdr flock-ws-only-hdr");
+    wsHdr.style.cssText = "margin:0;top:0;padding:10px 14px;background:var(--bg-panel);";
+    const wsHdrInner = _pEl("div");
+    const wsTitle = _pEl("div");
+    wsTitle.style.cssText = "font-size:0.88rem;font-weight:700;display:flex;align-items:center;gap:6px;";
+    wsTitle.appendChild(createSvgIcon("package", { size: 15 }));
+    wsTitle.appendChild(document.createTextNode("Package & Sync Manager (v2)"));
+    const wsSub = _pEl("div");
+    wsSub.style.cssText = "font-size:0.72rem;color:var(--muted);";
+    wsSub.appendChild(document.createTextNode("Schema-complete deterministic bundles, installed sealed packs, read-only publisher trust, and static HTTPS registry."));
+    wsHdrInner.appendChild(wsTitle);
+    wsHdrInner.appendChild(wsSub);
+    wsHdr.appendChild(wsHdrInner);
+    root.appendChild(wsHdr);
 
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(360px, 1fr));grid-auto-rows:minmax(0, 1fr);gap:12px;flex:1 1 auto;min-height:0;">
-          <!-- EXPORT PANE -->
-          <div style="padding:12px;background:var(--bg-surface);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;gap:9px;height:100%;min-height:360px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span style="font-size:0.8rem;font-weight:700;color:var(--status-info);display:inline-flex;align-items:center;gap:5px;">${iconSpanHtml("download", { size: 14 })} 1. Compose & Export v2 Bundle</span>
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <select id="pkg-scope-select" class="inp" style="width:auto;height:26px;font-size:0.72rem;padding:2px 8px;">
-                  <option value="full_system" ${scopeMode === "full_system" ? "selected" : ""}>🌐 Full System</option>
-                  <option value="domains" ${scopeMode === "domains" ? "selected" : ""}>🧩 Selected Domains</option>
-                </select>
-                <label style="display:flex;align-items:center;gap:4px;font-size:0.71rem;color:var(--muted);cursor:pointer;">
-                  <input type="checkbox" id="pkg-inc-settings" ${includeSettings ? "checked" : ""} /> Include Settings
-                </label>
-              </div>
-            </div>
-            <div id="pkg-domains-wrap" style="display:${scopeMode === "domains" ? "flex" : "none"};gap:6px;align-items:center;">
-              <input id="pkg-domains-inp" class="inp" type="text" placeholder="Comma-separated domains (e.g. news,legislation)" value="${escapeHtml(scopeDomainsText)}" style="flex:1;height:26px;font-size:0.72rem;" />
-              <button type="button" id="pkg-domains-load-btn" class="btn btn-sm btn-ghost">Load</button>
-            </div>
+    // Standardized flush 44px toolbar with 3-tab switcher
+    const toolbar = _pEl("div", "flock-page-toolbar");
+    toolbar.style.cssText = "gap:10px;flex-wrap:wrap;";
+    const tabsWrap = _pEl("div", "pkg-tab-bar");
+    tabsWrap.setAttribute("role", "tablist");
+    tabsWrap.style.cssText = "display:flex;align-items:center;gap:4px;flex-wrap:wrap;";
+    for (const [tabId, iconName, label] of [
+      ["bundles", "package", "Bundles & Sync"],
+      ["installed", "shield", "Installed Packs & Trust"],
+      ["registry", "globe", "Pack Registry"]
+    ]) {
+      const tb = _pIconBtn(iconName, label, {
+        id: `pkg-tab-btn-${tabId}`,
+        className: "btn btn-sm btn-ghost pkg-tab-btn",
+        style: "border:1px solid transparent;",
+        handleClick: () => switchTab(tabId)
+      });
+      tb.dataset.tab = tabId;
+      tb.setAttribute("role", "tab");
+      tabsWrap.appendChild(tb);
+    }
+    toolbar.appendChild(tabsWrap);
+    toolbar.appendChild(_pIconBtn("refresh-cw", "Refresh Inventory", {
+      id: "pkg-refresh-btn",
+      className: "btn btn-sm btn-ghost",
+      handleClick: () => {
+        if (activeTab === "installed") loadInstalledTrust();
+        else if (activeTab === "registry") loadRegistryIndex();
+        else refreshLiveCatalog();
+      }
+    }));
+    root.appendChild(toolbar);
 
-            <div id="pkg-export-tree-host" style="flex:1 1 auto;min-height:240px;display:flex;flex-direction:column;overflow:hidden;"></div>
+    // Tab 1 — Bundles & Sync
+    const bundlesPane = _pEl("div");
+    bundlesPane.id = "pkg-tab-bundles";
+    bundlesPane.style.cssText = "display:flex;flex-direction:column;gap:12px;padding:12px;flex:1 1 auto;min-height:0;";
 
-            <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:4px;flex-wrap:wrap;">
-              <button type="button" id="pkg-save-artifact-btn" class="btn btn-sm btn-ghost" title="Save bundle JSON directly into your Personal Artifacts">🗂️ Save to Personal Artifacts</button>
-              <button type="button" id="pkg-download-btn" class="btn btn-sm">⤓ Download .flock.json</button>
-            </div>
-          </div>
+    const statusBanner = _pEl("div");
+    statusBanner.id = "pkg-status-banner";
+    statusBanner.style.cssText = "display:none;padding:8px 10px;background:var(--status-info-bg);border:1px solid var(--status-info);border-radius:6px;font-size:0.74rem;color:var(--status-info);";
+    bundlesPane.appendChild(statusBanner);
 
-          <!-- IMPORT PANE -->
-          <div style="padding:12px;background:var(--bg-surface);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;gap:9px;height:100%;min-height:360px;">
-            <div style="font-size:0.8rem;font-weight:700;color:var(--status-success);display:inline-flex;align-items:center;gap:5px;">${iconSpanHtml("upload", { size: 14 })} 2. Preview & Apply v2 Bundle</div>
-            <div style="font-size:0.72rem;color:var(--muted);">
-              Executes <code>system.package.import_bundle</code> atomically: parents-first code upsert, <code>ON CONFLICT DO NOTHING</code> settings, and leaves-first scoped pruning.
-            </div>
+    const grid = _pEl("div");
+    grid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit, minmax(360px, 1fr));grid-auto-rows:minmax(0, 1fr);gap:12px;flex:1 1 auto;min-height:0;";
 
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <input type="file" id="pkg-import-file" accept=".json,.flock.json" style="display:none;" />
-              <button type="button" id="pkg-choose-file-btn" class="btn btn-sm btn-ghost">📂 Load .flock.json File</button>
-              <button type="button" id="pkg-pick-artifact-btn" class="btn btn-sm btn-ghost">🗂️ Load from Personal Artifacts</button>
-            </div>
+    // EXPORT PANE
+    const expPane = _pEl("div");
+    expPane.style.cssText = "padding:12px;background:var(--bg-surface);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;gap:9px;height:100%;min-height:360px;";
+    const expHdr = _pEl("div");
+    expHdr.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;";
+    const expTitle = _pEl("span");
+    expTitle.style.cssText = "font-size:0.8rem;font-weight:700;color:var(--status-info);display:inline-flex;align-items:center;gap:5px;";
+    expTitle.appendChild(createSvgIcon("download", { size: 14 }));
+    expTitle.appendChild(document.createTextNode("1. Compose & Export v2 Bundle"));
+    const expCtrl = _pEl("div");
+    expCtrl.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+    const scopeSel = _pEl("select", "inp");
+    scopeSel.id = "pkg-scope-select";
+    scopeSel.style.cssText = "width:auto;height:26px;font-size:0.72rem;padding:2px 8px;";
+    const oFull = _pEl("option", "", "Full System");
+    oFull.value = "full_system";
+    oFull.selected = scopeMode === "full_system";
+    const oDom = _pEl("option", "", "Selected Domains");
+    oDom.value = "domains";
+    oDom.selected = scopeMode === "domains";
+    scopeSel.appendChild(oFull);
+    scopeSel.appendChild(oDom);
+    const incLbl = _pEl("label");
+    incLbl.style.cssText = "display:flex;align-items:center;gap:4px;font-size:0.71rem;color:var(--muted);cursor:pointer;";
+    const incChk = _pEl("input");
+    incChk.type = "checkbox";
+    incChk.id = "pkg-inc-settings";
+    incChk.checked = includeSettings;
+    incLbl.appendChild(incChk);
+    incLbl.appendChild(document.createTextNode(" Include Settings"));
+    expCtrl.appendChild(scopeSel);
+    expCtrl.appendChild(incLbl);
+    expHdr.appendChild(expTitle);
+    expHdr.appendChild(expCtrl);
+    expPane.appendChild(expHdr);
 
-            <div id="pkg-import-body" style="display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0;"></div>
-          </div>
-        </div>
-        </div>
-      </div>
-    `;
+    const domWrap = _pEl("div");
+    domWrap.id = "pkg-domains-wrap";
+    domWrap.style.cssText = `display:${scopeMode === "domains" ? "flex" : "none"};gap:6px;align-items:center;`;
+    const domInp = _pEl("input", "inp");
+    domInp.id = "pkg-domains-inp";
+    domInp.type = "text";
+    domInp.placeholder = "Comma-separated domains (e.g. news,legislation)";
+    domInp.value = scopeDomainsText;
+    domInp.style.cssText = "flex:1;height:26px;font-size:0.72rem;";
+    const domLoadBtn = _pEl("button", "btn btn-sm btn-ghost", "Load");
+    domLoadBtn.id = "pkg-domains-load-btn";
+    domLoadBtn.type = "button";
+    domWrap.appendChild(domInp);
+    domWrap.appendChild(domLoadBtn);
+    expPane.appendChild(domWrap);
+
+    const expTreeHost = _pEl("div");
+    expTreeHost.id = "pkg-export-tree-host";
+    expTreeHost.style.cssText = "flex:1 1 auto;min-height:240px;display:flex;flex-direction:column;overflow:hidden;";
+    expPane.appendChild(expTreeHost);
+
+    const expFtr = _pEl("div");
+    expFtr.style.cssText = "display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:4px;flex-wrap:wrap;";
+    expFtr.appendChild(_pIconBtn("folder", "Save to Personal Artifacts", {
+      id: "pkg-save-artifact-btn",
+      className: "btn btn-sm btn-ghost",
+      title: "Save bundle JSON directly into your Personal Artifacts"
+    }));
+    expFtr.appendChild(_pIconBtn("download", "Download .flock.json", {
+      id: "pkg-download-btn",
+      className: "btn btn-sm"
+    }));
+    expPane.appendChild(expFtr);
+
+    // IMPORT PANE
+    const impPane = _pEl("div");
+    impPane.style.cssText = "padding:12px;background:var(--bg-surface);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;gap:9px;height:100%;min-height:360px;";
+    const impTitle = _pEl("div");
+    impTitle.style.cssText = "font-size:0.8rem;font-weight:700;color:var(--status-success);display:inline-flex;align-items:center;gap:5px;";
+    impTitle.appendChild(createSvgIcon("upload", { size: 14 }));
+    impTitle.appendChild(document.createTextNode("2. Preview & Apply v2 Bundle"));
+    const impDesc = _pEl("div");
+    impDesc.style.cssText = "font-size:0.72rem;color:var(--muted);";
+    impDesc.appendChild(document.createTextNode("Executes "));
+    impDesc.appendChild(_pEl("code", "", "system.package.import_bundle"));
+    impDesc.appendChild(document.createTextNode(" atomically: parents-first code upsert, "));
+    impDesc.appendChild(_pEl("code", "", "ON CONFLICT DO NOTHING"));
+    impDesc.appendChild(document.createTextNode(" settings, and leaves-first scoped pruning."));
+    const impActions = _pEl("div");
+    impActions.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;";
+    const fileInput = _pEl("input");
+    fileInput.type = "file";
+    fileInput.id = "pkg-import-file";
+    fileInput.accept = ".json,.flock.json";
+    fileInput.style.display = "none";
+    impActions.appendChild(fileInput);
+    impActions.appendChild(_pIconBtn("upload", "Load .flock.json File", {
+      id: "pkg-choose-file-btn",
+      className: "btn btn-sm btn-ghost",
+      handleClick: () => fileInput.click()
+    }));
+    impActions.appendChild(_pIconBtn("folder", "Load from Personal Artifacts", {
+      id: "pkg-pick-artifact-btn",
+      className: "btn btn-sm btn-ghost"
+    }));
+    const impBody = _pEl("div");
+    impBody.id = "pkg-import-body";
+    impBody.style.cssText = "display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0;";
+
+    impPane.appendChild(impTitle);
+    impPane.appendChild(impDesc);
+    impPane.appendChild(impActions);
+    impPane.appendChild(impBody);
+
+    grid.appendChild(expPane);
+    grid.appendChild(impPane);
+    bundlesPane.appendChild(grid);
+    root.appendChild(bundlesPane);
+
+    // Tab 2 — Installed Packs & Trust
+    const installedPane = _pEl("div");
+    installedPane.id = "pkg-tab-installed";
+    installedPane.style.cssText = "display:none;flex-direction:column;flex:1 1 auto;min-height:0;";
+    root.appendChild(installedPane);
+
+    // Tab 3 — Pack Registry
+    const registryPane = _pEl("div");
+    registryPane.id = "pkg-tab-registry";
+    registryPane.style.cssText = "display:none;flex-direction:column;flex:1 1 auto;min-height:0;";
+    root.appendChild(registryPane);
+
+    container.replaceChildren(root);
 
     exportTree = createTreeNavigator({
       selectable: true,
@@ -4515,30 +5037,25 @@ export function createPackageManagerModule({ client, bus }) {
         exportSelectedKeys = nextKeys;
       }
     });
-    exportTree.mount(container.querySelector("#pkg-export-tree-host"));
+    exportTree.mount(expTreeHost);
     exportTree.setItems(exportItems, exportSelectedKeys);
 
     renderImportControls();
+    syncTabVisibility();
 
-    hydrateSvgIcons(container);
-    container.querySelector("#pkg-refresh-btn")?.addEventListener("click", () => refreshLiveCatalog());
-
-    container.querySelector("#pkg-scope-select")?.addEventListener("change", (e) => {
+    scopeSel.addEventListener("change", (e) => {
       scopeMode = e.target.value;
-      const dw = container.querySelector("#pkg-domains-wrap");
-      if (dw) dw.style.display = scopeMode === "domains" ? "flex" : "none";
+      domWrap.style.display = scopeMode === "domains" ? "flex" : "none";
       if (scopeMode === "full_system") refreshLiveCatalog();
     });
-
-    container.querySelector("#pkg-inc-settings")?.addEventListener("change", (e) => {
+    incChk.addEventListener("change", (e) => {
       includeSettings = Boolean(e.target.checked);
       refreshLiveCatalog();
     });
-
-    container.querySelector("#pkg-domains-inp")?.addEventListener("input", (e) => {
+    domInp.addEventListener("input", (e) => {
       scopeDomainsText = e.target.value;
     });
-    container.querySelector("#pkg-domains-load-btn")?.addEventListener("click", () => refreshLiveCatalog());
+    domLoadBtn.addEventListener("click", () => refreshLiveCatalog());
 
     container.querySelector("#pkg-download-btn")?.addEventListener("click", () => {
       const activeKeys = exportTree ? exportTree.getSelectedKeys() : exportSelectedKeys;
@@ -4548,7 +5065,7 @@ export function createPackageManagerModule({ client, bus }) {
       const fname = `flockv_${scopeMode}_${stamp}.flock.json`;
       const blob = new Blob([JSON.stringify(bundleObj, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
+      const a = _pEl("a");
       a.href = url;
       a.download = fname;
       a.click();
@@ -4585,16 +5102,14 @@ export function createPackageManagerModule({ client, bus }) {
         unwrapClientOrThrow(client, resp);
         importStatusMsg = `Saved ${title.trim()} to your Personal Artifacts.`;
         showPortalToast(`Saved ${title.trim()} to Personal Artifacts`);
-        bus.emit("artifacts:updated");
+        bus?.emit("artifacts:updated");
         renderHeaderStatus();
       } catch (err) {
         showPortalToast(err?.message || "Failed saving bundle to Personal Artifacts", true);
       }
     });
 
-    const fileInput = container.querySelector("#pkg-import-file");
-    container.querySelector("#pkg-choose-file-btn")?.addEventListener("click", () => fileInput?.click());
-    fileInput?.addEventListener("change", (e) => {
+    fileInput.addEventListener("change", (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
       const reader = new FileReader();
@@ -4633,161 +5148,93 @@ export function createPackageManagerModule({ client, bus }) {
         uiToast("No bundle artifacts (.flock.json, .json, or system.package.*) found in your Personal Artifacts.", "warn");
         return;
       }
-      let modal = document.getElementById("pkg-personal-art-modal");
-      if (modal) modal.remove();
-      modal = document.createElement("div");
-      modal.id = "pkg-personal-art-modal";
-      modal.style.cssText = "position:fixed;inset:0;background:var(--bg-backdrop);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;";
-      modal.innerHTML = `
-        <div style="width:480px;max-width:95vw;max-height:80vh;background:var(--bg-panel);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-lg);">
-          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px;">
-            <span style="font-size:0.84rem;font-weight:700;color:var(--status-info);">🗂️ Select Bundle from Personal Artifacts</span>
-            <button type="button" id="pkg-art-modal-close" class="pnl-btn">×</button>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:5px;overflow-y:auto;max-height:55vh;">
-            ${bundleArtifacts.map((a, idx) => `
-              <button type="button" class="pkg-art-pick-row" data-idx="${idx}" style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:6px;color:var(--text);cursor:pointer;text-align:left;">
-                <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
-                  <span style="font-size:0.78rem;font-weight:700;font-family:monospace;color:var(--text);">📄 ${escapeHtml(a.name || a.artifact_id)}</span>
-                  <span style="font-size:0.66rem;color:var(--muted);font-family:monospace;">${escapeHtml(a.class_path || "")}</span>
-                </div>
-                <span class="mod-badge live">${Math.max(1, Math.round(Number(a.size_bytes || 0) / 1024))} KB</span>
-              </button>
-            `).join("")}
-          </div>
-        </div>
-      `;
-      document.body.appendChild(modal);
-      modal.querySelector("#pkg-art-modal-close")?.addEventListener("click", () => modal.remove());
-      modal.addEventListener("click", (ev) => { if (ev.target === modal) modal.remove(); });
-      modal.querySelectorAll(".pkg-art-pick-row").forEach(btn => {
-        btn.addEventListener("click", async () => {
-          const picked = bundleArtifacts[Number(btn.dataset.idx)];
-          modal.remove();
-          if (!picked) return;
-          let art = picked;
-          let meta = (typeof art.metadata === "string") ? (() => { try { return JSON.parse(art.metadata); } catch (_) { return {}; } })() : (art.metadata || {});
-          let rawText = meta.content || art.content || "";
-          if (!rawText && art.artifact_id) {
-            const hydrated = await fetchArtifact(client, art).catch(() => null);
-            if (hydrated) {
-              art = hydrated;
-              meta = (typeof art.metadata === "string") ? (() => { try { return JSON.parse(art.metadata); } catch (_) { return {}; } })() : (art.metadata || {});
-              rawText = meta.content || art.content || "";
-            }
-          }
-          if (!rawText) {
-            uiToast("Selected artifact has no text content.", "warn");
-            return;
-          }
-          try {
-            const parsed = JSON.parse(rawText);
-            const norm = normalizeBundlePayload(parsed.bundle || parsed);
-            if (!norm) {
-              throw new Error("Expected v2 bundle with bundle_version='2.0' and nodes array.");
-            }
-            importedBundle = norm;
-            importedFileName = art.name || art.artifact_id;
-            dryRunPreview = null;
-            importItems = buildNavigatorItems(importedBundle, liveBundle);
-            importSelectedKeys = new Set(importItems.map(i => i.key));
-            importStatusMsg = "";
-            renderHeaderStatus();
-            renderImportControls();
-          } catch (err) {
-            uiToast("Selected artifact is not a valid JSON bundle: " + err.message, "error");
-          }
-        });
-      });
+      openPersonalArtifactPickerModal(bundleArtifacts);
     });
 
     // Enable Drag-and-Drop of local .flock.json files OR File Explorer artifact rows onto the Import pane
-    const impBodyEl = container.querySelector("#pkg-import-body")?.parentElement;
-    if (impBodyEl) {
-      impBodyEl.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        impBodyEl.style.borderColor = "var(--status-success)";
-        impBodyEl.style.background = "var(--status-success-bg)";
-      });
-      impBodyEl.addEventListener("dragleave", () => {
-        impBodyEl.style.borderColor = "var(--border)";
-        impBodyEl.style.background = "var(--bg-surface)";
-      });
-      impBodyEl.addEventListener("drop", async (e) => {
-        e.preventDefault();
-        impBodyEl.style.borderColor = "var(--border)";
-        impBodyEl.style.background = "var(--bg-surface)";
+    impPane.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      impPane.style.borderColor = "var(--status-success)";
+      impPane.style.background = "var(--status-success-bg)";
+    });
+    impPane.addEventListener("dragleave", () => {
+      impPane.style.borderColor = "var(--border)";
+      impPane.style.background = "var(--bg-surface)";
+    });
+    impPane.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      impPane.style.borderColor = "var(--border)";
+      impPane.style.background = "var(--bg-surface)";
 
-        let flockArtJson = e.dataTransfer?.getData("application/x-flock-artifact");
-        if (!flockArtJson) {
-          const plainText = e.dataTransfer?.getData("text/plain");
-          if (plainText && (plainText.includes("__flock_artifact") || plainText.includes("artifact_id") || plainText.includes("class_path") || plainText.startsWith("{"))) {
-            try {
-              const testParsed = JSON.parse(plainText);
-              if (testParsed && (testParsed.__flock_artifact || testParsed.artifact_id || testParsed.content || testParsed.bundle || testParsed.nodes)) {
-                flockArtJson = plainText;
-              }
-            } catch (_) {}
-          }
-        }
-        if (flockArtJson) {
+      let flockArtJson = e.dataTransfer?.getData("application/x-flock-artifact");
+      if (!flockArtJson) {
+        const plainText = e.dataTransfer?.getData("text/plain");
+        if (plainText && (plainText.includes("__flock_artifact") || plainText.includes("artifact_id") || plainText.includes("class_path") || plainText.startsWith("{"))) {
           try {
-            const art = JSON.parse(flockArtJson);
-            let rawText = art.content || (art.metadata && art.metadata.content) || (art.bundle || art.nodes ? flockArtJson : "");
-            if (!rawText && art.artifact_id) {
-              const hydrated = await fetchArtifact(client, art).catch(() => null);
-              rawText = hydrated?.metadata?.content || hydrated?.content || "";
+            const testParsed = JSON.parse(plainText);
+            if (testParsed && (testParsed.__flock_artifact || testParsed.artifact_id || testParsed.content || testParsed.bundle || testParsed.nodes)) {
+              flockArtJson = plainText;
             }
-            if (!rawText) {
-              uiToast("Dropped artifact has no bundle content.", "warn");
-              return;
-            }
-            const parsed = typeof rawText === "string" ? JSON.parse(rawText) : rawText;
+          } catch (_) {}
+        }
+      }
+      if (flockArtJson) {
+        try {
+          const art = JSON.parse(flockArtJson);
+          let rawText = art.content || (art.metadata && art.metadata.content) || (art.bundle || art.nodes ? flockArtJson : "");
+          if (!rawText && art.artifact_id) {
+            const hydrated = await fetchArtifact(client, art).catch(() => null);
+            rawText = hydrated?.metadata?.content || hydrated?.content || "";
+          }
+          if (!rawText) {
+            uiToast("Dropped artifact has no bundle content.", "warn");
+            return;
+          }
+          const parsed = typeof rawText === "string" ? JSON.parse(rawText) : rawText;
+          const norm = normalizeBundlePayload(parsed.bundle || parsed);
+          if (!norm) {
+            throw new Error("Expected v2 bundle with bundle_version='2.0' and nodes array.");
+          }
+          importedBundle = norm;
+          importedFileName = art.name || art.title || art.artifact_id || "artifact.flock.json";
+          dryRunPreview = null;
+          importItems = buildNavigatorItems(importedBundle, liveBundle);
+          importSelectedKeys = new Set(importItems.map(i => i.key));
+          importStatusMsg = "";
+          renderHeaderStatus();
+          renderImportControls();
+          return;
+        } catch (err) {
+          uiToast("Dropped artifact is not a valid FlockV JSON v2 bundle: " + err.message, "error");
+          return;
+        }
+      }
+
+      const f = e.dataTransfer?.files?.[0];
+      if (f) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || "{}"));
             const norm = normalizeBundlePayload(parsed.bundle || parsed);
             if (!norm) {
               throw new Error("Expected v2 bundle with bundle_version='2.0' and nodes array.");
             }
             importedBundle = norm;
-            importedFileName = art.name || art.title || art.artifact_id || "artifact.flock.json";
+            importedFileName = f.name;
             dryRunPreview = null;
             importItems = buildNavigatorItems(importedBundle, liveBundle);
             importSelectedKeys = new Set(importItems.map(i => i.key));
             importStatusMsg = "";
             renderHeaderStatus();
             renderImportControls();
-            return;
           } catch (err) {
-            uiToast("Dropped artifact is not a valid FlockV JSON v2 bundle: " + err.message, "error");
-            return;
+            uiToast("Dropped file is not a valid JSON bundle: " + err.message, "error");
           }
-        }
-
-        const f = e.dataTransfer?.files?.[0];
-        if (f) {
-          const reader = new FileReader();
-          reader.onload = () => {
-            try {
-              const parsed = JSON.parse(String(reader.result || "{}"));
-              const norm = normalizeBundlePayload(parsed.bundle || parsed);
-              if (!norm) {
-                throw new Error("Expected v2 bundle with bundle_version='2.0' and nodes array.");
-              }
-              importedBundle = norm;
-              importedFileName = f.name;
-              dryRunPreview = null;
-              importItems = buildNavigatorItems(importedBundle, liveBundle);
-              importSelectedKeys = new Set(importItems.map(i => i.key));
-              importStatusMsg = "";
-              renderHeaderStatus();
-              renderImportControls();
-            } catch (err) {
-              uiToast("Dropped file is not a valid JSON bundle: " + err.message, "error");
-            }
-          };
-          reader.readAsText(f);
-        }
-      });
-    }
+        };
+        reader.readAsText(f);
+      }
+    });
   }
 
   return {
@@ -4797,6 +5244,9 @@ export function createPackageManagerModule({ client, bus }) {
       refreshLiveCatalog();
     },
     unmount() {
+      document.getElementById("pkg-personal-art-modal")?.remove();
+      exportTree = null;
+      importTree = null;
       container = null;
     }
   };

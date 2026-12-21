@@ -1,0 +1,685 @@
+// SPDX-License-Identifier: Apache-2.0
+// Pure-DOM Installed Packs, Trusted Publishers, & Pack Registry tabs for ui.system.package_manager.
+// Zero innerHTML/outerHTML, zero inline event handlers, zero native dialogs, zero data: SVG URIs.
+
+import { createSvgIcon } from "../svg_icons.js?v=1796500047";
+
+function _el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function _iconBtn(iconName, label, { className = "btn btn-sm btn-ghost", style = "", title = "", disabled = false, handleClick = null } = {}) {
+  const btn = _el("button", className);
+  btn.type = "button";
+  btn.disabled = Boolean(disabled);
+  btn.style.cssText = `display:inline-flex;align-items:center;gap:5px;white-space:nowrap;${style}`;
+  if (title) btn.title = title;
+  if (iconName) {
+    const ico = createSvgIcon(iconName, { size: 13 });
+    if (ico) btn.appendChild(ico);
+  }
+  if (label) btn.appendChild(_el("span", "", label));
+  if (typeof handleClick === "function") btn.addEventListener("click", handleClick);
+  return btn;
+}
+
+function _pill(label, { bg = "var(--bg-subtle)", color = "var(--text)", border = "var(--border)", icon = "", title = "" } = {}) {
+  const span = _el("span", "mod-badge");
+  span.style.cssText = `display:inline-flex;align-items:center;gap:4px;background:${bg};color:${color};border:1px solid ${border};white-space:nowrap;`;
+  if (title) span.title = title;
+  if (icon) {
+    const ico = createSvgIcon(icon, { size: 11 });
+    if (ico) span.appendChild(ico);
+  }
+  span.appendChild(document.createTextNode(String(label || "")));
+  return span;
+}
+
+function _sectionCard(iconName, titleText, subtitleText, rightEl = null) {
+  const card = _el("div", "pkg-section-card");
+  card.style.cssText = "padding:12px;background:var(--bg-surface);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;gap:10px;";
+  const hdr = _el("div");
+  hdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;";
+  const left = _el("div");
+  left.style.cssText = "display:flex;flex-direction:column;gap:2px;min-width:0;";
+  const tRow = _el("div");
+  tRow.style.cssText = "display:flex;align-items:center;gap:6px;font-size:0.82rem;font-weight:700;color:var(--text);";
+  if (iconName) {
+    const ico = createSvgIcon(iconName, { size: 14 });
+    if (ico) tRow.appendChild(ico);
+  }
+  tRow.appendChild(_el("span", "", titleText));
+  left.appendChild(tRow);
+  if (subtitleText) {
+    const sub = _el("div", "", subtitleText);
+    sub.style.cssText = "font-size:0.72rem;color:var(--muted);";
+    left.appendChild(sub);
+  }
+  hdr.appendChild(left);
+  if (rightEl) hdr.appendChild(rightEl);
+  card.appendChild(hdr);
+  return card;
+}
+
+function _emptyBox(iconName, message) {
+  const box = _el("div");
+  box.style.cssText = "display:flex;align-items:center;justify-content:center;gap:8px;padding:18px;background:var(--bg-canvas);border:1px dashed var(--border);border-radius:7px;color:var(--muted);font-size:0.75rem;text-align:center;";
+  if (iconName) {
+    const ico = createSvgIcon(iconName, { size: 15 });
+    if (ico) box.appendChild(ico);
+  }
+  box.appendChild(_el("span", "", message));
+  return box;
+}
+
+function _formatEpoch(ts) {
+  const n = Number(ts);
+  if (!Number.isFinite(n) || n <= 0) return "unknown";
+  try {
+    return new Date(n * 1000).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+  } catch {
+    return String(ts);
+  }
+}
+
+function _isSafeHttpsUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return false;
+  try {
+    const u = new URL(s);
+    return u.protocol === "https:";
+  } catch {
+    return s.toLowerCase().startsWith("https://");
+  }
+}
+
+export function compareSemver(a, b) {
+  const parse = (v) => {
+    const clean = String(v || "").trim().replace(/^v/i, "").split("-")[0];
+    if (!clean) return null;
+    const parts = clean.split(".").map((p) => Number.parseInt(p, 10));
+    if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+    return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  if (!pa || !pb) return 0;
+  for (let i = 0; i < 3; i += 1) {
+    if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+  }
+  return 0;
+}
+
+export function buildTrustCliCommand(action, entry = {}) {
+  const pubId = String(entry.publisher_id || "<publisher-id>").trim() || "<publisher-id>";
+  const keyId = String(entry.key_id || "<key-id>").trim() || "<key-id>";
+  if (action === "revoke") {
+    return `./fos pack trust revoke --publisher-id ${pubId} --key-id ${keyId}`;
+  }
+  const prefixes = Array.isArray(entry.allowed_prefixes) && entry.allowed_prefixes.length
+    ? entry.allowed_prefixes.map((p) => `--prefix ${String(p).trim()}`).join(" ")
+    : "--prefix <domain.>";
+  const notAfter = String(entry.not_after || "2028-01-01T00:00:00Z").trim();
+  return `./fos pack trust add --publisher-id ${pubId} --key-id ${keyId} --pub-file ./publisher.spki.der ${prefixes} --not-after ${notAfter}`;
+}
+
+export function computeRegistryPackStatus(pack, installedSealed, installedUnsealedDomains) {
+  if (!pack || typeof pack !== "object") return "not_installed";
+  const packId = String(pack.pack_id || "").trim();
+  const sealedMap = (installedSealed && typeof installedSealed === "object") ? installedSealed : {};
+  if (packId && sealedMap[packId]) {
+    const instSeq = Number(sealedMap[packId].pack_seq || 0);
+    const regSeq = Number(pack.pack_seq || 0);
+    return regSeq > instSeq ? "update_available" : "installed";
+  }
+  const domPrefix = packId.includes(".") ? packId.split(".")[0] : packId;
+  const unsealedSet = new Set(Array.isArray(installedUnsealedDomains) ? installedUnsealedDomains : []);
+  if (!pack.sealed && domPrefix && unsealedSet.has(domPrefix)) {
+    return "installed";
+  }
+  return "not_installed";
+}
+
+function _statusTone(status) {
+  switch (String(status || "").toLowerCase()) {
+    case "active":
+    case "installed":
+      return { bg: "var(--status-success-bg)", color: "var(--status-success)", border: "var(--status-success)", icon: "shield-check" };
+    case "update_available":
+    case "expired":
+      return { bg: "var(--status-warn-bg)", color: "var(--status-warn)", border: "var(--status-warn)", icon: "alert-triangle" };
+    case "revoked":
+    case "invalid":
+      return { bg: "var(--status-error-bg)", color: "var(--status-error)", border: "var(--status-error)", icon: "x" };
+    default:
+      return { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)", icon: "info" };
+  }
+}
+
+export function renderInstalledTrustTab(host, {
+  data = null,
+  loading = false,
+  error = "",
+  onRefresh = null,
+  onUninstallPack = null,
+  onQuickExportDomain = null,
+  onCopyCommand = null,
+} = {}) {
+  if (!host) return;
+  const frag = document.createDocumentFragment();
+  const wrap = _el("div", "pkg-installed-tab");
+  wrap.style.cssText = "display:flex;flex-direction:column;gap:12px;padding:12px;";
+
+  if (error) {
+    const errBox = _el("div", "pkg-error-banner");
+    errBox.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--status-error-bg);border:1px solid var(--status-error);border-radius:7px;color:var(--status-error);font-size:0.75rem;";
+    errBox.appendChild(createSvgIcon("alert-triangle", { size: 14 }));
+    errBox.appendChild(_el("span", "", error));
+    wrap.appendChild(errBox);
+  }
+
+  if (loading && !data) {
+    wrap.appendChild(_emptyBox("refresh-cw", "Loading installed packs, unsealed domains, and publisher trust store..."));
+    frag.appendChild(wrap);
+    host.replaceChildren(frag);
+    return;
+  }
+
+  const sealedPacks = Array.isArray(data?.sealed_packs) ? data.sealed_packs : [];
+  const unsealedDomains = Array.isArray(data?.unsealed_domains) ? data.unsealed_domains : [];
+  const trustStore = (data?.trust_store && typeof data.trust_store === "object") ? data.trust_store : {};
+  const publishers = Array.isArray(trustStore.publishers) ? trustStore.publishers : [];
+  const coreVer = String(data?.core_version || trustStore.core_version || "").trim();
+
+  // Section A — Installed Sealed Packs
+  const sealedRight = _pill(`${sealedPacks.length} installed`, {
+    bg: "var(--bg-subtle)",
+    color: "var(--muted)",
+    border: "var(--border)",
+    icon: "lock",
+  });
+  const sealedCard = _sectionCard(
+    "lock",
+    "Installed Sealed Packs",
+    "Cryptographically signed commercial packs recorded in public.pack_installs with live catalog_nodes integrity verification.",
+    sealedRight
+  );
+  if (sealedPacks.length === 0) {
+    sealedCard.appendChild(_emptyBox("package", "No sealed commercial packs are currently installed."));
+  } else {
+    const list = _el("div", "pkg-sealed-list");
+    list.style.cssText = "display:flex;flex-direction:column;gap:8px;";
+    for (const pk of sealedPacks) {
+      const row = _el("div", "pkg-sealed-row");
+      row.dataset.packId = String(pk.pack_id || "");
+      row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;background:var(--bg-elevated);border:1px solid var(--border);border-radius:7px;";
+
+      const info = _el("div");
+      info.style.cssText = "display:flex;flex-direction:column;gap:4px;min-width:220px;flex:1 1 auto;";
+      const topLine = _el("div");
+      topLine.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+      const idEl = _el("code", "", pk.pack_id || "unknown");
+      idEl.style.cssText = "font-size:0.8rem;font-weight:700;color:var(--text);";
+      topLine.appendChild(idEl);
+      topLine.appendChild(_pill(`v${pk.pack_version || "?"}`, { bg: "var(--accent-subtle)", color: "var(--accent)", border: "var(--accent)" }));
+      topLine.appendChild(_pill(`seq ${pk.pack_seq ?? "?"}`, { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)" }));
+      const integrityOk = pk.integrity_ok === true;
+      topLine.appendChild(_pill(
+        integrityOk
+          ? `Verified ${pk.live_owned_count ?? 0}/${pk.expected_node_count ?? 0}`
+          : `Drift ${pk.live_owned_count ?? 0}/${pk.expected_node_count ?? 0}`,
+        integrityOk
+          ? { bg: "var(--status-success-bg)", color: "var(--status-success)", border: "var(--status-success)", icon: "shield-check" }
+          : { bg: "var(--status-error-bg)", color: "var(--status-error)", border: "var(--status-error)", icon: "alert-triangle" }
+      ));
+      info.appendChild(topLine);
+
+      const metaLine = _el("div");
+      metaLine.style.cssText = "font-size:0.71rem;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap;";
+      metaLine.appendChild(_el("span", "", `Publisher: ${pk.publisher_id || "-"} / ${pk.key_id || "-"}`));
+      metaLine.appendChild(_el("span", "", `Installed: ${_formatEpoch(pk.installed_at)}`));
+      if (pk.manifest_digest) {
+        metaLine.appendChild(_el("span", "", `Digest: ${String(pk.manifest_digest).slice(0, 16)}...`));
+      }
+      info.appendChild(metaLine);
+
+      const actions = _el("div");
+      actions.style.cssText = "display:flex;align-items:center;gap:6px;";
+      const uninstBtn = _iconBtn("trash", "Uninstall", {
+        className: "btn btn-sm btn-danger pkg-uninstall-btn",
+        style: "background:var(--status-error);color:#ffffff;border-color:var(--status-error);",
+        title: `Uninstall sealed pack ${pk.pack_id}`,
+        handleClick: () => {
+          if (typeof onUninstallPack === "function") onUninstallPack(pk);
+        },
+      });
+      uninstBtn.dataset.packId = String(pk.pack_id || "");
+      actions.appendChild(uninstBtn);
+
+      row.appendChild(info);
+      row.appendChild(actions);
+      list.appendChild(row);
+    }
+    sealedCard.appendChild(list);
+  }
+  wrap.appendChild(sealedCard);
+
+  // Section B — Unsealed Non-Core Domains
+  const unsealedCard = _sectionCard(
+    "layers",
+    "Unsealed Non-Core Domains",
+    "Read-only inventory of optional or custom unsealed domains in catalog_nodes outside the 14 Core domains. Use Export to back them up safely.",
+    _pill(`${unsealedDomains.length} domains`, { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)" })
+  );
+  if (unsealedDomains.length === 0) {
+    unsealedCard.appendChild(_emptyBox("check", "Only Core-14 domains are present (no unsealed optional domains)."));
+  } else {
+    const tblWrap = _el("div");
+    tblWrap.style.cssText = "overflow-x:auto;";
+    const tbl = _el("table", "pkg-unsealed-table");
+    tbl.style.cssText = "width:100%;border-collapse:collapse;font-size:0.74rem;";
+    const thead = _el("thead");
+    const htr = _el("tr");
+    for (const h of ["Domain", "Status", "Nodes", "Workflows", "Settings", "UI Modules", "Action"]) {
+      const th = _el("th", "", h);
+      th.style.cssText = "text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);color:var(--muted);font-weight:600;white-space:nowrap;";
+      htr.appendChild(th);
+    }
+    thead.appendChild(htr);
+    tbl.appendChild(thead);
+
+    const tbody = _el("tbody");
+    for (const dom of unsealedDomains) {
+      const tr = _el("tr");
+      tr.dataset.domain = String(dom.domain || "");
+      const tdDom = _el("td");
+      tdDom.style.cssText = "padding:7px 8px;border-bottom:1px solid var(--border-subtle);";
+      const codeEl = _el("code", "", dom.domain || "");
+      codeEl.style.fontWeight = "700";
+      tdDom.appendChild(codeEl);
+      tr.appendChild(tdDom);
+
+      const tdStatus = _el("td");
+      tdStatus.style.cssText = "padding:7px 8px;border-bottom:1px solid var(--border-subtle);";
+      tdStatus.appendChild(_pill("Unsealed", { bg: "var(--status-warn-bg)", color: "var(--status-warn)", border: "var(--status-warn)", icon: "unlock" }));
+      tr.appendChild(tdStatus);
+
+      for (const val of [dom.node_count, dom.workflow_count, dom.setting_count, dom.ui_module_count]) {
+        const td = _el("td", "", String(val ?? 0));
+        td.style.cssText = "padding:7px 8px;border-bottom:1px solid var(--border-subtle);font-variant-numeric:tabular-nums;";
+        tr.appendChild(td);
+      }
+
+      const tdAct = _el("td");
+      tdAct.style.cssText = "padding:7px 8px;border-bottom:1px solid var(--border-subtle);";
+      const expBtn = _iconBtn("download", "Export Domain", {
+        className: "btn btn-sm btn-ghost pkg-quick-export-btn",
+        title: `Open Bundles & Sync pre-filtered to domain '${dom.domain}'`,
+        handleClick: () => {
+          if (typeof onQuickExportDomain === "function") onQuickExportDomain(dom.domain);
+        },
+      });
+      expBtn.dataset.domain = String(dom.domain || "");
+      tdAct.appendChild(expBtn);
+      tr.appendChild(tdAct);
+      tbody.appendChild(tr);
+    }
+    tbl.appendChild(tbody);
+    tblWrap.appendChild(tbl);
+    unsealedCard.appendChild(tblWrap);
+  }
+  wrap.appendChild(unsealedCard);
+
+  // Section C — Trusted Publishers (Read-Only)
+  const addCmd = buildTrustCliCommand("add", {});
+  const trustRight = _el("div");
+  trustRight.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+  if (coreVer) {
+    trustRight.appendChild(_pill(`Core v${coreVer}`, { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)" }));
+  }
+  trustRight.appendChild(_pill(`${trustStore.active_count ?? 0}/${publishers.length} active`, {
+    bg: "var(--status-info-bg)",
+    color: "var(--status-info)",
+    border: "var(--status-info)",
+    icon: "shield",
+  }));
+  const trustCard = _sectionCard(
+    "shield",
+    "Trusted Publishers (Read-Only)",
+    "Loaded from /run/secrets/pack_publishers.json mounted strictly read-only (:ro) inside workflow and database containers.",
+    trustRight
+  );
+
+  const note = _el("div", "pkg-trust-ro-note");
+  note.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;background:var(--status-info-bg);border:1px solid var(--status-info);border-radius:6px;font-size:0.72rem;color:var(--status-info);";
+  const noteLeft = _el("div");
+  noteLeft.style.cssText = "display:flex;align-items:center;gap:6px;flex:1 1 260px;";
+  noteLeft.appendChild(createSvgIcon("lock", { size: 13 }));
+  noteLeft.appendChild(_el("span", "", "Read-only trust boundary: manage publisher keys strictly on the host CLI so compromised container code cannot forge trust."));
+  note.appendChild(noteLeft);
+  note.appendChild(_iconBtn("copy", "Copy Add CLI", {
+    className: "btn btn-sm btn-ghost pkg-copy-add-trust-btn",
+    title: addCmd,
+    handleClick: () => {
+      if (typeof onCopyCommand === "function") onCopyCommand(addCmd, "trust add command");
+    },
+  }));
+  trustCard.appendChild(note);
+
+  if (publishers.length === 0) {
+    trustCard.appendChild(_emptyBox("shield", "No publisher public keys are trusted yet. Add one via host CLI: ./fos pack trust add ..."));
+  } else {
+    const pubList = _el("div", "pkg-publishers-list");
+    pubList.style.cssText = "display:flex;flex-direction:column;gap:8px;";
+    for (const pub of publishers) {
+      const tone = _statusTone(pub.status);
+      const row = _el("div", "pkg-publisher-row");
+      row.style.cssText = "display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;background:var(--bg-elevated);border:1px solid var(--border);border-radius:7px;";
+
+      const left = _el("div");
+      left.style.cssText = "display:flex;flex-direction:column;gap:4px;flex:1 1 260px;min-width:0;";
+      const line1 = _el("div");
+      line1.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+      const nameEl = _el("code", "", `${pub.publisher_id || "-"} / ${pub.key_id || "-"}`);
+      nameEl.style.cssText = "font-size:0.78rem;font-weight:700;color:var(--text);";
+      line1.appendChild(nameEl);
+      line1.appendChild(_pill(String(pub.status || "unknown"), tone));
+      if (pub.suite) {
+        line1.appendChild(_pill(pub.suite, { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)" }));
+      }
+      left.appendChild(line1);
+
+      const line2 = _el("div");
+      line2.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:0.71rem;color:var(--muted);";
+      line2.appendChild(_el("span", "", "Prefixes:"));
+      const prefs = Array.isArray(pub.allowed_prefixes) ? pub.allowed_prefixes : [];
+      if (prefs.length === 0) {
+        line2.appendChild(_el("span", "", "none"));
+      } else {
+        for (const pref of prefs) {
+          line2.appendChild(_pill(pref, { bg: "var(--bg-subtle)", color: "var(--text)", border: "var(--border)" }));
+        }
+      }
+      left.appendChild(line2);
+
+      const line3 = _el("div");
+      line3.style.cssText = "display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:0.7rem;color:var(--muted);";
+      line3.appendChild(_el("span", "", `Expires: ${pub.not_after || "-"}`));
+      line3.appendChild(_el("span", "", `SPKI FP: ${pub.spki_fingerprint || "invalid"}`));
+      left.appendChild(line3);
+
+      if (pub.status_reason) {
+        const rsn = _el("div", "", pub.status_reason);
+        rsn.style.cssText = "font-size:0.7rem;color:var(--status-error);";
+        left.appendChild(rsn);
+      }
+
+      const revokeCmd = buildTrustCliCommand("revoke", pub);
+      const revBtn = _iconBtn("copy", "Copy Revoke CLI", {
+        className: "btn btn-sm btn-ghost pkg-copy-revoke-trust-btn",
+        title: revokeCmd,
+        handleClick: () => {
+          if (typeof onCopyCommand === "function") onCopyCommand(revokeCmd, "trust revoke command");
+        },
+      });
+      row.appendChild(left);
+      row.appendChild(revBtn);
+      pubList.appendChild(row);
+    }
+    trustCard.appendChild(pubList);
+  }
+
+  const cmdPreview = _el("pre", "", addCmd);
+  cmdPreview.style.cssText = "margin:0;padding:8px 10px;background:var(--bg-canvas);border:1px solid var(--border);border-radius:6px;font-size:0.69rem;color:var(--muted);overflow-x:auto;";
+  trustCard.appendChild(cmdPreview);
+  if (typeof onRefresh === "function") {
+    // Refresh stays available in main toolbar; no duplicate button required here.
+  }
+  wrap.appendChild(trustCard);
+
+  frag.appendChild(wrap);
+  host.replaceChildren(frag);
+}
+
+export function renderRegistryTab(host, {
+  data = null,
+  loading = false,
+  error = "",
+  searchText = "",
+  tierFilter = "all",
+  fetchingPackId = "",
+  onSearchChange = null,
+  onTierChange = null,
+  onRefresh = null,
+  onOpenSettings = null,
+  onFetchAndPreview = null,
+} = {}) {
+  if (!host) return;
+  const frag = document.createDocumentFragment();
+  const wrap = _el("div", "pkg-registry-tab");
+  wrap.style.cssText = "display:flex;flex-direction:column;gap:12px;padding:12px;";
+
+  if (error) {
+    const errBox = _el("div", "pkg-error-banner");
+    errBox.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--status-error-bg);border:1px solid var(--status-error);border-radius:7px;color:var(--status-error);font-size:0.75rem;";
+    errBox.appendChild(createSvgIcon("alert-triangle", { size: 14 }));
+    errBox.appendChild(_el("span", "", error));
+    wrap.appendChild(errBox);
+  }
+
+  if (loading && !data) {
+    wrap.appendChild(_emptyBox("refresh-cw", "Loading static HTTPS pack registry index..."));
+    frag.appendChild(wrap);
+    host.replaceChildren(frag);
+    return;
+  }
+
+  if (!data || data.configured === false) {
+    const card = _sectionCard(
+      "globe",
+      "Air-Gapped Mode — No Pack Registry Configured",
+      "FlockV makes zero outbound registry requests until system.pack_registry_url is set to an HTTPS static index.json URL.",
+      _pill("Zero Outbound I/O", { bg: "var(--status-success-bg)", color: "var(--status-success)", border: "var(--status-success)", icon: "shield-check" })
+    );
+    const body = _el("div");
+    body.style.cssText = "display:flex;flex-direction:column;gap:10px;padding:10px 12px;background:var(--bg-canvas);border:1px dashed var(--border);border-radius:7px;font-size:0.74rem;color:var(--muted);";
+    const settingRow = _el("div");
+    settingRow.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
+    settingRow.appendChild(_el("span", "", "Configure setting:"));
+    const cp = _el("code", "", "system.pack_registry_url");
+    cp.style.cssText = "color:var(--text);font-weight:700;";
+    settingRow.appendChild(cp);
+    body.appendChild(settingRow);
+    body.appendChild(_el("div", "", "Fetched bundles are SHA-256 verified against the registry index and routed strictly into Dry-Run Preview before any write."));
+    const actRow = _el("div");
+    actRow.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
+    actRow.appendChild(_iconBtn("settings", "Open Setting in Explorer", {
+      className: "btn btn-sm pkg-open-registry-setting-btn",
+      handleClick: () => {
+        if (typeof onOpenSettings === "function") onOpenSettings("system.pack_registry_url");
+      },
+    }));
+    if (typeof onRefresh === "function") {
+      actRow.appendChild(_iconBtn("refresh-cw", "Recheck", {
+        className: "btn btn-sm btn-ghost",
+        handleClick: onRefresh,
+      }));
+    }
+    body.appendChild(actRow);
+    card.appendChild(body);
+    wrap.appendChild(card);
+    frag.appendChild(wrap);
+    host.replaceChildren(frag);
+    return;
+  }
+
+  const coreVer = String(data.core_version || "").trim();
+  const allPacks = Array.isArray(data.packs) ? data.packs : [];
+  const installedSealed = data.installed_sealed || {};
+  const installedUnsealed = data.installed_unsealed_domains || [];
+
+  const q = String(searchText || "").trim().toLowerCase();
+  const tierNorm = String(tierFilter || "all").toLowerCase();
+  const filtered = allPacks.filter((pk) => {
+    if (tierNorm !== "all" && String(pk.tier || "").toLowerCase() !== tierNorm) return false;
+    if (!q) return true;
+    const hay = `${pk.pack_id || ""} ${pk.title || ""} ${pk.description || ""} ${pk.publisher_id || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  const rightMeta = _el("div");
+  rightMeta.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+  if (coreVer) {
+    rightMeta.appendChild(_pill(`Core v${coreVer}`, { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)" }));
+  }
+  rightMeta.appendChild(_pill(`${filtered.length}/${allPacks.length} packs`, { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)" }));
+
+  const card = _sectionCard(
+    "globe",
+    "Static HTTPS Pack Registry",
+    `Index: ${data.registry_url || ""}${data.index_sha256 ? ` (sha256 ${String(data.index_sha256).slice(0, 12)}...)` : ""}`,
+    rightMeta
+  );
+
+  // Filter bar
+  const bar = _el("div");
+  bar.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
+  const searchWrap = _el("div");
+  searchWrap.style.cssText = "display:flex;align-items:center;gap:6px;flex:1 1 240px;max-width:420px;";
+  const searchInp = _el("input", "inp pkg-registry-search");
+  searchInp.type = "search";
+  searchInp.placeholder = "Search packs by title, id, publisher, or description...";
+  searchInp.value = String(searchText || "");
+  searchInp.style.cssText = "width:100%;height:28px;font-size:0.74rem;";
+  searchInp.addEventListener("input", (e) => {
+    if (typeof onSearchChange === "function") onSearchChange(e.target.value);
+  });
+  searchWrap.appendChild(createSvgIcon("search", { size: 13 }));
+  searchWrap.appendChild(searchInp);
+  bar.appendChild(searchWrap);
+
+  const pills = _el("div");
+  pills.style.cssText = "display:flex;align-items:center;gap:4px;flex-wrap:wrap;";
+  for (const [val, label] of [["all", "All"], ["community", "Community"], ["commercial", "Commercial"]]) {
+    const active = tierNorm === val;
+    const b = _el("button", active ? "btn btn-sm" : "btn btn-sm btn-ghost", label);
+    b.type = "button";
+    b.dataset.tier = val;
+    if (active) {
+      b.style.cssText = "background:var(--accent-subtle);color:var(--accent);border:1px solid var(--accent);";
+    }
+    b.addEventListener("click", () => {
+      if (typeof onTierChange === "function") onTierChange(val);
+    });
+    pills.appendChild(b);
+  }
+  bar.appendChild(pills);
+  card.appendChild(bar);
+
+  if (filtered.length === 0) {
+    card.appendChild(_emptyBox("search", "No registry packs match the current filter."));
+  } else {
+    const grid = _el("div", "pkg-registry-grid");
+    grid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill, minmax(300px, 1fr));gap:10px;";
+    for (const pk of filtered) {
+      const pCard = _el("div", "pkg-registry-card");
+      pCard.dataset.packId = String(pk.pack_id || "");
+      pCard.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--bg-elevated);border:1px solid var(--border);border-radius:8px;";
+
+      const titleRow = _el("div");
+      titleRow.style.cssText = "display:flex;align-items:flex-start;justify-content:space-between;gap:8px;";
+      const tCol = _el("div");
+      tCol.style.cssText = "display:flex;flex-direction:column;gap:2px;min-width:0;";
+      const tEl = _el("div", "", pk.title || pk.pack_id);
+      tEl.style.cssText = "font-size:0.84rem;font-weight:700;color:var(--text);";
+      const idEl = _el("code", "", pk.pack_id || "");
+      idEl.style.cssText = "font-size:0.69rem;color:var(--muted);";
+      tCol.appendChild(tEl);
+      tCol.appendChild(idEl);
+      titleRow.appendChild(tCol);
+
+      const instStatus = computeRegistryPackStatus(pk, installedSealed, installedUnsealed);
+      if (instStatus === "installed") {
+        titleRow.appendChild(_pill("Installed", _statusTone("installed")));
+      } else if (instStatus === "update_available") {
+        titleRow.appendChild(_pill("Update", _statusTone("update_available")));
+      }
+      pCard.appendChild(titleRow);
+
+      const badgeRow = _el("div");
+      badgeRow.style.cssText = "display:flex;align-items:center;gap:5px;flex-wrap:wrap;";
+      badgeRow.appendChild(_pill(`v${pk.version || "?"}`, { bg: "var(--bg-subtle)", color: "var(--text)", border: "var(--border)" }));
+      badgeRow.appendChild(_pill(`seq ${pk.pack_seq ?? "?"}`, { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)" }));
+      badgeRow.appendChild(_pill(
+        pk.tier === "commercial" ? "Commercial" : "Community",
+        pk.tier === "commercial"
+          ? { bg: "var(--accent-subtle)", color: "var(--accent)", border: "var(--accent)" }
+          : { bg: "var(--status-info-bg)", color: "var(--status-info)", border: "var(--status-info)" }
+      ));
+      badgeRow.appendChild(_pill(
+        pk.sealed ? "Sealed (ML-DSA-87)" : "Unsealed",
+        pk.sealed
+          ? { bg: "var(--status-success-bg)", color: "var(--status-success)", border: "var(--status-success)", icon: "lock" }
+          : { bg: "var(--status-warn-bg)", color: "var(--status-warn)", border: "var(--status-warn)", icon: "unlock" }
+      ));
+      if (pk.requires_core_min) {
+        const tooNew = Boolean(coreVer) && compareSemver(pk.requires_core_min, coreVer) > 0;
+        badgeRow.appendChild(_pill(
+          tooNew ? `Requires Core >= ${pk.requires_core_min}` : `Core >= ${pk.requires_core_min}`,
+          tooNew
+            ? { bg: "var(--status-warn-bg)", color: "var(--status-warn)", border: "var(--status-warn)", icon: "alert-triangle", title: `Running Core v${coreVer}` }
+            : { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)" }
+        ));
+      }
+      pCard.appendChild(badgeRow);
+
+      const desc = _el("div", "", pk.description || "");
+      desc.style.cssText = "font-size:0.73rem;color:var(--muted);line-height:1.4;flex:1 1 auto;";
+      pCard.appendChild(desc);
+
+      if (pk.publisher_id) {
+        const pubEl = _el("div", "", `Publisher: ${pk.publisher_id}`);
+        pubEl.style.cssText = "font-size:0.69rem;color:var(--muted);";
+        pCard.appendChild(pubEl);
+      }
+
+      const ftr = _el("div");
+      ftr.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;flex-wrap:wrap;";
+      const docsWrap = _el("div");
+      if (_isSafeHttpsUrl(pk.docs_url)) {
+        const a = _el("a", "pkg-registry-docs-link");
+        a.href = pk.docs_url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.style.cssText = "display:inline-flex;align-items:center;gap:4px;font-size:0.72rem;color:var(--accent);text-decoration:none;";
+        a.appendChild(createSvgIcon("external-link", { size: 12 }));
+        a.appendChild(_el("span", "", "Docs"));
+        docsWrap.appendChild(a);
+      }
+      ftr.appendChild(docsWrap);
+
+      const busy = fetchingPackId === pk.pack_id;
+      const fetchBtn = _iconBtn("download", busy ? "Fetching..." : "Fetch & Preview", {
+        className: "btn btn-sm pkg-registry-fetch-btn",
+        disabled: Boolean(fetchingPackId),
+        title: "Downloads bundle via HTTPS, verifies SHA-256, and opens Dry-Run Preview without applying.",
+        handleClick: () => {
+          if (typeof onFetchAndPreview === "function") onFetchAndPreview(pk);
+        },
+      });
+      fetchBtn.dataset.packId = String(pk.pack_id || "");
+      ftr.appendChild(fetchBtn);
+
+      pCard.appendChild(ftr);
+      grid.appendChild(pCard);
+    }
+    card.appendChild(grid);
+  }
+
+  wrap.appendChild(card);
+  frag.appendChild(wrap);
+  host.replaceChildren(frag);
+}
