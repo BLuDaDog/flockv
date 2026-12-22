@@ -36710,7 +36710,7 @@
             "id": "format_unconfigured",
             "mapping": {
               "configured": false,
-              "core_version": "0.15.0",
+              "core_version": "0.15.6",
               "final_url": "",
               "index_sha256": "",
               "installed_sealed": "{{ steps.check_config.output[0].installed_sealed }}",
@@ -41776,11 +41776,11 @@
           "page": "hosts",
           "page_icon": "server",
           "page_label": "Containers & Hosts",
-          "page_order": 45,
+          "page_order": 20,
           "role": "primary",
-          "section": "administration",
-          "section_label": "Administration",
-          "section_order": 50
+          "section": "system_health",
+          "section_label": "System Health",
+          "section_order": 60
         },
         "order_idx": 180,
         "required_cap": "ui.system.hypervisor",
@@ -41825,11 +41825,11 @@
           "page": "logs",
           "page_icon": "file-text",
           "page_label": "System Logs",
-          "page_order": 50,
+          "page_order": 30,
           "role": "primary",
-          "section": "administration",
-          "section_label": "Administration",
-          "section_order": 50
+          "section": "system_health",
+          "section_label": "System Health",
+          "section_order": 60
         },
         "order_idx": 190,
         "required_cap": "ui.system.logs",
@@ -41972,11 +41972,11 @@
           "page": "topology",
           "page_icon": "network",
           "page_label": "Topology",
-          "page_order": 40,
+          "page_order": 10,
           "role": "primary",
-          "section": "administration",
-          "section_label": "Administration",
-          "section_order": 50
+          "section": "system_health",
+          "section_label": "System Health",
+          "section_order": 60
         },
         "order_idx": 210,
         "required_cap": "ui.system.topology_rings",

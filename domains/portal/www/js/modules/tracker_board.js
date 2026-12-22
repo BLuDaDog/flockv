@@ -4,14 +4,14 @@ import {
   showPortalToast,
   unwrapClientOrThrow,
   getClientErrorBuffer
-} from "../crypto_edge.js?v=1796500057";
+} from "../crypto_edge.js?v=1796500058";
 import {
   buildSdlcTriggerPayload,
   extractSdlcJobId,
   mapTrackerComponentToDomain
-} from "./sdlc_studio.js?v=1796500057";
-import { attachUniversalExpandButton } from "../ui_chrome.js?v=1796500057";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500057";
+} from "./sdlc_studio.js?v=1796500058";
+import { attachUniversalExpandButton } from "../ui_chrome.js?v=1796500058";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500058";
 
 export const TRACKER_STATUS_OPTIONS = [
   "open",

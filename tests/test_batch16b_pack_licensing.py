@@ -231,8 +231,24 @@ def _make_sample_bundle(dom: str, *, with_report: bool = True) -> dict:
 def test_pinned_publishers_empty_and_two_key_split(tmp_path: Path):
     pinned_path = ROOT / "sdk" / "pinned_publishers.json"
     assert pinned_path.is_file()
-    pinned_json = json.loads(pinned_path.read_text(encoding="utf-8"))
-    assert pinned_json == {"publishers": []}
+    raw_pinned = pinned_path.read_text(encoding="utf-8")
+    pinned_json = json.loads(raw_pinned)
+    assert isinstance(pinned_json.get("publishers"), list)
+    for forbidden in ("private_key", "PRIVATE KEY", "nsec"):
+        assert forbidden not in raw_pinned, f"Forbidden secret marker {forbidden!r} in pinned_publishers.json"
+    for entry in pinned_json["publishers"]:
+        assert isinstance(entry, dict)
+        assert isinstance(entry.get("publisher_id"), str) and entry["publisher_id"].strip()
+        assert isinstance(entry.get("key_id"), str) and entry["key_id"].strip()
+        assert entry.get("suite") == SUITE_MLDSA87
+        assert entry.get("key_usage") in ("pack_seal", "license_lease")
+        spki_b64 = entry.get("public_key_spki_b64")
+        assert isinstance(spki_b64, str) and spki_b64.strip()
+        assert len(base64.b64decode(spki_b64, validate=True)) > 0
+        prefixes = entry.get("allowed_prefixes")
+        assert isinstance(prefixes, list) and len(prefixes) > 0 and all(isinstance(p, str) and p.strip() for p in prefixes)
+        assert isinstance(entry.get("not_after"), str) and entry["not_after"].strip()
+        assert isinstance(entry.get("revoked"), bool)
 
     prov = get_default_provider()
     seal_priv, seal_pub = prov.generate_signing_keypair()

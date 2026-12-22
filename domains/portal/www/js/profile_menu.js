@@ -2,7 +2,7 @@
 // Pure-DOM protocol-aware Profile Dropdown Menu for the FlockV Enterprise Portal.
 // Zero innerHTML/outerHTML, zero inline handlers, zero native dialogs.
 
-import { createSvgIcon } from "./svg_icons.js?v=1796500057";
+import { createSvgIcon } from "./svg_icons.js?v=1796500058";
 
 /**
  * Show the "Pair Device / Link Account" fallback button on the SSO gate overlay

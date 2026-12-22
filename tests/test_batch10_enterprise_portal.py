@@ -483,7 +483,7 @@ def test_live_http_portal_shells_and_assets() -> None:
                         assert "image/svg+xml" in resp.headers.get("Content-Type", "")
                         assert body.count("<path") == 4
                     if path in ("/enterprise.html", "/workspace.html"):
-                        assert "/favicon.svg?v=1796500057" in body
+                        assert "/favicon.svg?v=1796500058" in body
                     if path == "/enterprise.html":
                         assert "My Profile" in body
                         assert "CNSA 2.0 SSO" not in body
@@ -521,7 +521,7 @@ def test_batch10b_catalog_ui_modules_no_dark_fallback_and_global_wingman() -> No
         topo = next((r for r in rows if r["class_path"] == "ui.system.topology_rings"), None)
         assert topo is not None, "ui.system.topology_rings catalog node missing"
         topo_nav = topo.get("nav") or {}
-        assert topo_nav.get("section") == "administration"
+        assert topo_nav.get("section") == "system_health"
         assert topo_nav.get("page") == "topology"
         assert topo_nav.get("page_label") == "Topology"
         assert topo_nav.get("page_icon") == "network"
@@ -531,7 +531,7 @@ def test_batch10b_catalog_ui_modules_no_dark_fallback_and_global_wingman() -> No
         hyp = next((r for r in rows if r["class_path"] == "ui.system.hypervisor"), None)
         assert hyp is not None, "ui.system.hypervisor catalog node missing"
         hyp_nav = hyp.get("nav") or {}
-        assert hyp_nav.get("section") == "administration"
+        assert hyp_nav.get("section") == "system_health"
         assert hyp_nav.get("page") == "hosts"
         assert hyp_nav.get("page_label") == "Containers & Hosts"
         assert hyp_nav.get("page_icon") == "server"

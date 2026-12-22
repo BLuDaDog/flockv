@@ -146,9 +146,9 @@ if [ "$ACTION" = "release" ] || [ "$ACTION" = "deploy" ] || [ "$ACTION" = "pack"
     ROOT_MOUNT_MODE="rw"
 fi
 
-# Auto bind-mount external host parent dirs for './fos license' file flags (:rw for --ledger/--out, :ro for inputs)
+# Auto bind-mount external host paths for './fos license' and './fos pack' file flags (:rw for --ledger/--out, :ro for inputs)
 EXTRA_MOUNT_LINES=""
-if [ "$ACTION" = "license" ]; then
+if [ "$ACTION" = "license" ] || [ "$ACTION" = "pack" ]; then
     RW_DIRS=""
     RO_DIRS=""
     EXPECT_MODE=""
@@ -171,7 +171,11 @@ if [ "$ACTION" = "license" ]; then
             /*) ;;
             *) return 0 ;;
         esac
-        _dir="$(dirname "$_raw")"
+        if [ "$_flag" = "--assets-dir" ]; then
+            _dir="${_raw%/}"
+        else
+            _dir="$(dirname "$_raw")"
+        fi
         [ -z "$_dir" ] && return 0
         if [ "$_dir" = "/" ]; then
             return 0
@@ -215,7 +219,7 @@ ${_dir}
             continue
         fi
         case "$_arg" in
-            --key|--pub-file|--trust-file|--in|--lease)
+            --key|--pub-file|--trust-file|--bundle|--in|--lease|--assets-dir)
                 EXPECT_MODE="ro"
                 EXPECT_FLAG="$_arg"
                 ;;
@@ -226,8 +230,10 @@ ${_dir}
             --key=*) _fos_add_dir "ro" "${_arg#*=}" "--key" ;;
             --pub-file=*) _fos_add_dir "ro" "${_arg#*=}" "--pub-file" ;;
             --trust-file=*) _fos_add_dir "ro" "${_arg#*=}" "--trust-file" ;;
+            --bundle=*) _fos_add_dir "ro" "${_arg#*=}" "--bundle" ;;
             --in=*) _fos_add_dir "ro" "${_arg#*=}" "--in" ;;
             --lease=*) _fos_add_dir "ro" "${_arg#*=}" "--lease" ;;
+            --assets-dir=*) _fos_add_dir "ro" "${_arg#*=}" "--assets-dir" ;;
             --ledger=*) _fos_add_dir "rw" "${_arg#*=}" "--ledger" ;;
             --out=*) _fos_add_dir "rw" "${_arg#*=}" "--out" ;;
         esac

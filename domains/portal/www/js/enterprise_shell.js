@@ -2,8 +2,8 @@
 // FlockV Enterprise Business Portal Shell & Catalog-Driven Capability Router
 // Pure DOM element construction with createElementNS SVGs.
 
-import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500057";
-import { createSvgIcon } from "./svg_icons.js?v=1796500057";
+import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500058";
+import { createSvgIcon } from "./svg_icons.js?v=1796500058";
 
 export const PAGE_DESCRIPTIONS = Object.freeze({
   rooms: "Real-time rooms, direct messages, persona turns, and collaborative artifacts.",
