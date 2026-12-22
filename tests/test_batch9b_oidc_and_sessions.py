@@ -1971,3 +1971,83 @@ def test_live_remediation_guards() -> None:
 
     asyncio.run(_run())
 
+
+def test_offline_inbound_s2s_origin_guard_allows_cookieless_originless_endpoints(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """v0.15.4: cookie-less, Origin-less S2S requests reach custom inbound endpoints even with allowed_origins set."""
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def _run() -> None:
+        monkeypatch.setattr(
+            edge_gateway,
+            "_gateway_config_cache",
+            {
+                "worker_class_path": "http.portal",
+                "enable_oidc_auth": True,
+                "auth_mode": "hybrid",
+                "oidc_enabled": True,
+                "disable_legacy_schnorr": False,
+                "allowed_origins": ["https://theongoings.com"],
+                "break_glass_origins": [],
+            },
+        )
+        monkeypatch.setattr(edge_gateway, "_gateway_config_loaded", True)
+        monkeypatch.setattr(edge_gateway, "_gateway_config_cache_ts", time.time() + 300.0)
+
+        async def _ok(_req: web.Request) -> web.Response:
+            return web.json_response({"status": "ok"})
+
+        app = web.Application(middlewares=[edge_gateway.security_headers_middleware])
+        app.router.add_post("/api/distributor/v1/lease", _ok)
+        app.router.add_post("/api/edge/system/public/bootstrap_workspace", _ok)
+
+        async with TestClient(TestServer(app)) as cli:
+            # 1. Cookie-less, Origin-less S2S call to custom inbound endpoint -> allowed (200)
+            r_s2s = await cli.post(
+                "/api/distributor/v1/lease",
+                headers={"Content-Type": "application/json"},
+                data=b"{}",
+            )
+            assert r_s2s.status == 200, await r_s2s.text()
+
+            # 2. Evil Origin on custom inbound endpoint -> 403
+            r_evil = await cli.post(
+                "/api/distributor/v1/lease",
+                headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+                data=b"{}",
+            )
+            assert r_evil.status == 403
+            assert "Forbidden cross-origin request." in (await r_evil.text())
+
+            # 3. Cookie-bearing request with NO Origin -> 403 (both __Host-flock_session and flock_session)
+            for ck in ("__Host-flock_session=s_tok", "flock_session=s_tok"):
+                cli.session.cookie_jar.clear()
+                r_ck = await cli.post(
+                    "/api/distributor/v1/lease",
+                    headers={"Content-Type": "application/json", "Cookie": ck},
+                    data=b"{}",
+                )
+                assert r_ck.status == 403, f"Expected 403 for {ck}"
+                assert "Forbidden cross-origin request." in (await r_ck.text())
+
+            # 4. Portal RPC /api/edge/* with NO Origin -> 403
+            cli.session.cookie_jar.clear()
+            r_rpc = await cli.post(
+                "/api/edge/system/public/bootstrap_workspace",
+                headers={"Content-Type": "application/json"},
+                data=b"{}",
+            )
+            assert r_rpc.status == 403
+            assert "Forbidden cross-origin request." in (await r_rpc.text())
+
+            # 5. Allowed Origin on custom inbound endpoint (no cookie) -> 200
+            r_allowed = await cli.post(
+                "/api/distributor/v1/lease",
+                headers={"Content-Type": "application/json", "Origin": "https://theongoings.com"},
+                data=b"{}",
+            )
+            assert r_allowed.status == 200, await r_allowed.text()
+
+    asyncio.run(_run())
+

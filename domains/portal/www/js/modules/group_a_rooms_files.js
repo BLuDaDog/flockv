@@ -12,14 +12,14 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500056";
+} from "../crypto_edge.js?v=1796500057";
 import {
   attachUniversalExpandButton,
   uiConfirm,
   uiPrompt,
   uiToast
-} from "../ui_chrome.js?v=1796500056";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500056";
+} from "../ui_chrome.js?v=1796500057";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500057";
 import {
   attachFileDropZone,
   classPathForStaged,
@@ -28,7 +28,7 @@ import {
   saveStagedFileArtifact,
   saveStagedToRoom,
   showUploadToast
-} from "./file_drop_utils.js?v=1796500056";
+} from "./file_drop_utils.js?v=1796500057";
 import {
   artifactNeedsHydration,
   fetchArtifact,
@@ -41,7 +41,7 @@ import {
   primeArtifact,
   primeImageUrl,
   toRenderableMediaUrl
-} from "./artifact_cache.js?v=1796500056";
+} from "./artifact_cache.js?v=1796500057";
 
 function formatBytes(bytes) {
   const b = Number(bytes || 0);

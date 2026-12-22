@@ -216,39 +216,22 @@ async def security_headers_middleware(
     if method in ("POST", "PUT", "PATCH", "DELETE"):
         gw_cfg = await _load_gateway_config()
         policy = _extract_gateway_origin_policy(gw_cfg)
-        has_session_cookie = bool((request.cookies.get(SESSION_COOKIE_NAME) or "").strip())
+        has_session_cookie = bool(
+            (request.cookies.get(SESSION_COOKIE_NAME) or "").strip()
+            or (request.cookies.get("flock_session") or "").strip()
+        )
         is_logout_path = request.path == "/auth/oidc/logout"
         is_rpc_or_auth = request.path.startswith(("/api/edge/", "/api/apps/", "/auth/oidc/"))
-        allow_missing_origin_webhook = False
-        if (
-            policy["oidc_strict"]
-            and not has_session_cookie
-            and not is_logout_path
-            and not is_rpc_or_auth
-            and "Origin" not in request.headers
-        ):
-            endpoints = await _load_worker_endpoints(force_refresh=False)
-            matched_ep, _ = match_inbound_endpoint(method, request.path, endpoints)
-            if matched_ep is None:
-                endpoints = await _load_worker_endpoints(force_refresh=True)
-                matched_ep, _ = match_inbound_endpoint(method, request.path, endpoints)
-            if isinstance(matched_ep, dict):
-                ep_data = matched_ep.get("data") if isinstance(matched_ep.get("data"), dict) else matched_ep
-                if str(ep_data.get("auth_mode") or "").strip().lower() == "header_secret":
-                    allow_missing_origin_webhook = True
+        has_origin_header = "Origin" in request.headers
+        has_explicit_origins = bool(policy["allowed_origins"])
         strict_origin_required = (
             has_session_cookie
             or is_logout_path
-            or (policy["oidc_strict"] and not allow_missing_origin_webhook)
+            or (is_rpc_or_auth and (policy["oidc_strict"] or has_explicit_origins))
         )
-        req_explicit = bool(
-            (policy["oidc_strict"] and not allow_missing_origin_webhook)
-            or has_session_cookie
-            or is_logout_path
-            or policy["cfg_unavailable"]
-        )
+        req_explicit = bool(strict_origin_required or policy["cfg_unavailable"])
         if strict_origin_required:
-            if "Origin" not in request.headers or not _is_origin_allowed(
+            if not has_origin_header or not _is_origin_allowed(
                 request,
                 policy["strict_origins"],
                 require_explicit_allowlist=req_explicit,
@@ -259,17 +242,25 @@ async def security_headers_middleware(
                 )
                 _apply_security_headers(resp, request)
                 return resp
-        elif "Origin" in request.headers and not _is_origin_allowed(
-            request,
-            policy["allowed_origins"],
-            require_explicit_allowlist=False,
-        ):
-            resp = web.json_response(
-                {"status": "error", "error": "Forbidden cross-origin request."},
-                status=403,
+        elif has_origin_header:
+            origin_allowlist = (
+                policy["strict_origins"]
+                if (policy["oidc_strict"] or has_explicit_origins)
+                else policy["allowed_origins"]
             )
-            _apply_security_headers(resp, request)
-            return resp
+            if not _is_origin_allowed(
+                request,
+                origin_allowlist,
+                require_explicit_allowlist=bool(
+                    policy["oidc_strict"] or has_explicit_origins or policy["cfg_unavailable"]
+                ),
+            ):
+                resp = web.json_response(
+                    {"status": "error", "error": "Forbidden cross-origin request."},
+                    status=403,
+                )
+                _apply_security_headers(resp, request)
+                return resp
         if method == "POST" and request.path.startswith("/api/"):
             ctype = (request.content_type or "").strip().lower()
             is_strict_rpc = has_session_cookie or request.path.startswith(("/api/edge/", "/api/apps/"))

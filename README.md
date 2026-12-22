@@ -5,7 +5,7 @@
 FlockV combines a declarative Directed Cyclic Graph (DCG) workflow engine, a PostgreSQL + `pgvector` governed catalog, local/hybrid LLM routing, and a zero-build Enterprise Portal into a single self-hosted stack. Every workflow, skill, entity contract, endpoint, and UI module lives as a versioned, policy-governed catalog node—giving you auditable automation with human-in-the-loop (HITL) approval gates and cryptographic pack distribution.
 
 [![License: ELv2](https://img.shields.io/badge/License-Elastic%202.0-blue.svg)](./LICENSE)
-[![Release](https://img.shields.io/badge/Core-v0.15.3-teal.svg)](https://github.com/BLuDaDog/flockv)
+[![Release](https://img.shields.io/badge/Core-v0.15.4-teal.svg)](https://github.com/BLuDaDog/flockv)
 [![Architecture](https://img.shields.io/badge/Domains-14%20Core-slate.svg)](#architecture--core-14-domains)
 
 > **Demo Video & Screenshots:** *(Coming soon — clean-install walkthrough + live sealed-pack import)*

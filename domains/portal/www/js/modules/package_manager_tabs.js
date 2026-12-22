@@ -2,7 +2,7 @@
 // Pure-DOM Installed Packs, Trusted Publishers, & Pack Registry tabs for ui.system.package_manager.
 // Zero innerHTML/outerHTML, zero inline event handlers, zero native dialogs, zero data: SVG URIs.
 
-import { createSvgIcon } from "../svg_icons.js?v=1796500056";
+import { createSvgIcon } from "../svg_icons.js?v=1796500057";
 
 function _el(tag, className, text) {
   const node = document.createElement(tag);
@@ -459,14 +459,17 @@ export function openLicenseActivateModal({
     modeLbl.style.cssText = "font-size:0.73rem;color:var(--muted);font-weight:600;";
     const modeSel = _el("select", "inp pkg-lic-mode-sel");
     modeSel.id = "pkg-lic-mode-sel";
-    const optOffline = _el("option", "", "Offline Lease Token (FLK1... air-gapped)");
-    optOffline.value = "offline";
-    modeSel.appendChild(optOffline);
     if (hasOnline) {
       const optOnline = _el("option", "", "Online License Key (HTTPS auto-refresh)");
       optOnline.value = "online";
+      optOnline.selected = true;
       modeSel.appendChild(optOnline);
     }
+    const optOffline = _el("option", "", "Offline Lease Token (FLK1... air-gapped)");
+    optOffline.value = "offline";
+    if (!hasOnline) optOffline.selected = true;
+    modeSel.appendChild(optOffline);
+    modeSel.value = hasOnline ? "online" : "offline";
     modeWrap.appendChild(modeLbl);
     modeWrap.appendChild(modeSel);
     if (!hasOnline) {
