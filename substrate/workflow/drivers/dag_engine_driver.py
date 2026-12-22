@@ -12053,6 +12053,7 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
         principal: Optional[dict[str, Any]] = None
         ep_class_path = ""
         ep_route_path = ""
+        public_ep_scoped_target: Optional[str] = None
         signed_ctx_for_auth = (
             payload.get("body")
             if (is_endpoint_probe and isinstance(payload.get("body"), dict))
@@ -12067,7 +12068,7 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
 
             if endpoint_cp:
                 ep_row = await self._query_database(
-                    "SELECT class_path, parent_class_path, node_id, owner_principal_id, allowed_surfaces, is_locked, data "
+                    "SELECT class_path, parent_class_path, node_id, domain, owner_principal_id, allowed_surfaces, is_locked, data "
                     "FROM catalog_nodes WHERE kind = 'endpoint' AND enabled = true AND class_path = $1::text LIMIT 1;",
                     [endpoint_cp],
                 )
@@ -12169,7 +12170,6 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
             elif isinstance(ep_data.get("static_context"), dict) and ep_data["static_context"]:
                 req_context = {**req_context, **ep_data["static_context"]}
 
-            public_ep_scoped_target = ""
             auth_mode = ep_data["auth_mode"]
             if auth_mode == "header_secret":
                 payload.pop("session_cookie", None)
