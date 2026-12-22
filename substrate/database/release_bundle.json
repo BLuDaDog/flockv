@@ -36,7 +36,7 @@
     "auth_providers": 1,
     "engines": 3,
     "modes": 4,
-    "nodes": 376,
+    "nodes": 380,
     "profiles": 3,
     "seed_skills": 1,
     "settings": 51,
@@ -1955,6 +1955,23 @@
     },
     {
       "allowed_surfaces": [],
+      "class_path": "system.license",
+      "data": {},
+      "description": "Commercial pack ML-DSA-87 FLK1 license lease status, activation, and scheduled renewal.",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {},
+      "is_locked": true,
+      "kind": "class",
+      "node_id": "cls_system_license",
+      "output_schema": {},
+      "owner_principal_id": "system",
+      "parent_class_path": "system",
+      "tier": "system",
+      "title": "Pack Licensing"
+    },
+    {
+      "allowed_surfaces": [],
       "class_path": "system.logs",
       "data": {
         "auto_created": true,
@@ -2760,7 +2777,7 @@
           "engine": "PostgreSQL 16",
           "graph_kinds": {
             "artifact": 10,
-            "class": 108,
+            "class": 109,
             "cognitive_engine": 7,
             "cognitive_profile": 8,
             "context_anchor": 42,
@@ -2781,7 +2798,7 @@
             "ui_module": 40,
             "user": 7,
             "worker": 8,
-            "workflow": 251,
+            "workflow": 254,
             "workpool": 3
           },
           "graph_schema_hint": "catalog_nodes stores declarative objects as virtual schemas keyed by kind. Call introspect(target='kind:<kind>') for one kind's data keys/types, or run workflow system.database.schema for all virtual schemas and catalog_edges rel_type counts.",
@@ -2807,6 +2824,8 @@
             "mode_migration_state": "Database relational table.",
             "mode_overrides": "Database relational table.",
             "pack_installs": "Database relational table.",
+            "pack_licenses": "Database relational table.",
+            "pack_ui_assets": "Database relational table.",
             "pubkey_authorizations": "Authorized cryptographic public keys for principals.",
             "room_favorites": "Database relational table.",
             "room_membership_bootstrap": "Database relational table.",
@@ -4887,6 +4906,114 @@
               }
             }
           },
+          "license_activate": {
+            "arguments": [
+              "pack_id",
+              "mode",
+              "lease_token",
+              "license_key",
+              "actor_principal_id",
+              "_t1_authorized",
+              "_caller_principal"
+            ],
+            "description": "Activate a commercial pack license online or offline (T1-gated to system.license.activate).",
+            "doc": "Activate a commercial pack license online or offline (T1-gated to system.license.activate).",
+            "parameters": {
+              "_caller_principal": {
+                "default": null,
+                "required": false,
+                "type": "Optional[dict[str, Any]]"
+              },
+              "_t1_authorized": {
+                "default": false,
+                "required": false,
+                "type": "bool"
+              },
+              "actor_principal_id": {
+                "default": "",
+                "required": false,
+                "type": "str"
+              },
+              "lease_token": {
+                "default": "",
+                "required": false,
+                "type": "str"
+              },
+              "license_key": {
+                "default": "",
+                "required": false,
+                "type": "str"
+              },
+              "mode": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              },
+              "pack_id": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              }
+            }
+          },
+          "license_refresh": {
+            "arguments": [
+              "pack_id",
+              "actor_principal_id",
+              "_t1_authorized",
+              "_caller_principal"
+            ],
+            "description": "Renew online-keyed commercial pack leases over SSRF-pinned HTTPS (T1-gated to system.license.refresh).",
+            "doc": "Renew online-keyed commercial pack leases over SSRF-pinned HTTPS (T1-gated to system.license.refresh).",
+            "parameters": {
+              "_caller_principal": {
+                "default": null,
+                "required": false,
+                "type": "Optional[dict[str, Any]]"
+              },
+              "_t1_authorized": {
+                "default": false,
+                "required": false,
+                "type": "bool"
+              },
+              "actor_principal_id": {
+                "default": "",
+                "required": false,
+                "type": "str"
+              },
+              "pack_id": {
+                "default": "",
+                "required": false,
+                "type": "str"
+              }
+            }
+          },
+          "license_status": {
+            "arguments": [
+              "pack_id",
+              "_t1_authorized",
+              "_caller_principal"
+            ],
+            "description": "Inspect node instance_id and commercial pack license states (T1-gated to system.license.status).",
+            "doc": "Inspect node instance_id and commercial pack license states (T1-gated to system.license.status).",
+            "parameters": {
+              "_caller_principal": {
+                "default": null,
+                "required": false,
+                "type": "Optional[dict[str, Any]]"
+              },
+              "_t1_authorized": {
+                "default": false,
+                "required": false,
+                "type": "bool"
+              },
+              "pack_id": {
+                "default": "",
+                "required": false,
+                "type": "str"
+              }
+            }
+          },
           "list_pack_publishers": {
             "arguments": [
               "_t1_authorized",
@@ -5431,6 +5558,114 @@
                   "default": null,
                   "required": false,
                   "type": "Optional[str]"
+                }
+              }
+            },
+            "license_activate": {
+              "arguments": [
+                "pack_id",
+                "mode",
+                "lease_token",
+                "license_key",
+                "actor_principal_id",
+                "_t1_authorized",
+                "_caller_principal"
+              ],
+              "description": "Activate a commercial pack license online or offline (T1-gated to system.license.activate).",
+              "doc": "Activate a commercial pack license online or offline (T1-gated to system.license.activate).",
+              "parameters": {
+                "_caller_principal": {
+                  "default": null,
+                  "required": false,
+                  "type": "Optional[dict[str, Any]]"
+                },
+                "_t1_authorized": {
+                  "default": false,
+                  "required": false,
+                  "type": "bool"
+                },
+                "actor_principal_id": {
+                  "default": "",
+                  "required": false,
+                  "type": "str"
+                },
+                "lease_token": {
+                  "default": "",
+                  "required": false,
+                  "type": "str"
+                },
+                "license_key": {
+                  "default": "",
+                  "required": false,
+                  "type": "str"
+                },
+                "mode": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                },
+                "pack_id": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                }
+              }
+            },
+            "license_refresh": {
+              "arguments": [
+                "pack_id",
+                "actor_principal_id",
+                "_t1_authorized",
+                "_caller_principal"
+              ],
+              "description": "Renew online-keyed commercial pack leases over SSRF-pinned HTTPS (T1-gated to system.license.refresh).",
+              "doc": "Renew online-keyed commercial pack leases over SSRF-pinned HTTPS (T1-gated to system.license.refresh).",
+              "parameters": {
+                "_caller_principal": {
+                  "default": null,
+                  "required": false,
+                  "type": "Optional[dict[str, Any]]"
+                },
+                "_t1_authorized": {
+                  "default": false,
+                  "required": false,
+                  "type": "bool"
+                },
+                "actor_principal_id": {
+                  "default": "",
+                  "required": false,
+                  "type": "str"
+                },
+                "pack_id": {
+                  "default": "",
+                  "required": false,
+                  "type": "str"
+                }
+              }
+            },
+            "license_status": {
+              "arguments": [
+                "pack_id",
+                "_t1_authorized",
+                "_caller_principal"
+              ],
+              "description": "Inspect node instance_id and commercial pack license states (T1-gated to system.license.status).",
+              "doc": "Inspect node instance_id and commercial pack license states (T1-gated to system.license.status).",
+              "parameters": {
+                "_caller_principal": {
+                  "default": null,
+                  "required": false,
+                  "type": "Optional[dict[str, Any]]"
+                },
+                "_t1_authorized": {
+                  "default": false,
+                  "required": false,
+                  "type": "bool"
+                },
+                "pack_id": {
+                  "default": "",
+                  "required": false,
+                  "type": "str"
                 }
               }
             },
@@ -9017,6 +9252,36 @@
               "tag": "snapshot"
             },
             {
+              "description": "Activate a commercial pack license using an explicit online license key or offline ML-DSA-87 FLK1 lease (admin only).",
+              "input_schema": {
+                "properties": {
+                  "lease_token": {
+                    "type": "string"
+                  },
+                  "license_key": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "enum": [
+                      "online",
+                      "offline"
+                    ],
+                    "type": "string"
+                  },
+                  "pack_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pack_id",
+                  "mode"
+                ],
+                "type": "object"
+              },
+              "name": "Activate Pack License",
+              "tag": "activate"
+            },
+            {
               "description": "Detached execution runtime for deep diagnostics, SDLC substrate generation, and multi-step tasks.",
               "input_schema": {
                 "properties": {
@@ -9399,6 +9664,19 @@
               "tag": "launch"
             },
             {
+              "description": "Inspect node instance_id and license entitlement state for installed commercial packs (admin only).",
+              "input_schema": {
+                "properties": {
+                  "pack_id": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "name": "License Status",
+              "tag": "status"
+            },
+            {
               "description": "Upserts or deletes a typed weighted edge between data_records. Requires explicit action ('upsert' or 'delete'); enforces source-owned cross-domain edge isolation and strict user-only T2 isolation.",
               "input_schema": {
                 "properties": {
@@ -9581,6 +9859,19 @@
               },
               "name": "Query Unified Catalog Graph",
               "tag": "query"
+            },
+            {
+              "description": "Renew online-keyed commercial pack leases over SSRF-pinned HTTPS; performs zero outbound calls when none exist.",
+              "input_schema": {
+                "properties": {
+                  "pack_id": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "name": "Refresh Pack Licenses",
+              "tag": "refresh"
             },
             {
               "description": "Creates or updates a catalog node and cascades rename across child nodes and edges (admin only)",
@@ -10477,6 +10768,7 @@
           ],
           "objects": {
             "": "Atomically upsert an operating mode definition, auto-schedule window, and typed relational overrides.",
+            "activate": "Activate a commercial pack license using an explicit online license key or offline ML-DSA-87 FLK1 lease (admin only).",
             "async_task": "Detached execution runtime for deep diagnostics, SDLC substrate generation, and multi-step tasks.",
             "bootstrap_workspace": "Returns the authenticated caller profile, role capabilities, and enabled UI modules for the workspace SPA.",
             "bulk_update": "Atomically validates and updates multiple unlocked settings within a single domain.",
@@ -10603,6 +10895,7 @@
             "news.sync": "Scheduled news pipeline (52 */2 * * *): validates news.* settings, ingests enabled RSS/Atom feeds, synthesizes factual briefs via configured AI profile, and triggers news.digest.publish.",
             "news.synthesize": "Selects diverse unclustered news.article seeds within cluster_window_hours and synthesizes up to max_stories_per_run neutral news.story briefs via news.analyze.cluster_one.",
             "query": "Filtered query across catalog_nodes and catalog_edges by subtree prefix, parent_class_path, kind, domain, tier, surface, or rel_type.",
+            "refresh": "Renew online-keyed commercial pack leases over SSRF-pinned HTTPS; performs zero outbound calls when none exist.",
             "registry_fetch": "Server-resolves pack_id from system.pack_registry_url, verifies HTTPS + pinned DNS + raw SHA-256, and returns the bundle for dry-run preview without applying it.",
             "registry_index": "Fetches the configured HTTPS static pack registry index.json (returns configured=false with zero outbound I/O when system.pack_registry_url is empty).",
             "room.append_message": "Tier 1 primitive that verifies room access, inserts a message into messages, broadcasts to room stream, and optionally emits a turn event.",
@@ -10658,7 +10951,7 @@
             "set": "Validates and updates the typed value of an existing unlocked kind='setting' node with strict domain/owner write isolation.",
             "snapshot": "Gathers Ring 0 core substrates, Ring 1 domain substrates, and Ring 2 workflow domains and active containers.",
             "stats": "Read-only aggregation of visible entity contracts, public.data_records counts, embeddings, and public.data_edges by domain under caller CBAC isolation.",
-            "status": "Queries the hypervisor substrate for all containers and host resource telemetry.",
+            "status": "Inspect node instance_id and license entitlement state for installed commercial packs (admin only).",
             "sync_manifests": "Discovers all active substrate Unix Domain Sockets on boot and cron, introspecting exposed actions and hydrating EKV keys.",
             "toggle_module": "Admin primitive to enable/disable a UI module globally in ui_modules.",
             "tracker.analyze_inc": "Runs read-only AI Root Cause Analysis on an INC ticket and persists structured Markdown rca_summary.",
@@ -10720,6 +11013,7 @@
           "runtime": {
             "environment": {
               "FLOCK_EKV_SOVEREIGN_FILE": "/run/secrets/ekv_sovereign.env",
+              "FLOCK_INSTANCE_ID_FILE": "/run/secrets/instance_id",
               "FLOCK_OIDC_SIGNING_KEY_FILE": "/run/secrets/oidc_signing_key.der",
               "FLOCK_PACK_IPC_TOKEN_FILE": "/run/secrets/pack_ipc_token.env",
               "FLOCK_STATE_URL": "redis://${FLOCK_INSTANCE}_ekv:6379/0"
@@ -10772,6 +11066,11 @@
                 "target": "/run/secrets/oidc_signing_key.der"
               },
               {
+                "mode": "ro",
+                "source": "${ROOT}/secrets/instance_id",
+                "target": "/run/secrets/instance_id"
+              },
+              {
                 "mode": "rw",
                 "source": "${ROOT}/secrets/gateways",
                 "target": "/run/secrets/gateways"
@@ -10794,6 +11093,7 @@
         "runtime": {
           "environment": {
             "FLOCK_EKV_SOVEREIGN_FILE": "/run/secrets/ekv_sovereign.env",
+            "FLOCK_INSTANCE_ID_FILE": "/run/secrets/instance_id",
             "FLOCK_OIDC_SIGNING_KEY_FILE": "/run/secrets/oidc_signing_key.der",
             "FLOCK_PACK_IPC_TOKEN_FILE": "/run/secrets/pack_ipc_token.env",
             "FLOCK_STATE_URL": "redis://${FLOCK_INSTANCE}_ekv:6379/0"
@@ -10844,6 +11144,11 @@
               "mode": "ro",
               "source": "${ROOT}/secrets/oidc_signing_key.der",
               "target": "/run/secrets/oidc_signing_key.der"
+            },
+            {
+              "mode": "ro",
+              "source": "${ROOT}/secrets/instance_id",
+              "target": "/run/secrets/instance_id"
             },
             {
               "mode": "rw",
@@ -34664,6 +34969,376 @@
     },
     {
       "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
+      "class_path": "system.license.activate",
+      "data": {
+        "ai_invokable": false,
+        "category": "license",
+        "cron_expression": "",
+        "default_role": "admin",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "action": "query",
+            "depends_on": [],
+            "id": "validate_admin",
+            "params": {
+              "params": [
+                "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else '') | string | trim }}",
+                "{{ ((run.principal.role_id if (run.principal.role_id is defined and run.principal.role_id is not none and (run.principal.role_id | string | trim) != '') else (run.principal.role if (run.principal.role is defined and run.principal.role is not none) else '')) | string | trim) }}"
+              ],
+              "query": "WITH inp AS MATERIALIZED (\n    SELECT btrim($1::text) AS caller_pid, lower(btrim($2::text)) AS caller_role\n)\nSELECT\n    CASE WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN 1003 ELSE 0 END AS error_code,\n    CASE WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN '[1003] Forbidden: only admin principals can manage pack licenses.' ELSE '' END AS error_msg\nFROM inp;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "cases": [
+              {
+                "expression": "{{ (steps.validate_admin.output | length) == 0 or steps.validate_admin.output[0].error_code == 1003 }}",
+                "target": "fail_forbidden"
+              }
+            ],
+            "default": "call_activate",
+            "depends_on": [
+              "validate_admin"
+            ],
+            "flow": "break",
+            "id": "route_admin",
+            "mode": "distinct",
+            "type": "switch"
+          },
+          {
+            "depends_on": [
+              "route_admin"
+            ],
+            "error_code": 1003,
+            "error_message": "{{ steps.validate_admin.output[0].error_msg if ((steps.validate_admin.output | length) > 0) else '[1003] Forbidden.' }}",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "action": "license_activate",
+            "depends_on": [
+              "route_admin"
+            ],
+            "id": "call_activate",
+            "params": {
+              "actor_principal_id": "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else 'system') | string | trim }}",
+              "lease_token": "{{ (context.lease_token if (context.lease_token is defined and context.lease_token is not none) else '') | string | trim }}",
+              "license_key": "{{ (context.license_key if (context.license_key is defined and context.license_key is not none) else '') | string | trim }}",
+              "mode": "{{ (context.mode if (context.mode is defined and context.mode is not none) else '') | string | trim }}",
+              "pack_id": "{{ (context.pack_id if (context.pack_id is defined and context.pack_id is not none) else '') | string | trim }}"
+            },
+            "substrate": "workflow",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "call_activate"
+            ],
+            "id": "format_result",
+            "mapping": {
+              "customer": "{{ steps.call_activate.output.customer }}",
+              "entitlement": "{{ steps.call_activate.output.entitlement }}",
+              "license_id": "{{ steps.call_activate.output.license_id }}",
+              "mode": "{{ steps.call_activate.output.mode }}",
+              "pack_id": "{{ steps.call_activate.output.pack_id }}",
+              "state": "{{ steps.call_activate.output.state }}",
+              "status": "{{ steps.call_activate.output.status }}",
+              "tier": "{{ steps.call_activate.output.tier }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "activate",
+        "tags": [
+          "system",
+          "license",
+          "pack"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_system_license_activate"
+      },
+      "description": "Activate a commercial pack license using an explicit online license key or offline ML-DSA-87 FLK1 lease (admin only).",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {
+        "properties": {
+          "lease_token": {
+            "type": "string"
+          },
+          "license_key": {
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "online",
+              "offline"
+            ],
+            "type": "string"
+          },
+          "pack_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pack_id",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_system_license_activate",
+      "output_schema": {
+        "type": "object"
+      },
+      "owner_principal_id": "system",
+      "parent_class_path": "system.license",
+      "tier": "primitive",
+      "title": "Activate Pack License"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
+      "class_path": "system.license.refresh",
+      "data": {
+        "ai_invokable": false,
+        "category": "license",
+        "cron_expression": "17 3 * * *",
+        "default_role": "admin",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "action": "query",
+            "depends_on": [],
+            "id": "validate_admin",
+            "params": {
+              "params": [
+                "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else '') | string | trim }}",
+                "{{ ((run.principal.role_id if (run.principal.role_id is defined and run.principal.role_id is not none and (run.principal.role_id | string | trim) != '') else (run.principal.role if (run.principal.role is defined and run.principal.role is not none) else '')) | string | trim) }}"
+              ],
+              "query": "WITH inp AS MATERIALIZED (\n    SELECT btrim($1::text) AS caller_pid, lower(btrim($2::text)) AS caller_role\n)\nSELECT\n    CASE WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN 1003 ELSE 0 END AS error_code,\n    CASE WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN '[1003] Forbidden: only admin principals can manage pack licenses.' ELSE '' END AS error_msg\nFROM inp;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "cases": [
+              {
+                "expression": "{{ (steps.validate_admin.output | length) == 0 or steps.validate_admin.output[0].error_code == 1003 }}",
+                "target": "fail_forbidden"
+              }
+            ],
+            "default": "call_refresh",
+            "depends_on": [
+              "validate_admin"
+            ],
+            "flow": "break",
+            "id": "route_admin",
+            "mode": "distinct",
+            "type": "switch"
+          },
+          {
+            "depends_on": [
+              "route_admin"
+            ],
+            "error_code": 1003,
+            "error_message": "{{ steps.validate_admin.output[0].error_msg if ((steps.validate_admin.output | length) > 0) else '[1003] Forbidden.' }}",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "action": "license_refresh",
+            "depends_on": [
+              "route_admin"
+            ],
+            "id": "call_refresh",
+            "params": {
+              "actor_principal_id": "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else 'system') | string | trim }}",
+              "pack_id": "{{ (context.pack_id if (context.pack_id is defined and context.pack_id is not none) else '') | string | trim }}"
+            },
+            "substrate": "workflow",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "call_refresh"
+            ],
+            "id": "format_result",
+            "mapping": {
+              "checked": "{{ steps.call_refresh.output.checked }}",
+              "failed": "{{ steps.call_refresh.output.failed }}",
+              "network_calls": "{{ steps.call_refresh.output.network_calls }}",
+              "refreshed": "{{ steps.call_refresh.output.refreshed }}",
+              "results": "{{ steps.call_refresh.output.results }}",
+              "status": "{{ steps.call_refresh.output.status }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "refresh",
+        "tags": [
+          "system",
+          "license",
+          "pack"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_system_license_refresh"
+      },
+      "description": "Renew online-keyed commercial pack leases over SSRF-pinned HTTPS; performs zero outbound calls when none exist.",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {
+        "properties": {
+          "pack_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_system_license_refresh",
+      "output_schema": {
+        "type": "object"
+      },
+      "owner_principal_id": "system",
+      "parent_class_path": "system.license",
+      "tier": "primitive",
+      "title": "Refresh Pack Licenses"
+    },
+    {
+      "allowed_surfaces": [
+        "uds",
+        "http",
+        "edge"
+      ],
+      "class_path": "system.license.status",
+      "data": {
+        "ai_invokable": false,
+        "category": "license",
+        "cron_expression": "",
+        "default_role": "admin",
+        "event_channel": "",
+        "is_template": false,
+        "personality_override_json": {},
+        "render_mode": "standard",
+        "steps": [
+          {
+            "action": "query",
+            "depends_on": [],
+            "id": "validate_admin",
+            "params": {
+              "params": [
+                "{{ (run.principal.principal_id if (run.principal.principal_id is defined and run.principal.principal_id is not none) else '') | string | trim }}",
+                "{{ ((run.principal.role_id if (run.principal.role_id is defined and run.principal.role_id is not none and (run.principal.role_id | string | trim) != '') else (run.principal.role if (run.principal.role is defined and run.principal.role is not none) else '')) | string | trim) }}"
+              ],
+              "query": "WITH inp AS MATERIALIZED (\n    SELECT btrim($1::text) AS caller_pid, lower(btrim($2::text)) AS caller_role\n)\nSELECT\n    CASE WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN 1003 ELSE 0 END AS error_code,\n    CASE WHEN NOT (caller_role = 'admin' OR caller_pid = 'system') THEN '[1003] Forbidden: only admin principals can manage pack licenses.' ELSE '' END AS error_msg\nFROM inp;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
+            "cases": [
+              {
+                "expression": "{{ (steps.validate_admin.output | length) == 0 or steps.validate_admin.output[0].error_code == 1003 }}",
+                "target": "fail_forbidden"
+              }
+            ],
+            "default": "call_status",
+            "depends_on": [
+              "validate_admin"
+            ],
+            "flow": "break",
+            "id": "route_admin",
+            "mode": "distinct",
+            "type": "switch"
+          },
+          {
+            "depends_on": [
+              "route_admin"
+            ],
+            "error_code": 1003,
+            "error_message": "{{ steps.validate_admin.output[0].error_msg if ((steps.validate_admin.output | length) > 0) else '[1003] Forbidden.' }}",
+            "id": "fail_forbidden",
+            "type": "fail"
+          },
+          {
+            "action": "license_status",
+            "depends_on": [
+              "route_admin"
+            ],
+            "id": "call_status",
+            "params": {
+              "pack_id": "{{ (context.pack_id if (context.pack_id is defined and context.pack_id is not none) else '') | string | trim }}"
+            },
+            "substrate": "workflow",
+            "type": "service_dispatch"
+          },
+          {
+            "depends_on": [
+              "call_status"
+            ],
+            "id": "format_result",
+            "mapping": {
+              "instance_id": "{{ steps.call_status.output.instance_id }}",
+              "instance_id_error": "{{ steps.call_status.output.instance_id_error }}",
+              "licenses": "{{ steps.call_status.output.licenses }}",
+              "summary": "{{ steps.call_status.output.summary }}"
+            },
+            "output_key": "result",
+            "type": "transform"
+          }
+        ],
+        "tag": "status",
+        "tags": [
+          "system",
+          "license",
+          "pack"
+        ],
+        "tier": "primitive",
+        "workflow_id": "wf_system_license_status"
+      },
+      "description": "Inspect node instance_id and license entitlement state for installed commercial packs (admin only).",
+      "domain": "system",
+      "enabled": true,
+      "input_schema": {
+        "properties": {
+          "pack_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "is_locked": true,
+      "kind": "workflow",
+      "node_id": "wf_system_license_status",
+      "output_schema": {
+        "type": "object"
+      },
+      "owner_principal_id": "system",
+      "parent_class_path": "system.license",
+      "tier": "primitive",
+      "title": "License Status"
+    },
+    {
+      "allowed_surfaces": [
         "edge",
         "http",
         "uds"
@@ -35322,7 +35997,7 @@
                 "{{ steps.validate_export.output[0].domains }}",
                 "{{ steps.validate_export.output[0].include_settings }}"
               ],
-              "query": "WITH params AS MATERIALIZED (\n    SELECT\n        btrim($1::text) AS scope_mode,\n        $2::text[] AS domains,\n        ($3::boolean) AS include_settings,\n        (SELECT class_path FROM public.catalog_nodes WHERE kind = 'instance' LIMIT 1) AS inst_root\n),\nmanaged_nodes AS (\n    SELECT\n        c.class_path,\n        CASE\n            WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE'\n            ELSE c.parent_class_path\n        END AS parent_class_path,\n        c.node_id,\n        c.kind,\n        c.domain,\n        c.tier,\n        c.title,\n        c.description,\n        c.owner_principal_id,\n        CASE WHEN c.class_path = 'http.caddy' AND c.kind = 'worker' THEN false ELSE c.enabled END AS enabled,\n        c.is_locked,\n        CASE\n            WHEN c.kind = 'workflow' THEN to_jsonb(c.allowed_surfaces)\n            ELSE '[]'::jsonb\n        END AS allowed_surfaces,\n        c.input_schema,\n        c.output_schema,\n        CASE\n            WHEN c.kind = 'persona' THEN (c.data - 'npub' - 'npubs')\n            WHEN c.class_path = 'http.portal' AND c.kind = 'worker' THEN jsonb_set(c.data, '{public_host}', '\"localhost\"'::jsonb, true)\n            ELSE c.data\n        END AS data,\n        c.pack_seal,\n        COALESCE(array_length(string_to_array(c.class_path, '.'), 1), 1) AS path_depth,\n        CASE c.kind\n            WHEN 'domain' THEN 1\n            WHEN 'class' THEN 2\n            WHEN 'substrate' THEN 3\n            WHEN 'surface' THEN 4\n            WHEN 'portal' THEN 5\n            WHEN 'worker' THEN 6\n            ELSE 7\n        END AS kind_rank\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_managed_catalog_node(c.class_path, c.kind, c.tier, c.parent_class_path)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_settings AS (\n    SELECT\n        c.class_path,\n        CASE\n            WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE'\n            ELSE c.parent_class_path\n        END AS parent_class_path,\n        c.node_id,\n        c.kind,\n        c.domain,\n        c.tier,\n        c.title,\n        c.description,\n        c.owner_principal_id,\n        c.enabled,\n        c.is_locked,\n        c.input_schema,\n        c.output_schema,\n        c.pack_seal,\n        CASE\n            WHEN c.class_path IN (\n                'legislation.pipeline_enabled',\n                'legislation.fec_enabled',\n                'legislation.lda_enabled',\n                'news.pipeline_enabled',\n                'legislation.alert_enabled',\n                'news.digest_enabled',\n                'system.mode_auto_enabled',\n                'cognition.token_quota_enabled'\n            ) THEN jsonb_set(c.data, '{value}', 'false'::jsonb, true)\n            WHEN c.class_path = 'system.mode_override'\n                THEN jsonb_set(c.data, '{value}', '{\"mode\": null, \"expires_at\": null, \"set_by\": null, \"updated_at\": null}'::jsonb, true)\n            WHEN c.class_path = 'room.default_room'\n                THEN jsonb_set(c.data, '{value}', '\"sanctuary\"'::jsonb, true)\n            WHEN c.class_path = 'identity.auth_mode'\n                THEN jsonb_set(c.data, '{value}', '\"schnorr\"'::jsonb, true)\n            WHEN c.class_path = 'identity.active_auth_provider'\n                THEN jsonb_set(c.data, '{value}', '\"identity.provider.oidc_default\"'::jsonb, true)\n            WHEN c.class_path IN (\n                'legislation.cognitive_profile',\n                'legislation.digest_profile',\n                'news.cognitive_profile',\n                'room.orchestrator_workpool',\n                'sdlc.architect_profile',\n                'sdlc.developer_profile',\n                'sdlc.pm_profile',\n                'sdlc.tester_profile',\n                'tracker.triage_model_profile',\n                'web.digest_profile'\n            ) THEN jsonb_set(c.data, '{value}', '\"default\"'::jsonb, true)\n            ELSE c.data\n        END AS data\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE p.include_settings\n      AND public.fn_is_managed_setting_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_modes AS (\n    SELECT\n        c.class_path,\n        CASE WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE' ELSE c.parent_class_path END AS parent_class_path,\n        c.node_id, c.kind, c.domain, c.tier, c.title, c.description, c.owner_principal_id,\n        c.enabled, c.is_locked, c.input_schema, c.output_schema, c.data, c.pack_seal\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_managed_mode_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_workpools AS (\n    SELECT\n        c.class_path,\n        CASE WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE' ELSE c.parent_class_path END AS parent_class_path,\n        c.node_id, c.kind, c.domain, c.tier, c.title, c.description, c.owner_principal_id,\n        true AS enabled, c.is_locked, c.input_schema, c.output_schema, c.pack_seal,\n        jsonb_set(c.data, '{members}', '[\"default\"]'::jsonb, true) AS data\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_managed_workpool_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_engines AS (\n    SELECT\n        c.class_path,\n        CASE WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE' ELSE c.parent_class_path END AS parent_class_path,\n        c.node_id, c.kind, c.domain, c.tier, c.title, c.description, c.owner_principal_id,\n        c.enabled, c.is_locked, c.input_schema, c.output_schema, c.data, c.pack_seal\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_managed_engine_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_profiles AS (\n    SELECT\n        c.class_path,\n        CASE WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE' ELSE c.parent_class_path END AS parent_class_path,\n        c.node_id, c.kind, c.domain, c.tier, c.title, c.description, c.owner_principal_id,\n        c.enabled, c.is_locked, c.input_schema, c.output_schema, c.data, c.pack_seal\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_managed_profile_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_seed_skills AS (\n    SELECT\n        c.class_path,\n        CASE WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE' ELSE c.parent_class_path END AS parent_class_path,\n        c.node_id, c.kind, c.domain, c.tier, c.title, c.description, c.owner_principal_id,\n        c.enabled, c.is_locked, c.input_schema, c.output_schema, c.data, c.pack_seal\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_seed_only_skill_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_auth_providers AS (\n    SELECT\n        c.class_path,\n        CASE WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE' ELSE c.parent_class_path END AS parent_class_path,\n        c.node_id, c.kind, c.domain, c.tier, c.title, c.description, c.owner_principal_id,\n        true AS enabled, c.is_locked, c.input_schema, c.output_schema,\n        jsonb_build_object(\n            'provider_type', 'oidc',\n            'cnsa2_strict', true,\n            'issuer_url', '',\n            'client_id', '',\n            'client_secret_ref', '',\n            'redirect_base_url', '',\n            'scopes', 'openid profile email',\n            'groups_claim', 'groups',\n            'allowed_hosts', '[]'::jsonb,\n            'allowed_tenant_ids', '[]'::jsonb,\n            'allow_private_network', false,\n            'role_mapping', '{}'::jsonb,\n            'unmapped_role_policy', 'deny'\n        ) AS data,\n        c.pack_seal\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_seed_auth_provider_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nnodes_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', m.class_path, 'parent_class_path', m.parent_class_path, 'node_id', m.node_id,\n        'kind', m.kind, 'domain', m.domain, 'tier', m.tier, 'title', m.title, 'description', m.description,\n        'owner_principal_id', m.owner_principal_id, 'enabled', m.enabled, 'is_locked', m.is_locked,\n        'allowed_surfaces', m.allowed_surfaces, 'input_schema', m.input_schema, 'output_schema', m.output_schema, 'data', m.data\n    ) || CASE WHEN m.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', m.pack_seal) ELSE '{}'::jsonb END ORDER BY m.kind_rank ASC, m.path_depth ASC, m.class_path ASC), '[]'::jsonb) AS nodes_json\n    FROM managed_nodes m\n),\nsettings_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', s.class_path, 'parent_class_path', s.parent_class_path, 'node_id', s.node_id,\n        'kind', s.kind, 'domain', s.domain, 'tier', s.tier, 'title', s.title, 'description', s.description,\n        'owner_principal_id', s.owner_principal_id, 'enabled', s.enabled, 'is_locked', s.is_locked,\n        'input_schema', s.input_schema, 'output_schema', s.output_schema, 'data', s.data\n    ) || CASE WHEN s.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', s.pack_seal) ELSE '{}'::jsonb END ORDER BY s.class_path ASC), '[]'::jsonb) AS settings_json\n    FROM managed_settings s\n),\nmodes_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', md.class_path, 'parent_class_path', md.parent_class_path, 'node_id', md.node_id,\n        'kind', md.kind, 'domain', md.domain, 'tier', md.tier, 'title', md.title, 'description', md.description,\n        'owner_principal_id', md.owner_principal_id, 'enabled', md.enabled, 'is_locked', md.is_locked,\n        'input_schema', md.input_schema, 'output_schema', md.output_schema, 'data', md.data\n    ) || CASE WHEN md.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', md.pack_seal) ELSE '{}'::jsonb END ORDER BY md.class_path ASC), '[]'::jsonb) AS modes_json\n    FROM managed_modes md\n),\nworkpools_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', wp.class_path, 'parent_class_path', wp.parent_class_path, 'node_id', wp.node_id,\n        'kind', wp.kind, 'domain', wp.domain, 'tier', wp.tier, 'title', wp.title, 'description', wp.description,\n        'owner_principal_id', wp.owner_principal_id, 'enabled', wp.enabled, 'is_locked', wp.is_locked,\n        'input_schema', wp.input_schema, 'output_schema', wp.output_schema, 'data', wp.data\n    ) || CASE WHEN wp.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', wp.pack_seal) ELSE '{}'::jsonb END ORDER BY wp.class_path ASC), '[]'::jsonb) AS workpools_json\n    FROM managed_workpools wp\n),\nengines_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', eg.class_path, 'parent_class_path', eg.parent_class_path, 'node_id', eg.node_id,\n        'kind', eg.kind, 'domain', eg.domain, 'tier', eg.tier, 'title', eg.title, 'description', eg.description,\n        'owner_principal_id', eg.owner_principal_id, 'enabled', eg.enabled, 'is_locked', eg.is_locked,\n        'input_schema', eg.input_schema, 'output_schema', eg.output_schema, 'data', eg.data\n    ) || CASE WHEN eg.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', eg.pack_seal) ELSE '{}'::jsonb END ORDER BY eg.class_path ASC), '[]'::jsonb) AS engines_json\n    FROM managed_engines eg\n),\nprofiles_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', pr.class_path, 'parent_class_path', pr.parent_class_path, 'node_id', pr.node_id,\n        'kind', pr.kind, 'domain', pr.domain, 'tier', pr.tier, 'title', pr.title, 'description', pr.description,\n        'owner_principal_id', pr.owner_principal_id, 'enabled', pr.enabled, 'is_locked', pr.is_locked,\n        'input_schema', pr.input_schema, 'output_schema', pr.output_schema, 'data', pr.data\n    ) || CASE WHEN pr.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', pr.pack_seal) ELSE '{}'::jsonb END ORDER BY pr.class_path ASC), '[]'::jsonb) AS profiles_json\n    FROM managed_profiles pr\n),\nseed_skills_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', sk.class_path, 'parent_class_path', sk.parent_class_path, 'node_id', sk.node_id,\n        'kind', sk.kind, 'domain', sk.domain, 'tier', sk.tier, 'title', sk.title, 'description', sk.description,\n        'owner_principal_id', sk.owner_principal_id, 'enabled', sk.enabled, 'is_locked', sk.is_locked,\n        'input_schema', sk.input_schema, 'output_schema', sk.output_schema, 'data', sk.data\n    ) || CASE WHEN sk.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', sk.pack_seal) ELSE '{}'::jsonb END ORDER BY sk.class_path ASC), '[]'::jsonb) AS seed_skills_json\n    FROM managed_seed_skills sk\n),\nauth_providers_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', ap.class_path, 'parent_class_path', ap.parent_class_path, 'node_id', ap.node_id,\n        'kind', ap.kind, 'domain', ap.domain, 'tier', ap.tier, 'title', ap.title, 'description', ap.description,\n        'owner_principal_id', ap.owner_principal_id, 'enabled', ap.enabled, 'is_locked', ap.is_locked,\n        'input_schema', ap.input_schema, 'output_schema', ap.output_schema, 'data', ap.data\n    ) || CASE WHEN ap.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', ap.pack_seal) ELSE '{}'::jsonb END ORDER BY ap.class_path ASC), '[]'::jsonb) AS auth_providers_json\n    FROM managed_auth_providers ap\n),\nsealed_pack_ids AS (\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_nodes WHERE pack_seal IS NOT NULL\n    UNION\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_settings WHERE pack_seal IS NOT NULL\n    UNION\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_modes WHERE pack_seal IS NOT NULL\n    UNION\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_workpools WHERE pack_seal IS NOT NULL\n    UNION\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_engines WHERE pack_seal IS NOT NULL\n    UNION\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_profiles WHERE pack_seal IS NOT NULL\n    UNION\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_seed_skills WHERE pack_seal IS NOT NULL\n),\npack_manifests_agg AS (\n    SELECT\n        COALESCE(jsonb_object_agg(pi.pack_id, pi.manifest_json ORDER BY pi.pack_id), '{}'::jsonb) AS manifests_map,\n        COUNT(*)::int AS manifest_count,\n        (array_agg(pi.manifest_json ORDER BY pi.pack_id))[1] AS first_manifest\n    FROM public.pack_installs pi\n    JOIN sealed_pack_ids sp ON sp.pack_id = pi.pack_id\n)\nSELECT (\n    jsonb_build_object(\n        'bundle_version', '2.0',\n        'scope_mode', p.scope_mode,\n        'domains', to_jsonb(COALESCE(p.domains, '{}'::text[])),\n        'include_settings', p.include_settings,\n        'counts', jsonb_build_object(\n            'nodes', jsonb_array_length(na.nodes_json),\n            'settings', jsonb_array_length(sa.settings_json),\n            'modes', jsonb_array_length(ma.modes_json),\n            'workpools', jsonb_array_length(wa.workpools_json),\n            'engines', jsonb_array_length(ea.engines_json),\n            'profiles', jsonb_array_length(pa.profiles_json),\n            'seed_skills', jsonb_array_length(ska.seed_skills_json),\n            'auth_providers', jsonb_array_length(apa.auth_providers_json)\n        ),\n        'nodes', na.nodes_json,\n        'settings', sa.settings_json,\n        'modes', ma.modes_json,\n        'workpools', wa.workpools_json,\n        'engines', ea.engines_json,\n        'profiles', pa.profiles_json,\n        'seed_skills', ska.seed_skills_json,\n        'auth_providers', apa.auth_providers_json\n    )\n    || CASE\n        WHEN pm.manifest_count = 1 THEN jsonb_build_object('pack_manifest', pm.first_manifest, 'pack_manifests', pm.manifests_map)\n        WHEN pm.manifest_count > 1 THEN jsonb_build_object('pack_manifests', pm.manifests_map)\n        ELSE '{}'::jsonb\n    END\n) AS bundle\nFROM params p\nCROSS JOIN nodes_agg na\nCROSS JOIN settings_agg sa\nCROSS JOIN modes_agg ma\nCROSS JOIN workpools_agg wa\nCROSS JOIN engines_agg ea\nCROSS JOIN profiles_agg pa\nCROSS JOIN seed_skills_agg ska\nCROSS JOIN auth_providers_agg apa\nCROSS JOIN pack_manifests_agg pm;\n"
+              "query": "WITH params AS MATERIALIZED (\n    SELECT\n        btrim($1::text) AS scope_mode,\n        $2::text[] AS domains,\n        ($3::boolean) AS include_settings,\n        (SELECT class_path FROM public.catalog_nodes WHERE kind = 'instance' LIMIT 1) AS inst_root\n),\nmanaged_nodes AS (\n    SELECT\n        c.class_path,\n        CASE\n            WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE'\n            ELSE c.parent_class_path\n        END AS parent_class_path,\n        c.node_id,\n        c.kind,\n        c.domain,\n        c.tier,\n        c.title,\n        c.description,\n        c.owner_principal_id,\n        CASE WHEN c.class_path = 'http.caddy' AND c.kind = 'worker' THEN false ELSE c.enabled END AS enabled,\n        c.is_locked,\n        CASE\n            WHEN c.kind = 'workflow' THEN to_jsonb(c.allowed_surfaces)\n            ELSE '[]'::jsonb\n        END AS allowed_surfaces,\n        c.input_schema,\n        c.output_schema,\n        CASE\n            WHEN c.kind = 'persona' THEN (c.data - 'npub' - 'npubs')\n            WHEN c.class_path = 'http.portal' AND c.kind = 'worker' THEN jsonb_set(c.data, '{public_host}', '\"localhost\"'::jsonb, true)\n            ELSE c.data\n        END AS data,\n        c.pack_seal,\n        COALESCE(array_length(string_to_array(c.class_path, '.'), 1), 1) AS path_depth,\n        CASE c.kind\n            WHEN 'domain' THEN 1\n            WHEN 'class' THEN 2\n            WHEN 'substrate' THEN 3\n            WHEN 'surface' THEN 4\n            WHEN 'portal' THEN 5\n            WHEN 'worker' THEN 6\n            ELSE 7\n        END AS kind_rank\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_managed_catalog_node(c.class_path, c.kind, c.tier, c.parent_class_path)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_settings AS (\n    SELECT\n        c.class_path,\n        CASE\n            WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE'\n            ELSE c.parent_class_path\n        END AS parent_class_path,\n        c.node_id,\n        c.kind,\n        c.domain,\n        c.tier,\n        c.title,\n        c.description,\n        c.owner_principal_id,\n        c.enabled,\n        c.is_locked,\n        c.input_schema,\n        c.output_schema,\n        c.pack_seal,\n        CASE\n            WHEN c.class_path IN (\n                'legislation.pipeline_enabled',\n                'legislation.fec_enabled',\n                'legislation.lda_enabled',\n                'news.pipeline_enabled',\n                'legislation.alert_enabled',\n                'news.digest_enabled',\n                'system.mode_auto_enabled',\n                'cognition.token_quota_enabled'\n            ) THEN jsonb_set(c.data, '{value}', 'false'::jsonb, true)\n            WHEN c.class_path = 'system.mode_override'\n                THEN jsonb_set(c.data, '{value}', '{\"mode\": null, \"expires_at\": null, \"set_by\": null, \"updated_at\": null}'::jsonb, true)\n            WHEN c.class_path = 'room.default_room'\n                THEN jsonb_set(c.data, '{value}', '\"sanctuary\"'::jsonb, true)\n            WHEN c.class_path = 'identity.auth_mode'\n                THEN jsonb_set(c.data, '{value}', '\"schnorr\"'::jsonb, true)\n            WHEN c.class_path = 'identity.active_auth_provider'\n                THEN jsonb_set(c.data, '{value}', '\"identity.provider.oidc_default\"'::jsonb, true)\n            WHEN c.class_path IN (\n                'legislation.cognitive_profile',\n                'legislation.digest_profile',\n                'news.cognitive_profile',\n                'room.orchestrator_workpool',\n                'sdlc.architect_profile',\n                'sdlc.developer_profile',\n                'sdlc.pm_profile',\n                'sdlc.tester_profile',\n                'tracker.triage_model_profile',\n                'web.digest_profile'\n            ) THEN jsonb_set(c.data, '{value}', '\"default\"'::jsonb, true)\n            ELSE c.data\n        END AS data\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE p.include_settings\n      AND public.fn_is_managed_setting_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_modes AS (\n    SELECT\n        c.class_path,\n        CASE WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE' ELSE c.parent_class_path END AS parent_class_path,\n        c.node_id, c.kind, c.domain, c.tier, c.title, c.description, c.owner_principal_id,\n        c.enabled, c.is_locked, c.input_schema, c.output_schema, c.data, c.pack_seal\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_managed_mode_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_workpools AS (\n    SELECT\n        c.class_path,\n        CASE WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE' ELSE c.parent_class_path END AS parent_class_path,\n        c.node_id, c.kind, c.domain, c.tier, c.title, c.description, c.owner_principal_id,\n        true AS enabled, c.is_locked, c.input_schema, c.output_schema, c.pack_seal,\n        jsonb_set(c.data, '{members}', '[\"default\"]'::jsonb, true) AS data\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_managed_workpool_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_engines AS (\n    SELECT\n        c.class_path,\n        CASE WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE' ELSE c.parent_class_path END AS parent_class_path,\n        c.node_id, c.kind, c.domain, c.tier, c.title, c.description, c.owner_principal_id,\n        c.enabled, c.is_locked, c.input_schema, c.output_schema, c.data, c.pack_seal\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_managed_engine_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_profiles AS (\n    SELECT\n        c.class_path,\n        CASE WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE' ELSE c.parent_class_path END AS parent_class_path,\n        c.node_id, c.kind, c.domain, c.tier, c.title, c.description, c.owner_principal_id,\n        c.enabled, c.is_locked, c.input_schema, c.output_schema, c.data, c.pack_seal\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_managed_profile_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_seed_skills AS (\n    SELECT\n        c.class_path,\n        CASE WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE' ELSE c.parent_class_path END AS parent_class_path,\n        c.node_id, c.kind, c.domain, c.tier, c.title, c.description, c.owner_principal_id,\n        c.enabled, c.is_locked, c.input_schema, c.output_schema, c.data, c.pack_seal\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_seed_only_skill_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nmanaged_auth_providers AS (\n    SELECT\n        c.class_path,\n        CASE WHEN c.parent_class_path = p.inst_root THEN '$INSTANCE' ELSE c.parent_class_path END AS parent_class_path,\n        c.node_id, c.kind, c.domain, c.tier, c.title, c.description, c.owner_principal_id,\n        true AS enabled, c.is_locked, c.input_schema, c.output_schema,\n        jsonb_build_object(\n            'provider_type', 'oidc',\n            'cnsa2_strict', true,\n            'issuer_url', '',\n            'client_id', '',\n            'client_secret_ref', '',\n            'redirect_base_url', '',\n            'scopes', 'openid profile email',\n            'groups_claim', 'groups',\n            'allowed_hosts', '[]'::jsonb,\n            'allowed_tenant_ids', '[]'::jsonb,\n            'allow_private_network', false,\n            'role_mapping', '{}'::jsonb,\n            'unmapped_role_policy', 'deny'\n        ) AS data,\n        c.pack_seal\n    FROM public.catalog_nodes c\n    CROSS JOIN params p\n    WHERE public.fn_is_seed_auth_provider_node(c.class_path, c.kind)\n      AND (p.scope_mode = 'full_system' OR c.domain = ANY(p.domains))\n      AND c.pack_seal IS NULL\n      AND NOT public.fn_is_installed_pack_node(c.class_path, c.domain)\n),\nnodes_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', m.class_path, 'parent_class_path', m.parent_class_path, 'node_id', m.node_id,\n        'kind', m.kind, 'domain', m.domain, 'tier', m.tier, 'title', m.title, 'description', m.description,\n        'owner_principal_id', m.owner_principal_id, 'enabled', m.enabled, 'is_locked', m.is_locked,\n        'allowed_surfaces', m.allowed_surfaces, 'input_schema', m.input_schema, 'output_schema', m.output_schema, 'data', m.data\n    ) || CASE WHEN m.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', m.pack_seal) ELSE '{}'::jsonb END ORDER BY m.kind_rank ASC, m.path_depth ASC, m.class_path ASC), '[]'::jsonb) AS nodes_json\n    FROM managed_nodes m\n),\nsettings_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', s.class_path, 'parent_class_path', s.parent_class_path, 'node_id', s.node_id,\n        'kind', s.kind, 'domain', s.domain, 'tier', s.tier, 'title', s.title, 'description', s.description,\n        'owner_principal_id', s.owner_principal_id, 'enabled', s.enabled, 'is_locked', s.is_locked,\n        'input_schema', s.input_schema, 'output_schema', s.output_schema, 'data', s.data\n    ) || CASE WHEN s.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', s.pack_seal) ELSE '{}'::jsonb END ORDER BY s.class_path ASC), '[]'::jsonb) AS settings_json\n    FROM managed_settings s\n),\nmodes_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', md.class_path, 'parent_class_path', md.parent_class_path, 'node_id', md.node_id,\n        'kind', md.kind, 'domain', md.domain, 'tier', md.tier, 'title', md.title, 'description', md.description,\n        'owner_principal_id', md.owner_principal_id, 'enabled', md.enabled, 'is_locked', md.is_locked,\n        'input_schema', md.input_schema, 'output_schema', md.output_schema, 'data', md.data\n    ) || CASE WHEN md.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', md.pack_seal) ELSE '{}'::jsonb END ORDER BY md.class_path ASC), '[]'::jsonb) AS modes_json\n    FROM managed_modes md\n),\nworkpools_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', wp.class_path, 'parent_class_path', wp.parent_class_path, 'node_id', wp.node_id,\n        'kind', wp.kind, 'domain', wp.domain, 'tier', wp.tier, 'title', wp.title, 'description', wp.description,\n        'owner_principal_id', wp.owner_principal_id, 'enabled', wp.enabled, 'is_locked', wp.is_locked,\n        'input_schema', wp.input_schema, 'output_schema', wp.output_schema, 'data', wp.data\n    ) || CASE WHEN wp.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', wp.pack_seal) ELSE '{}'::jsonb END ORDER BY wp.class_path ASC), '[]'::jsonb) AS workpools_json\n    FROM managed_workpools wp\n),\nengines_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', eg.class_path, 'parent_class_path', eg.parent_class_path, 'node_id', eg.node_id,\n        'kind', eg.kind, 'domain', eg.domain, 'tier', eg.tier, 'title', eg.title, 'description', eg.description,\n        'owner_principal_id', eg.owner_principal_id, 'enabled', eg.enabled, 'is_locked', eg.is_locked,\n        'input_schema', eg.input_schema, 'output_schema', eg.output_schema, 'data', eg.data\n    ) || CASE WHEN eg.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', eg.pack_seal) ELSE '{}'::jsonb END ORDER BY eg.class_path ASC), '[]'::jsonb) AS engines_json\n    FROM managed_engines eg\n),\nprofiles_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', pr.class_path, 'parent_class_path', pr.parent_class_path, 'node_id', pr.node_id,\n        'kind', pr.kind, 'domain', pr.domain, 'tier', pr.tier, 'title', pr.title, 'description', pr.description,\n        'owner_principal_id', pr.owner_principal_id, 'enabled', pr.enabled, 'is_locked', pr.is_locked,\n        'input_schema', pr.input_schema, 'output_schema', pr.output_schema, 'data', pr.data\n    ) || CASE WHEN pr.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', pr.pack_seal) ELSE '{}'::jsonb END ORDER BY pr.class_path ASC), '[]'::jsonb) AS profiles_json\n    FROM managed_profiles pr\n),\nseed_skills_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', sk.class_path, 'parent_class_path', sk.parent_class_path, 'node_id', sk.node_id,\n        'kind', sk.kind, 'domain', sk.domain, 'tier', sk.tier, 'title', sk.title, 'description', sk.description,\n        'owner_principal_id', sk.owner_principal_id, 'enabled', sk.enabled, 'is_locked', sk.is_locked,\n        'input_schema', sk.input_schema, 'output_schema', sk.output_schema, 'data', sk.data\n    ) || CASE WHEN sk.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', sk.pack_seal) ELSE '{}'::jsonb END ORDER BY sk.class_path ASC), '[]'::jsonb) AS seed_skills_json\n    FROM managed_seed_skills sk\n),\nauth_providers_agg AS (\n    SELECT COALESCE(jsonb_agg(jsonb_build_object(\n        'class_path', ap.class_path, 'parent_class_path', ap.parent_class_path, 'node_id', ap.node_id,\n        'kind', ap.kind, 'domain', ap.domain, 'tier', ap.tier, 'title', ap.title, 'description', ap.description,\n        'owner_principal_id', ap.owner_principal_id, 'enabled', ap.enabled, 'is_locked', ap.is_locked,\n        'input_schema', ap.input_schema, 'output_schema', ap.output_schema, 'data', ap.data\n    ) || CASE WHEN ap.pack_seal IS NOT NULL THEN jsonb_build_object('pack_seal', ap.pack_seal) ELSE '{}'::jsonb END ORDER BY ap.class_path ASC), '[]'::jsonb) AS auth_providers_json\n    FROM managed_auth_providers ap\n),\nsealed_pack_ids AS (\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_nodes WHERE pack_seal IS NOT NULL\n    UNION\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_settings WHERE pack_seal IS NOT NULL\n    UNION\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_modes WHERE pack_seal IS NOT NULL\n    UNION\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_workpools WHERE pack_seal IS NOT NULL\n    UNION\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_engines WHERE pack_seal IS NOT NULL\n    UNION\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_profiles WHERE pack_seal IS NOT NULL\n    UNION\n    SELECT DISTINCT pack_seal->>'pack_id' AS pack_id FROM managed_seed_skills WHERE pack_seal IS NOT NULL\n),\npack_manifests_agg AS (\n    SELECT\n        COALESCE(jsonb_object_agg(pi.pack_id, pi.manifest_json ORDER BY pi.pack_id), '{}'::jsonb) AS manifests_map,\n        COUNT(*)::int AS manifest_count,\n        (array_agg(pi.manifest_json ORDER BY pi.pack_id))[1] AS first_manifest\n    FROM public.pack_installs pi\n    JOIN sealed_pack_ids sp ON sp.pack_id = pi.pack_id\n),\nui_assets_agg AS (\n    SELECT\n        COALESCE(jsonb_object_agg(a.filename, a.content ORDER BY a.filename), '{}'::jsonb) AS assets_map,\n        COUNT(*)::int AS asset_count\n    FROM public.pack_ui_assets a\n    CROSS JOIN params p\n    WHERE p.scope_mode = 'domains'\n      AND COALESCE(array_length(p.domains, 1), 0) = 1\n      AND NOT a.is_sealed\n      AND (a.domain = p.domains[1] OR a.pack_id = p.domains[1])\n      AND NOT EXISTS (SELECT 1 FROM public.pack_installs pi WHERE pi.pack_id = a.pack_id)\n)\nSELECT (\n    jsonb_build_object(\n        'bundle_version', '2.0',\n        'scope_mode', p.scope_mode,\n        'domains', to_jsonb(COALESCE(p.domains, '{}'::text[])),\n        'include_settings', p.include_settings,\n        'counts', jsonb_build_object(\n            'nodes', jsonb_array_length(na.nodes_json),\n            'settings', jsonb_array_length(sa.settings_json),\n            'modes', jsonb_array_length(ma.modes_json),\n            'workpools', jsonb_array_length(wa.workpools_json),\n            'engines', jsonb_array_length(ea.engines_json),\n            'profiles', jsonb_array_length(pa.profiles_json),\n            'seed_skills', jsonb_array_length(ska.seed_skills_json),\n            'auth_providers', jsonb_array_length(apa.auth_providers_json)\n        ) || CASE WHEN ua.asset_count > 0 THEN jsonb_build_object('ui_assets', ua.asset_count) ELSE '{}'::jsonb END,\n        'nodes', na.nodes_json,\n        'settings', sa.settings_json,\n        'modes', ma.modes_json,\n        'workpools', wa.workpools_json,\n        'engines', ea.engines_json,\n        'profiles', pa.profiles_json,\n        'seed_skills', ska.seed_skills_json,\n        'auth_providers', apa.auth_providers_json\n    )\n    || CASE\n        WHEN pm.manifest_count = 1 THEN jsonb_build_object('pack_manifest', pm.first_manifest, 'pack_manifests', pm.manifests_map)\n        WHEN pm.manifest_count > 1 THEN jsonb_build_object('pack_manifests', pm.manifests_map)\n        ELSE '{}'::jsonb\n    END\n    || CASE WHEN ua.asset_count > 0 THEN jsonb_build_object('ui_assets', ua.assets_map) ELSE '{}'::jsonb END\n) AS bundle\nFROM params p\nCROSS JOIN nodes_agg na\nCROSS JOIN settings_agg sa\nCROSS JOIN modes_agg ma\nCROSS JOIN workpools_agg wa\nCROSS JOIN engines_agg ea\nCROSS JOIN profiles_agg pa\nCROSS JOIN seed_skills_agg ska\nCROSS JOIN auth_providers_agg apa\nCROSS JOIN pack_manifests_agg pm\nCROSS JOIN ui_assets_agg ua;\n"
             },
             "substrate": "database",
             "type": "service_dispatch"
@@ -35584,7 +36259,7 @@
             "id": "query_installed_inventory",
             "params": {
               "params": [],
-              "query": "WITH core_doms AS MATERIALIZED (\n    SELECT ARRAY['cognition','database','docs','ekv','http','hypervisor','identity','inference','room','sdlc','system','tracker','web','workflow']::text[] AS domains\n),\nsealed_rows AS (\n    SELECT\n        pi.pack_id,\n        pi.pack_version,\n        pi.pack_seq,\n        pi.publisher_id,\n        pi.key_id,\n        pi.manifest_digest,\n        pi.extension_hooks,\n        pi.installed_at,\n        jsonb_array_length(pi.node_list)::int AS expected_node_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.pack_seal->>'pack_id' = pi.pack_id\n        ), 0) AS live_sealed_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), 0) AS live_owned_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.kind = 'setting' AND cn.pack_seal IS NULL\n              AND cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), 0) AS live_setting_count,\n        COALESCE((\n            SELECT jsonb_agg(DISTINCT cn.domain ORDER BY cn.domain)\n            FROM public.catalog_nodes cn\n            WHERE cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), '[]'::jsonb) AS domains\n    FROM public.pack_installs pi\n),\nsealed_domains AS (\n    SELECT DISTINCT cn.domain\n    FROM public.catalog_nodes cn\n    WHERE cn.pack_seal IS NOT NULL\n       OR EXISTS (\n           SELECT 1 FROM public.pack_installs pi\n           WHERE jsonb_exists(pi.node_list, cn.class_path)\n       )\n),\nunsealed_rows AS (\n    SELECT\n        cn.domain,\n        COUNT(*)::int AS node_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'workflow')::int AS workflow_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'setting')::int AS setting_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'ui_module')::int AS ui_module_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'entity')::int AS entity_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'worker')::int AS worker_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.data_records dr\n            WHERE dr.domain = cn.domain\n               OR dr.class_path IN (SELECT cn2.class_path FROM public.catalog_nodes cn2 WHERE cn2.domain = cn.domain)\n        ), 0) AS data_record_count\n    FROM public.catalog_nodes cn\n    CROSS JOIN core_doms cd\n    WHERE cn.domain <> ALL(cd.domains)\n      AND cn.domain NOT IN (SELECT domain FROM sealed_domains)\n    GROUP BY cn.domain\n)\nSELECT\n    COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n            'pack_id', sr.pack_id,\n            'pack_version', sr.pack_version,\n            'pack_seq', sr.pack_seq,\n            'publisher_id', sr.publisher_id,\n            'key_id', sr.key_id,\n            'manifest_digest', sr.manifest_digest,\n            'extension_hooks', sr.extension_hooks,\n            'installed_at', sr.installed_at,\n            'expected_node_count', sr.expected_node_count,\n            'live_sealed_count', sr.live_sealed_count,\n            'live_owned_count', sr.live_owned_count,\n            'live_setting_count', sr.live_setting_count,\n            'integrity_ok', (sr.live_owned_count = sr.expected_node_count),\n            'domains', sr.domains\n        ) ORDER BY sr.pack_id ASC) FROM sealed_rows sr\n    ), '[]'::jsonb) AS sealed_packs,\n    COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n            'domain', ur.domain,\n            'node_count', ur.node_count,\n            'workflow_count', ur.workflow_count,\n            'setting_count', ur.setting_count,\n            'ui_module_count', ur.ui_module_count,\n            'entity_count', ur.entity_count,\n            'worker_count', ur.worker_count,\n            'data_record_count', ur.data_record_count\n        ) ORDER BY ur.domain ASC) FROM unsealed_rows ur\n    ), '[]'::jsonb) AS unsealed_domains,\n    COALESCE((public.fn_resolve_setting('system.pack_registry_url'))->>'value', '') AS registry_url;"
+              "query": "WITH core_doms AS MATERIALIZED (\n    SELECT ARRAY['cognition','database','docs','ekv','http','hypervisor','identity','inference','room','sdlc','system','tracker','web','workflow']::text[] AS domains\n),\nsealed_rows AS (\n    SELECT\n        pi.pack_id,\n        pi.pack_version,\n        pi.pack_seq,\n        pi.publisher_id,\n        pi.key_id,\n        pi.manifest_digest,\n        pi.extension_hooks,\n        pi.installed_at,\n        COALESCE((pi.manifest_json->'licensing'->>'requires_license')::boolean, false) AS requires_license,\n        COALESCE(pi.manifest_json->'licensing'->>'license_server_url', '') AS license_server_url,\n        COALESCE(pi.manifest_json->'licensing'->'read_only_workflows', '[]'::jsonb) AS read_only_workflows,\n        jsonb_array_length(pi.node_list)::int AS expected_node_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.pack_seal->>'pack_id' = pi.pack_id\n        ), 0) AS live_sealed_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), 0) AS live_owned_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.catalog_nodes cn\n            WHERE cn.kind = 'setting' AND cn.pack_seal IS NULL\n              AND cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), 0) AS live_setting_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.pack_ui_assets a\n            WHERE a.pack_id = pi.pack_id\n        ), 0) AS ui_asset_count,\n        COALESCE((\n            SELECT jsonb_agg(DISTINCT cn.domain ORDER BY cn.domain)\n            FROM public.catalog_nodes cn\n            WHERE cn.class_path IN (SELECT jsonb_array_elements_text(pi.node_list))\n        ), '[]'::jsonb) AS domains\n    FROM public.pack_installs pi\n),\nsealed_domains AS (\n    SELECT DISTINCT cn.domain\n    FROM public.catalog_nodes cn\n    WHERE cn.pack_seal IS NOT NULL\n       OR EXISTS (\n           SELECT 1 FROM public.pack_installs pi\n           WHERE jsonb_exists(pi.node_list, cn.class_path)\n       )\n),\nunsealed_rows AS (\n    SELECT\n        cn.domain,\n        COUNT(*)::int AS node_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'workflow')::int AS workflow_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'setting')::int AS setting_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'ui_module')::int AS ui_module_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'entity')::int AS entity_count,\n        COUNT(*) FILTER (WHERE cn.kind = 'worker')::int AS worker_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.pack_ui_assets a\n            WHERE a.domain = cn.domain AND NOT a.is_sealed\n        ), 0) AS ui_asset_count,\n        COALESCE((\n            SELECT COUNT(*)::int FROM public.data_records dr\n            WHERE dr.domain = cn.domain\n               OR dr.class_path IN (SELECT cn2.class_path FROM public.catalog_nodes cn2 WHERE cn2.domain = cn.domain)\n        ), 0) AS data_record_count\n    FROM public.catalog_nodes cn\n    CROSS JOIN core_doms cd\n    WHERE cn.domain <> ALL(cd.domains)\n      AND cn.domain NOT IN (SELECT domain FROM sealed_domains)\n    GROUP BY cn.domain\n)\nSELECT\n    COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n            'pack_id', sr.pack_id,\n            'pack_version', sr.pack_version,\n            'pack_seq', sr.pack_seq,\n            'publisher_id', sr.publisher_id,\n            'key_id', sr.key_id,\n            'manifest_digest', sr.manifest_digest,\n            'extension_hooks', sr.extension_hooks,\n            'installed_at', sr.installed_at,\n            'requires_license', sr.requires_license,\n            'license_server_url', sr.license_server_url,\n            'read_only_workflows', sr.read_only_workflows,\n            'expected_node_count', sr.expected_node_count,\n            'live_sealed_count', sr.live_sealed_count,\n            'live_owned_count', sr.live_owned_count,\n            'live_setting_count', sr.live_setting_count,\n            'ui_asset_count', sr.ui_asset_count,\n            'integrity_ok', (sr.live_owned_count = sr.expected_node_count),\n            'domains', sr.domains\n        ) ORDER BY sr.pack_id ASC) FROM sealed_rows sr\n    ), '[]'::jsonb) AS sealed_packs,\n    COALESCE((\n        SELECT jsonb_agg(jsonb_build_object(\n            'domain', ur.domain,\n            'node_count', ur.node_count,\n            'workflow_count', ur.workflow_count,\n            'setting_count', ur.setting_count,\n            'ui_module_count', ur.ui_module_count,\n            'entity_count', ur.entity_count,\n            'worker_count', ur.worker_count,\n            'ui_asset_count', ur.ui_asset_count,\n            'data_record_count', ur.data_record_count\n        ) ORDER BY ur.domain ASC) FROM unsealed_rows ur\n    ), '[]'::jsonb) AS unsealed_domains,\n    COALESCE((public.fn_resolve_setting('system.pack_registry_url'))->>'value', '') AS registry_url;"
             },
             "substrate": "database",
             "type": "service_dispatch"
@@ -35998,6 +36673,7 @@
               "domain": "{{ steps.uninstall_call.output.domain }}",
               "removed_data_records": "{{ steps.uninstall_call.output.removed_data_records }}",
               "removed_nodes": "{{ steps.uninstall_call.output.removed_nodes }}",
+              "removed_ui_assets": "{{ steps.uninstall_call.output.removed_ui_assets }}",
               "running_workers": "{{ steps.uninstall_call.output.running_workers }}",
               "running_workers_notice": "{{ steps.uninstall_call.output.running_workers_notice }}",
               "status": "{{ steps.uninstall_call.output.status }}"
@@ -40054,7 +40730,7 @@
           "page": "data_explorer",
           "page_icon": "database",
           "page_label": "Data Explorer",
-          "page_order": 10,
+          "page_order": 20,
           "role": "primary",
           "section": "knowledge",
           "section_label": "Knowledge & Data",
@@ -40702,7 +41378,7 @@
           "page": "sdlc",
           "page_icon": "code",
           "page_label": "SDLC Studio",
-          "page_order": 40,
+          "page_order": 30,
           "role": "primary",
           "section": "automation",
           "section_label": "Automation",
@@ -40754,7 +41430,7 @@
           "page": "sdlc",
           "page_icon": "code",
           "page_label": "SDLC Studio",
-          "page_order": 40,
+          "page_order": 30,
           "role": "master",
           "section": "automation",
           "section_label": "Automation",
@@ -40803,7 +41479,7 @@
           "page": "class_explorer",
           "page_icon": "layers",
           "page_label": "Catalog Browser",
-          "page_order": 20,
+          "page_order": 10,
           "role": "primary",
           "section": "knowledge",
           "section_label": "Knowledge & Data",
@@ -40998,7 +41674,7 @@
           "layout": "single",
           "page": "packages",
           "page_icon": "package",
-          "page_label": "Packs & Backups",
+          "page_label": "Pack Manager",
           "page_order": 20,
           "role": "primary",
           "section": "administration",
@@ -41013,9 +41689,9 @@
           "edge",
           "http"
         ],
-        "title": "Package & Backup Manager"
+        "title": "Pack Manager"
       },
-      "description": "Package & Backup Manager",
+      "description": "Pack Manager",
       "domain": "system",
       "enabled": true,
       "input_schema": {},
@@ -41026,7 +41702,7 @@
       "owner_principal_id": "principal_operator",
       "parent_class_path": "system",
       "tier": "system",
-      "title": "Package & Backup Manager"
+      "title": "Pack Manager"
     },
     {
       "allowed_surfaces": [],
@@ -41048,7 +41724,7 @@
           "page": "reports",
           "page_icon": "bar-chart-2",
           "page_label": "Reports",
-          "page_order": 15,
+          "page_order": 30,
           "role": "primary",
           "section": "knowledge",
           "section_label": "Knowledge & Data",
@@ -41293,7 +41969,7 @@
           "page": "approvals",
           "page_icon": "shield-check",
           "page_label": "Approvals",
-          "page_order": 10,
+          "page_order": 40,
           "role": "primary",
           "section": "automation",
           "section_label": "Automation",
@@ -41342,7 +42018,7 @@
           "page": "workflows",
           "page_icon": "git-branch",
           "page_label": "Workflow Studio",
-          "page_order": 20,
+          "page_order": 10,
           "role": "primary",
           "section": "automation",
           "section_label": "Automation",
@@ -41391,7 +42067,7 @@
           "page": "workflows",
           "page_icon": "git-branch",
           "page_label": "Workflow Studio",
-          "page_order": 20,
+          "page_order": 10,
           "role": "master",
           "section": "automation",
           "section_label": "Automation",
@@ -41440,7 +42116,7 @@
           "page": "runs",
           "page_icon": "activity",
           "page_label": "Run History",
-          "page_order": 30,
+          "page_order": 20,
           "role": "primary",
           "section": "automation",
           "section_label": "Automation",
@@ -41489,7 +42165,7 @@
           "page": "workflows",
           "page_icon": "git-branch",
           "page_label": "Workflow Studio",
-          "page_order": 20,
+          "page_order": 10,
           "role": "detail",
           "section": "automation",
           "section_label": "Automation",

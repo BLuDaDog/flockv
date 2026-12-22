@@ -3,8 +3,8 @@
 // 100% Pure DOM + Pure createElementNS SVG charts (strict CSP, Light/Dark tokens, air-gap safe).
 // Zero innerHTML/outerHTML, zero inline handlers, zero native dialogs, zero external chart libraries.
 
-import { showPortalToast, unwrapClientOrThrow } from "../crypto_edge.js?v=1796500052";
-import { createSvgIcon } from "../svg_icons.js?v=1796500052";
+import { showPortalToast, unwrapClientOrThrow } from "../crypto_edge.js?v=1796500054";
+import { createSvgIcon } from "../svg_icons.js?v=1796500054";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 export const CHART_PALETTE = [

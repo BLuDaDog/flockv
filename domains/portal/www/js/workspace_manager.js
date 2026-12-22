@@ -4,8 +4,8 @@
 // - Floating Window Resize Persistence (never loses resized w/h on drag)
 // - Tracker ID #1 Fix (Wide Frame button preserved) & Tracker ID #3 Fix (DOM reparenting)
 
-import { escapeHtml, hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500052";
-import { uiPrompt } from "./ui_chrome.js?v=1796500052";
+import { escapeHtml, hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500054";
+import { uiPrompt } from "./ui_chrome.js?v=1796500054";
 
 export class EventBus {
   constructor() {

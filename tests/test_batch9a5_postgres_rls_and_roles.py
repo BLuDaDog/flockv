@@ -122,7 +122,7 @@ def test_b9a5_database_container_least_privilege_posture_and_rls() -> None:
         "       has_table_privilege('flock_app', 'public.catalog_nodes', 'TRUNCATE') AS app_trunc, "
         "       has_table_privilege('flock_app', 'public.pack_installs', 'INSERT') AS app_pi_ins, "
         "       has_table_privilege('flock_app', 'public.pack_installs', 'SELECT') AS app_pi_sel, "
-        "       has_function_privilege('flock_app', 'public.fn_package_import_sealed_pack(jsonb,jsonb,double precision)', 'EXECUTE') AS app_imp_seal, "
+        "       has_function_privilege('flock_app', 'public.fn_package_import_sealed_pack(jsonb,jsonb,double precision,jsonb)', 'EXECUTE') AS app_imp_seal, "
         "       has_function_privilege('flock_app', 'public.fn_package_uninstall_pack(text,text)', 'EXECUTE') AS app_uninst_seal;"
     )[0]
     assert pub_privs["pub_create"] is False

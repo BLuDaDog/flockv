@@ -8,16 +8,16 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "./crypto_edge.js?v=1796500052";
-import { EventBus } from "./workspace_manager.js?v=1796500052";
-import { EnterpriseShellManager } from "./enterprise_shell.js?v=1796500052";
-import { registerAllPortalModules } from "./module_registry.js?v=1796500052";
-import { createFlockBrandMarkSvg, createSvgIcon } from "./svg_icons.js?v=1796500052";
+} from "./crypto_edge.js?v=1796500054";
+import { EventBus } from "./workspace_manager.js?v=1796500054";
+import { EnterpriseShellManager } from "./enterprise_shell.js?v=1796500054";
+import { registerAllPortalModules } from "./module_registry.js?v=1796500054";
+import { createFlockBrandMarkSvg, createSvgIcon } from "./svg_icons.js?v=1796500054";
 import {
   renderProfileMenu,
   shouldShowSsoGatePairButton,
   handleProfileMenuKeydown
-} from "./profile_menu.js?v=1796500052";
+} from "./profile_menu.js?v=1796500054";
 import {
   uiAlert,
   uiConfirm,
@@ -25,17 +25,18 @@ import {
   extractExternalIdRows,
   buildExternalIdsPayload,
   renderProfileExternalIdsSlot
-} from "./ui_chrome.js?v=1796500052";
+} from "./ui_chrome.js?v=1796500054";
 import {
   initGlobalShellSearch,
   initRoomStreamWebSocket,
   refreshPendingApprovals
-} from "./modules/core_rooms_admin.js?v=1796500052";
-import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500052";
+} from "./modules/core_rooms_admin.js?v=1796500054";
+import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500054";
 import {
   initTrackerReportModal,
   openTrackerReportModal
-} from "./modules/tracker_board.js?v=1796500052";
+} from "./modules/tracker_board.js?v=1796500054";
+import { renderLicenseAlertBanner } from "./modules/package_manager_tabs.js?v=1796500054";
 
 const client = new EdgeClient();
 const bus = new EventBus();
@@ -1067,6 +1068,32 @@ if (typeof window !== "undefined") {
   });
 }
 
+async function refreshLicenseBanner() {
+  const bannerEl = document.getElementById("ent-license-banner");
+  if (!bannerEl) return;
+  if (client.role !== "admin") {
+    renderLicenseAlertBanner(bannerEl, null);
+    return;
+  }
+  try {
+    const resp = await client.call("system/license/status", {});
+    const out = unwrapClientOrThrow(client, resp) || null;
+    renderLicenseAlertBanner(bannerEl, out, openPackagesInstalledTab);
+  } catch (_) {
+    // Non-fatal during initial boot (e.g. older backend mid-upgrade)
+  }
+}
+
+function openPackagesInstalledTab() {
+  shell.navigateToPage("packages");
+  setTimeout(() => bus.emit("packages:open_tab", "installed"), 40);
+}
+
+bus.on("license:updated", (data) => {
+  const bannerEl = document.getElementById("ent-license-banner");
+  if (bannerEl) renderLicenseAlertBanner(bannerEl, data, openPackagesInstalledTab);
+});
+
 client._onSessionExpired = () => {
   handleSessionLost("Your SSO session expired. Please sign in again to continue.");
 };
@@ -1114,6 +1141,7 @@ async function boot() {
   }, 60000);
   initRoomStreamWebSocket(bus, client);
   refreshPendingApprovals(client, bus);
+  refreshLicenseBanner();
 }
 
 boot();

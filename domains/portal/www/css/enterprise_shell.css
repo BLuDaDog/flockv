@@ -659,6 +659,46 @@ html, body {
   background: var(--bg-main);
 }
 
+.ent-license-banner {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 16px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.35;
+  border-bottom: 1px solid var(--border);
+  z-index: 41;
+}
+
+.ent-license-banner.is-amber {
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
+  border-bottom-color: var(--status-warn-border);
+}
+
+.ent-license-banner.is-red {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+  border-bottom-color: var(--status-danger-border);
+}
+
+.ent-license-banner-msg {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.ent-license-banner-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .ent-page-hdr {
   flex-shrink: 0;
   display: flex;

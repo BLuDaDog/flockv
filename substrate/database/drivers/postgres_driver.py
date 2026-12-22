@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 from decimal import Decimal
+import hashlib
 import hmac
 import json
 import logging
@@ -518,7 +519,7 @@ class PostgresDriver(AbstractDatabaseDriver):
         if not isinstance(bundle, dict) or not isinstance(bundle.get("pack_manifest"), dict):
             raise SealedPackIntegrityError("[1005] Sealed pack bundle requires a valid 'pack_manifest' object.")
 
-        from sdk.pack_seal import extract_bundle_nodes, verify_sealed_bundle
+        from sdk.pack_seal import compute_ui_asset_digest, extract_bundle_nodes, ui_asset_content_type, verify_sealed_bundle
 
         manifest = bundle["pack_manifest"]
         pack_id = str(manifest.get("pack_id") or "").strip()
@@ -575,15 +576,29 @@ class PostgresDriver(AbstractDatabaseDriver):
             use_cache=False,
         )
 
+        verified_assets = ver.get("ui_assets") or {}
+        asset_digests = ver.get("asset_digests") or {}
+        pg_ui_assets: dict[str, dict[str, Any]] = {}
+        for fn, content in sorted(verified_assets.items()):
+            raw_b = content.encode("utf-8")
+            pg_ui_assets[fn] = {
+                "content": content,
+                "content_type": ui_asset_content_type(fn),
+                "sha512": str(asset_digests.get(fn) or compute_ui_asset_digest(fn, content)),
+                "sha256": hashlib.sha256(raw_b).hexdigest(),
+                "byte_size": len(raw_b),
+            }
+
         inst_pool = await self._ensure_pack_installer_pool()
         try:
             async with inst_pool.acquire() as conn:
                 async with conn.transaction():
                     rec = await conn.fetchrow(
-                        "SELECT public.fn_package_import_sealed_pack($1::jsonb, $2::jsonb, $3::double precision) AS result;",
+                        "SELECT public.fn_package_import_sealed_pack($1::jsonb, $2::jsonb, $3::double precision, $4::jsonb) AS result;",
                         json.dumps(ver["manifest_json"]),
                         json.dumps(ver["stamped_nodes"]),
                         time.time(),
+                        json.dumps(pg_ui_assets),
                     )
         except Exception as exc:
             self._raise_pack_sql_error(exc, "apply_verified_pack")

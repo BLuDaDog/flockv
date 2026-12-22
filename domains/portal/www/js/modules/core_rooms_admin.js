@@ -13,15 +13,15 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500052";
-import { createTreeNavigator } from "../tree_navigator.js?v=1796500052";
+} from "../crypto_edge.js?v=1796500054";
+import { createTreeNavigator } from "../tree_navigator.js?v=1796500054";
 import {
   attachFileDropZone,
   formatByteSize,
   readDroppedFile,
   saveStagedToRoom,
   showUploadToast
-} from "./file_drop_utils.js?v=1796500052";
+} from "./file_drop_utils.js?v=1796500054";
 import {
   clearArtifactCaches,
   fetchArtifact,
@@ -30,16 +30,16 @@ import {
   markArtifactDeleted,
   primeImageUrl,
   toRenderableMediaUrl
-} from "./artifact_cache.js?v=1796500052";
-import { formatTrackerTicketCardHtml } from "./tracker_board.js?v=1796500052";
-import { openUninstallDomainModal, renderInstalledTrustTab, renderRegistryTab } from "./package_manager_tabs.js?v=1796500052";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500052";
+} from "./artifact_cache.js?v=1796500054";
+import { formatTrackerTicketCardHtml } from "./tracker_board.js?v=1796500054";
+import { openLicenseActivateModal, openUninstallDomainModal, renderInstalledTrustTab, renderRegistryTab } from "./package_manager_tabs.js?v=1796500054";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500054";
 import {
   renderChatMarkdownToFragment,
   uiConfirm,
   uiPrompt,
   uiToast
-} from "../ui_chrome.js?v=1796500052";
+} from "../ui_chrome.js?v=1796500054";
 
 const _seenWsMessageIds = new Set();
 
@@ -3991,7 +3991,7 @@ export function createUiControlPanelModule({ client, bus }) {
 
 // ui.system.class_explorer now lives in ./class_explorer.js (Graph & LCA Navigator + virtual-schema query builder).
 // Re-exported here so existing imports of createClassExplorerModule from core_rooms_admin.js keep working.
-export { createClassExplorerModule } from "./class_explorer.js?v=1796500052";
+export { createClassExplorerModule } from "./class_explorer.js?v=1796500054";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 6. ui.system.package_manager (Admin Package v2 Exporter & Scoped Sync Manager)
@@ -4014,41 +4014,57 @@ export function formatPackageImportSummary(out, importMode, isDryRun) {
     if (isDryRun) {
       const toUpsert = c.to_upsert ?? 0;
       const toPrune = c.to_prune ?? 0;
+      const uiAssetsList = Array.isArray(out.ui_assets_to_upsert) ? out.ui_assets_to_upsert : [];
+      const uiCnt = Number.isFinite(Number(c.ui_assets)) ? Number(c.ui_assets) : uiAssetsList.length;
+      const uiStatusSuffix = uiCnt > 0 ? `, +${uiCnt} UI asset${uiCnt === 1 ? "" : "s"}` : "";
+      const uiPreviewLine = uiCnt > 0 ? `\nUI Assets: ${uiCnt} (${fmtList(uiAssetsList)})` : "";
       return {
-        statusText: `🔍 Dry-Run (Sealed Pack ${meta}): ~${toUpsert} node${toUpsert === 1 ? "" : "s"} to upsert, -${toPrune} prune (${blocked} blocked).`,
+        statusText: `🔍 Dry-Run (Sealed Pack ${meta}): ~${toUpsert} node${toUpsert === 1 ? "" : "s"} to upsert, -${toPrune} prune (${blocked} blocked)${uiStatusSuffix}.`,
         previewText:
           `[DRY RUN Sealed Pack | ${meta}]\n` +
-          `Upsert: ${toUpsert} | Prune: ${toPrune} | Blocked: ${blocked}\n` +
+          `Upsert: ${toUpsert} | Prune: ${toPrune} | Blocked: ${blocked}` +
+          (uiCnt > 0 ? ` | UI Assets: ${uiCnt}` : "") + `\n` +
           `Nodes: ${fmtList(out.nodes_to_upsert)}\n` +
           `Prune: ${fmtList(out.nodes_to_prune)}` +
+          uiPreviewLine +
           (blocked > 0 ? `\nBLOCKED PRUNES: ${fmtList(out.blocked_prunes)}` : "")
       };
     }
     const upserted = c.upserted ?? 0;
     const pruned = c.pruned ?? 0;
+    const uiApplied = Number(c.ui_assets || 0);
+    const uiAppliedSuffix = uiApplied > 0 ? `, ${uiApplied} UI asset${uiApplied === 1 ? "" : "s"} synced` : "";
     return {
-      statusText: `✅ Applied Sealed Pack (${meta}): ${upserted} node${upserted === 1 ? "" : "s"} upserted, -${pruned} pruned (${blocked} blocked).`,
+      statusText: `✅ Applied Sealed Pack (${meta}): ${upserted} node${upserted === 1 ? "" : "s"} upserted, -${pruned} pruned (${blocked} blocked)${uiAppliedSuffix}.`,
       previewText: ""
     };
   }
   const mode = String((out && out.import_mode) || importMode || "");
   if (isDryRun) {
     const blocked = c.blocked_prunes ?? 0;
+    const uiAssetsList = Array.isArray(out?.ui_assets_to_upsert) ? out.ui_assets_to_upsert : [];
+    const uiCnt = Number.isFinite(Number(c.ui_assets)) ? Number(c.ui_assets) : uiAssetsList.length;
+    const uiStatusSuffix = uiCnt > 0 ? `, +${uiCnt} UI asset${uiCnt === 1 ? "" : "s"}` : "";
+    const uiPreviewLine = uiCnt > 0 ? `\nUI Assets: ${uiCnt} (${fmtList(uiAssetsList)})` : "";
     return {
-      statusText: `🔍 Dry-Run (${mode}): +${c.to_insert ?? 0} insert, ~${c.to_update ?? 0} update, ${c.to_seed_settings ?? 0} seed / ${c.to_keep_settings ?? 0} keep settings, -${c.to_prune ?? 0} prune (${blocked} blocked).`,
+      statusText: `🔍 Dry-Run (${mode}): +${c.to_insert ?? 0} insert, ~${c.to_update ?? 0} update, ${c.to_seed_settings ?? 0} seed / ${c.to_keep_settings ?? 0} keep settings, -${c.to_prune ?? 0} prune (${blocked} blocked)${uiStatusSuffix}.`,
       previewText:
         `[DRY RUN ${mode} | ${out?.scope_mode || ""}] ` +
         `+Insert: ${c.to_insert ?? 0} | ~Update: ${c.to_update ?? 0} | ` +
         `Seed Settings: ${c.to_seed_settings ?? 0} | Keep Settings: ${c.to_keep_settings ?? 0} | ` +
-        `-Prune: ${c.to_prune ?? 0} | Blocked: ${blocked}\n` +
+        `-Prune: ${c.to_prune ?? 0} | Blocked: ${blocked}` +
+        (uiCnt > 0 ? ` | UI Assets: ${uiCnt}` : "") + `\n` +
         `Insert: ${fmtList(out?.to_insert)}\n` +
         `Update: ${fmtList(out?.to_update)}\n` +
         `Prune: ${fmtList(out?.to_prune)}` +
+        uiPreviewLine +
         (blocked > 0 ? `\nBLOCKED PRUNES: ${fmtList(out?.blocked_prunes)}` : "")
     };
   }
+  const uiApplied = Number(c.ui_assets || 0);
+  const uiAppliedSuffix = uiApplied > 0 ? `, ${uiApplied} UI asset${uiApplied === 1 ? "" : "s"} synced` : "";
   return {
-    statusText: `✅ Applied (${mode}): +${c.inserted ?? 0} inserted, ~${c.updated ?? 0} updated, ${c.seeded_settings ?? 0} settings seeded (${c.kept_settings ?? 0} existing kept), -${c.pruned ?? 0} pruned.`,
+    statusText: `✅ Applied (${mode}): +${c.inserted ?? 0} inserted, ~${c.updated ?? 0} updated, ${c.seeded_settings ?? 0} settings seeded (${c.kept_settings ?? 0} existing kept), -${c.pruned ?? 0} pruned${uiAppliedSuffix}.`,
     previewText: ""
   };
 }
@@ -4079,6 +4095,9 @@ export function createPackageManagerModule({ client, bus }) {
   let installedData = null;
   let installedLoading = false;
   let installedError = "";
+  let licenseStatusData = null;
+  let licenseLoading = false;
+  let offOpenTab = null;
 
   // Registry tab state
   let registryData = null;
@@ -4136,6 +4155,14 @@ export function createPackageManagerModule({ client, bus }) {
     const packManifest = (b.pack_manifest && typeof b.pack_manifest === "object" && !Array.isArray(b.pack_manifest))
       ? b.pack_manifest
       : null;
+    const rawAssets = (b.ui_assets && typeof b.ui_assets === "object" && !Array.isArray(b.ui_assets))
+      ? b.ui_assets
+      : {};
+    const uiAssets = {};
+    for (const [k, v] of Object.entries(rawAssets)) {
+      if (typeof v === "string") uiAssets[k] = v;
+    }
+    const uiAssetCount = Object.keys(uiAssets).length;
     return {
       bundle_version: "2.0",
       pack_manifest: packManifest,
@@ -4148,13 +4175,15 @@ export function createPackageManagerModule({ client, bus }) {
         settings: settings.length,
         engines: engines.length,
         profiles: profiles.length,
-        seed_skills: seed_skills.length
+        seed_skills: seed_skills.length,
+        ui_assets: uiAssetCount
       },
       nodes: b.nodes,
       settings,
       engines,
       profiles,
-      seed_skills
+      seed_skills,
+      ui_assets: uiAssets
     };
   }
 
@@ -4406,18 +4435,68 @@ export function createPackageManagerModule({ client, bus }) {
     refreshLiveCatalog();
   }
 
+  async function handleRefreshLicenses() {
+    if (licenseLoading) return;
+    licenseLoading = true;
+    renderInstalledTabHost();
+    try {
+      const resp = await client.call("system/license/refresh", {});
+      const out = unwrapClientOrThrow(client, resp) || {};
+      if (out.status === "noop") {
+        showPortalToast("No online-keyed licensed packs to refresh (0 outbound calls).");
+      } else if (Number(out.failed || 0) > 0) {
+        showPortalToast(`Refreshed ${out.refreshed ?? 0}, ${out.failed} failed (existing leases preserved).`, true);
+      } else {
+        showPortalToast(`Refreshed ${out.refreshed ?? 0} pack license${Number(out.refreshed) === 1 ? "" : "s"}.`);
+      }
+      await loadInstalledTrust();
+    } catch (err) {
+      showPortalToast(err?.message || "Failed refreshing pack licenses.", true);
+    } finally {
+      licenseLoading = false;
+      renderInstalledTabHost();
+    }
+  }
+
+  async function handleActivateLicense(pk, licInfo) {
+    const packId = String(pk?.pack_id || "").trim();
+    if (!packId) return;
+    const serverUrl = String(pk?.license_server_url || licInfo?.license_server_url || "").trim();
+    const res = await openLicenseActivateModal({
+      packId,
+      packVersion: String(pk?.pack_version || licInfo?.pack_version || ""),
+      publisherId: String(pk?.publisher_id || licInfo?.publisher_id || ""),
+      licenseServerUrl: serverUrl,
+      instanceId: String(licenseStatusData?.instance_id || ""),
+      currentState: String(licInfo?.state || "missing"),
+      handleSubmit: async (payload) => {
+        const resp = await client.call("system/license/activate", payload);
+        return unwrapClientOrThrow(client, resp);
+      },
+    });
+    if (res && res.submitted) {
+      showPortalToast(`Activated license for ${packId}.`);
+      await loadInstalledTrust();
+    }
+  }
+
   function renderInstalledTabHost() {
     const host = container?.querySelector("#pkg-tab-installed");
     if (!host) return;
     renderInstalledTrustTab(host, {
       data: installedData,
+      licenseStatus: licenseStatusData,
+      licenseLoading,
       loading: installedLoading,
       error: installedError,
       onRefresh: () => loadInstalledTrust(),
       onUninstallPack: (pk) => handleUninstallPack(pk),
       onUninstallDomain: (dom) => handleUninstallDomain(dom),
       onQuickExportDomain: (dom) => handleQuickExportDomain(dom),
-      onCopyCommand: (cmd, label) => copyCliCommand(cmd, label)
+      onCopyCommand: (cmd, label) => copyCliCommand(cmd, label),
+      handleRefreshLicenses: () => handleRefreshLicenses(),
+      handleActivateLicense: (pk, licInfo) => handleActivateLicense(pk, licInfo),
+      handleCopyInstanceId: (id) => copyCliCommand(id, "Node Instance ID"),
     });
   }
 
@@ -4428,8 +4507,17 @@ export function createPackageManagerModule({ client, bus }) {
     renderHeaderStatus();
     renderInstalledTabHost();
     try {
-      const resp = await client.call("system/package/list_installed", {});
-      installedData = unwrapClientOrThrow(client, resp) || {};
+      const [instRes, licRes] = await Promise.all([
+        client.call("system/package/list_installed", {}),
+        client.call("system/license/status", {}).catch(() => null),
+      ]);
+      installedData = unwrapClientOrThrow(client, instRes) || {};
+      if (licRes) {
+        try {
+          licenseStatusData = unwrapClientOrThrow(client, licRes) || null;
+          bus?.emit("license:updated", licenseStatusData);
+        } catch (_) {}
+      }
     } catch (err) {
       installedError = err?.message || "Failed loading installed packs and trust store.";
       showPortalToast(installedError, true);
@@ -4540,7 +4628,11 @@ export function createPackageManagerModule({ client, bus }) {
     if (!sourceBundle) return null;
     const nodes = (sourceBundle.nodes || []).filter(n => keysSet.has(`node:${n.class_path}`));
     const settings = (sourceBundle.settings || []).filter(s => keysSet.has(`setting:${s.class_path}`));
-    return {
+    const uiAssets = (sourceBundle.ui_assets && typeof sourceBundle.ui_assets === "object" && !Array.isArray(sourceBundle.ui_assets))
+      ? sourceBundle.ui_assets
+      : {};
+    const uiAssetCount = Object.keys(uiAssets).length;
+    const out = {
       bundle_version: "2.0",
       scope_mode: sourceBundle.scope_mode,
       domains: Array.isArray(sourceBundle.domains) ? sourceBundle.domains : [],
@@ -4549,6 +4641,11 @@ export function createPackageManagerModule({ client, bus }) {
       nodes,
       settings
     };
+    if (uiAssetCount > 0) {
+      out.ui_assets = uiAssets;
+      out.counts.ui_assets = uiAssetCount;
+    }
+    return out;
   }
 
   function renderDryRunPreviewBox() {
@@ -4886,7 +4983,7 @@ export function createPackageManagerModule({ client, bus }) {
     const wsTitle = _pEl("div");
     wsTitle.style.cssText = "font-size:0.88rem;font-weight:700;display:flex;align-items:center;gap:6px;";
     wsTitle.appendChild(createSvgIcon("package", { size: 15 }));
-    wsTitle.appendChild(document.createTextNode("Package & Sync Manager (v2)"));
+    wsTitle.appendChild(document.createTextNode("Pack Manager"));
     const wsSub = _pEl("div");
     wsSub.style.cssText = "font-size:0.72rem;color:var(--muted);";
     wsSub.appendChild(document.createTextNode("Schema-complete deterministic bundles, installed sealed packs, read-only publisher trust, and static HTTPS registry."));
@@ -5286,10 +5383,22 @@ export function createPackageManagerModule({ client, bus }) {
     mount(el) {
       container = el;
       renderShell();
+      if (bus?.on) {
+        offOpenTab = bus.on("packages:open_tab", (tabId) => {
+          if (tabId === "installed" || tabId === "registry" || tabId === "bundles") {
+            switchTab(tabId);
+          }
+        });
+      }
       refreshLiveCatalog();
     },
     unmount() {
+      if (typeof offOpenTab === "function") {
+        offOpenTab();
+        offOpenTab = null;
+      }
       document.getElementById("pkg-personal-art-modal")?.remove();
+      document.getElementById("pkg-license-activate-backdrop")?.remove();
       exportTree = null;
       importTree = null;
       container = null;

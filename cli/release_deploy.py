@@ -62,6 +62,8 @@ EXCLUDED_INIT_TABLES = [
     "public.legislation_salary_schedule",
     "public.token_usage_ledger",
     "public.pack_installs",
+    "public.pack_ui_assets",
+    "public.pack_licenses",
 ]
 
 CORE_DOMAINS: tuple[str, ...] = (
@@ -865,6 +867,12 @@ def make_schema_ddl_idempotent(raw_ddl: str) -> str:
 
     text = re.sub(r"(?m)^CREATE VIEW ", "CREATE OR REPLACE VIEW ", text)
     text = re.sub(r"(?m)^CREATE FUNCTION ", "CREATE OR REPLACE FUNCTION ", text)
+    text = re.sub(
+        r"(?m)^CREATE OR REPLACE FUNCTION public\.fn_package_import_sealed_pack\(",
+        "DROP FUNCTION IF EXISTS public.fn_package_import_sealed_pack(jsonb, jsonb, double precision);\nCREATE OR REPLACE FUNCTION public.fn_package_import_sealed_pack(",
+        text,
+        count=1,
+    )
     text = re.sub(r"(?m)^CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", text)
     text = re.sub(
         r"(?ms)^CREATE TABLE IF NOT EXISTS public\.messages \(.*?\);\n",
@@ -1308,6 +1316,7 @@ def _apply_s3_pre_sync_infra(instance: str, host_root: str, probe_ipc_dir: str, 
         ensure_ekv_sovereign_secret,
         ensure_gateway_secrets,
         ensure_inbound_secret_file,
+        ensure_instance_id_secret,
         ensure_oidc_signing_key_secret,
         ensure_pack_ipc_token_secret,
         ensure_pack_publishers_secret,
@@ -1333,6 +1342,7 @@ def _apply_s3_pre_sync_infra(instance: str, host_root: str, probe_ipc_dir: str, 
     _, rt_vals = ensure_postgres_runtime_secret(CONTAINER_ROOT)
     ensure_pack_ipc_token_secret(CONTAINER_ROOT)
     ensure_oidc_signing_key_secret(CONTAINER_ROOT)
+    ensure_instance_id_secret(CONTAINER_ROOT)
     ensure_ekv_sovereign_secret(CONTAINER_ROOT)
     ensure_inbound_secret_file(CONTAINER_ROOT)
     ensure_pack_publishers_secret(CONTAINER_ROOT)

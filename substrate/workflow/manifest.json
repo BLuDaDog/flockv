@@ -53,6 +53,11 @@
         "mode": "ro"
       },
       {
+        "source": "${ROOT}/secrets/instance_id",
+        "target": "/run/secrets/instance_id",
+        "mode": "ro"
+      },
+      {
         "source": "${ROOT}/secrets/gateways",
         "target": "/run/secrets/gateways",
         "mode": "rw"
@@ -62,7 +67,8 @@
       "FLOCK_STATE_URL": "redis://${FLOCK_INSTANCE}_ekv:6379/0",
       "FLOCK_EKV_SOVEREIGN_FILE": "/run/secrets/ekv_sovereign.env",
       "FLOCK_PACK_IPC_TOKEN_FILE": "/run/secrets/pack_ipc_token.env",
-      "FLOCK_OIDC_SIGNING_KEY_FILE": "/run/secrets/oidc_signing_key.der"
+      "FLOCK_OIDC_SIGNING_KEY_FILE": "/run/secrets/oidc_signing_key.der",
+      "FLOCK_INSTANCE_ID_FILE": "/run/secrets/instance_id"
     }
   }
 }

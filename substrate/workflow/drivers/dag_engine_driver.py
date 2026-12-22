@@ -54,13 +54,23 @@ from sdk.pack_seal import (
     BUNDLE_NODE_SECTIONS,
     CORE_DENIED_DOMAINS,
     FLOCK_CORE_VERSION,
+    _PACK_ID_RE,
+    _UI_ASSET_FILENAME_RE,
     clear_manifest_verify_cache,
     compute_node_digest,
+    compute_ui_asset_digest,
+    decrypt_license_key,
+    encrypt_license_key,
     enforce_publisher_scope,
+    evaluate_lease_entitlement,
     extract_bundle_nodes,
     inspect_publisher_trust_store,
     matches_extension_hook,
+    resolve_instance_id,
     resolve_pack_ipc_token,
+    validate_manifest_licensing,
+    validate_ui_assets,
+    verify_license_lease,
     verify_manifest_signature,
     verify_sealed_bundle,
 )
@@ -73,12 +83,15 @@ from substrate.workflow.drivers.cron_eval import CronExpressionError, cron_match
 from substrate.workflow.drivers.fs_search import search_files as sandboxed_search_files
 from substrate.workflow.drivers.http_client import (
     EndpointContractError,
+    _resolve_pinned_entries,
+    _validate_public_host_literal_and_shape,
     execute_outbound_http_request,
     resolve_inbound_secret_value,
     resolve_secret_value,
     validate_inbound_endpoint_contract,
 )
 from substrate.workflow.drivers.public_web_fetch import (
+    PinnedPublicResolver,
     PublicFetchError,
     fetch_public_json_https,
     fetch_public_url,
@@ -554,7 +567,7 @@ class _FlockSandboxedNativeEnvironment(_JinjaSandboxedEnvironment, _JinjaNativeE
 
 
 _SENSITIVE_AUDIT_KEY_RE = re.compile(
-    r"(?:^|_)(?:pin|password|passwd|secret|token|api_key|apikey|authorization|cookie|set_cookie|nsec|private_key|credential|credentials|auth_header|endpoint_secret|pairing_pin|pairing_code|resolution_secret|signing_key|sig|invite_url|invite_link|invite_token)$",
+    r"(?:^|_)(?:pin|password|passwd|secret|token|api_key|apikey|authorization|cookie|set_cookie|nsec|private_key|credential|credentials|auth_header|endpoint_secret|pairing_pin|pairing_code|resolution_secret|signing_key|sig|invite_url|invite_link|invite_token|license_key|license_key_enc)$",
     re.IGNORECASE,
 )
 _SENSITIVE_AUDIT_VALUE_RE = re.compile(
@@ -615,6 +628,8 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
         self._bg_mode_tasks: set[asyncio.Task[Any]] = set()
         self._bg_sched_tasks: set[asyncio.Task[Any]] = set()
         self._cached_instance_root: Optional[str] = None
+        self._license_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._license_http_fetcher: Any = None
         self.oidc_auth = OidcAuthEngine(self)
 
     # ── Context Resolution & Interpolation ─────────────────────────
@@ -2007,6 +2022,22 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                 for c in effective_caps
             )
 
+        if target_substrate == "workflow" and action_name in ("license_status", "license_activate", "license_refresh"):
+            if is_direct_tool_call:
+                return False
+            expected_lic_wf = {
+                "license_status": "system.license.status",
+                "license_activate": "system.license.activate",
+                "license_refresh": "system.license.refresh",
+            }[action_name]
+            if str(workflow_class_path or "").strip() != expected_lic_wf:
+                return False
+            return any(
+                isinstance(c, str)
+                and c in ("*", "all", "substrate:*", "substrate.*", "substrate.workflow.*", "substrate:workflow:*", "workflow.*", "workflow:*", "dispatch:workflow:trigger:*")
+                for c in effective_caps
+            )
+
         is_db_read = False
         is_db_write = False
         if target_substrate == "database":
@@ -3378,6 +3409,9 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                     "oidc_list_invites": "List OIDC invites without tokens or hashes (T1-gated to identity.invite.list).",
                     "oidc_revoke_invite": "Atomically revoke a pending OIDC invite (T1-gated to identity.invite.revoke).",
                     "uninstall_package_domain": "Atomically uninstall an unsealed non-Core domain via fn_package_uninstall_domain (T1-gated to system.package.uninstall_domain).",
+                    "license_status": "Inspect node instance_id and commercial pack license states (T1-gated to system.license.status).",
+                    "license_activate": "Activate a commercial pack license online or offline (T1-gated to system.license.activate).",
+                    "license_refresh": "Renew online-keyed commercial pack leases over SSRF-pinned HTTPS (T1-gated to system.license.refresh).",
                 },
                 "primitives": categorized_primitives,
                 "template_helpers": list(TEMPLATE_HELPERS_SCHEMA.keys()),
@@ -4438,6 +4472,7 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
         if wf_cp:
             seal_ctx = await self._verify_runtime_pack_seal(wf_cp, actor_pid=principal_id)
             if seal_ctx is not None:
+                await self._enforce_pack_license(seal_ctx, wf_cp)
                 dag_def["_sealed_pack_ctx"] = seal_ctx
         return dag_def
 
@@ -5347,6 +5382,9 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                     f"[1005] Sealed pack integrity violation on '{wf_cp or target_str}': {reason}"
                 )
 
+        if fresh_seal_ctx is not None and wf_cp:
+            await self._enforce_pack_license(fresh_seal_ctx, wf_cp)
+
         run_state["sealed_pack_ctx"] = fresh_seal_ctx
         if not run_state.get("steps"):
             run_state["steps"] = self._validate_dag_schema(dag_def, target_str)
@@ -6025,6 +6063,35 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
             is_t1_pub = (not is_tool) and (wf_cp_cur == "system.package.list_installed")
             disp_res = await self.list_pack_publishers(
                 _t1_authorized=is_t1_pub,
+                _caller_principal=run_state.get("principal"),
+            )
+        elif target_substrate == "workflow" and action_name == "license_status":
+            wf_cp_cur = str(run_state.get("class_path") or run_state.get("workflow_class_path") or "").strip()
+            is_t1_lic = (not is_tool) and (wf_cp_cur == "system.license.status")
+            disp_res = await self.license_status(
+                pack_id=str(resolved_params.get("pack_id") or ""),
+                _t1_authorized=is_t1_lic,
+                _caller_principal=run_state.get("principal"),
+            )
+        elif target_substrate == "workflow" and action_name == "license_activate":
+            wf_cp_cur = str(run_state.get("class_path") or run_state.get("workflow_class_path") or "").strip()
+            is_t1_lic = (not is_tool) and (wf_cp_cur == "system.license.activate")
+            disp_res = await self.license_activate(
+                pack_id=str(resolved_params.get("pack_id") or ""),
+                mode=str(resolved_params.get("mode") or ""),
+                lease_token=str(resolved_params.get("lease_token") or ""),
+                license_key=str(resolved_params.get("license_key") or ""),
+                actor_principal_id=str(resolved_params.get("actor_principal_id") or ""),
+                _t1_authorized=is_t1_lic,
+                _caller_principal=run_state.get("principal"),
+            )
+        elif target_substrate == "workflow" and action_name == "license_refresh":
+            wf_cp_cur = str(run_state.get("class_path") or run_state.get("workflow_class_path") or "").strip()
+            is_t1_lic = (not is_tool) and (wf_cp_cur == "system.license.refresh")
+            disp_res = await self.license_refresh(
+                pack_id=str(resolved_params.get("pack_id") or ""),
+                actor_principal_id=str(resolved_params.get("actor_principal_id") or ""),
+                _t1_authorized=is_t1_lic,
                 _caller_principal=run_state.get("principal"),
             )
         elif target_substrate == "workflow" and action_name == "fetch_pack_registry":
@@ -8680,7 +8747,7 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                         "ACL", "SETUSER", gw_user, "on", "resetpass", f">{creds['FLOCK_GW_EKV_PASS']}",
                         "-@all", "resetkeys", "resetchannels",
                         "+hello", "+client", "+ping",
-                        "+get", f"~http:endpoints:{worker_cp}", f"~http:gateway_config:{worker_cp}",
+                        "+get", f"~http:endpoints:{worker_cp}", f"~http:gateway_config:{worker_cp}", "~http:pack_assets:*",
                         "+publish", "+subscribe", "+unsubscribe",
                         f"&{surface}:ingress:{site_slug}",
                         f"&{surface}:egress:{site_slug}:*",
@@ -9054,6 +9121,14 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
         if not hmac.compare_digest(actual_digest, expected_digest):
             await _fail_tamper("runtime SHA-512 JCS digest mismatch (catalog row altered)")
 
+        try:
+            verified_licensing = validate_manifest_licensing(
+                ver_manifest.get("licensing"),
+                manifest_node_keys=set((manifest_nodes or {}).keys()),
+            )
+        except Exception as exc:
+            await _fail_tamper(f"invalid manifest licensing metadata ({exc})")
+
         return {
             "pack_id": ver_pack_id,
             "publisher_id": ver_pub_id,
@@ -9066,6 +9141,7 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                 for h in (ver_manifest.get("extension_hooks") or [])
                 if str(h).strip()
             ],
+            "licensing": verified_licensing,
         }
 
     async def crypto_inventory(
@@ -9320,10 +9396,12 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                     "pack_seq": ver["pack_seq"],
                     "nodes_to_upsert": ver["node_list"],
                     "nodes_to_prune": to_prune,
+                    "ui_assets_to_upsert": sorted((ver.get("ui_assets") or {}).keys()),
                     "counts": {
                         "to_upsert": len(ver["node_list"]),
                         "to_prune": len(to_prune),
                         "blocked_prunes": 0,
+                        "ui_assets": len(ver.get("ui_assets") or {}),
                     },
                 }
 
@@ -9345,12 +9423,18 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                 await self._sync_workflow_subscriptions()
             except Exception as sync_exc:
                 logger.warning("Failed resyncing subscriptions after sealed pack import '%s': %s", ver["pack_id"], sync_exc)
+            try:
+                await self._sync_pack_assets()
+            except Exception as asset_exc:
+                logger.warning("Failed syncing pack UI assets after sealed pack import '%s': %s", ver["pack_id"], asset_exc)
             out = rpc_res.get("data", rpc_res)
             if isinstance(out, str):
                 out = json.loads(out)
             return out if isinstance(out, dict) else {"status": "applied", "sealed_pack": True}
 
-        # Unsigned bundle path: forbid overwriting any sealed commercial pack node
+        # Unsigned bundle path: validate embedded ui_assets (if present) and forbid overwriting sealed nodes
+        if bundle.get("ui_assets") is not None:
+            validate_ui_assets(bundle.get("ui_assets"))
         incoming_cps = [str(n.get("class_path") or "").strip() for n in bundle_nodes if n.get("class_path")]
         if incoming_cps:
             sealed_rows = await self._query_database_all(
@@ -9374,6 +9458,11 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
             [json.dumps(bundle), import_mode, dry_bool],
             action="execute_returning",
         )
+        if not dry_bool:
+            try:
+                await self._sync_pack_assets()
+            except Exception as asset_exc:
+                logger.warning("Failed syncing pack UI assets after bundle import: %s", asset_exc)
         out = (res_rows[0] if res_rows else {}).get("result")
         if isinstance(out, str):
             out = json.loads(out)
@@ -9417,10 +9506,15 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
         if not isinstance(rpc_res, dict) or rpc_res.get("status") == "error":
             raise DriverError(f"uninstall_verified_pack IPC failure: {rpc_res}")
         clear_manifest_verify_cache(clean_pack_id)
+        self._invalidate_license_cache(clean_pack_id)
         try:
             await self._sync_workflow_subscriptions()
         except Exception as sync_exc:
             logger.warning("Failed resyncing subscriptions after sealed pack uninstall '%s': %s", clean_pack_id, sync_exc)
+        try:
+            await self._sync_pack_assets()
+        except Exception as asset_exc:
+            logger.warning("Failed syncing pack UI assets after sealed pack uninstall '%s': %s", clean_pack_id, asset_exc)
         out = rpc_res.get("data", rpc_res)
         if isinstance(out, str):
             out = json.loads(out)
@@ -9484,6 +9578,10 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
             await self._sync_workflow_subscriptions()
         except Exception as sync_exc:
             logger.warning("Failed resyncing subscriptions after domain uninstall '%s': %s", clean_dom, sync_exc)
+        try:
+            await self._sync_pack_assets()
+        except Exception as asset_exc:
+            logger.warning("Failed syncing pack UI assets after domain uninstall '%s': %s", clean_dom, asset_exc)
 
         raw_out = (res_rows[0] if res_rows else {}).get("result")
         if isinstance(raw_out, str):
@@ -9513,6 +9611,791 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
         info = inspect_publisher_trust_store()
         info["core_version"] = FLOCK_CORE_VERSION
         return info
+
+    def _invalidate_license_cache(self, pack_id: Optional[str] = None) -> None:
+        if pack_id is None:
+            self._license_cache.clear()
+        else:
+            self._license_cache.pop(str(pack_id).strip(), None)
+
+    @staticmethod
+    def _load_license_master_key() -> bytes:
+        candidates: list[Path] = []
+        env_p = os.environ.get("FLOCK_OIDC_SIGNING_KEY_FILE", "").strip()
+        if env_p:
+            candidates.append(Path(env_p))
+        candidates.extend([
+            Path("/run/secrets/oidc_signing_key.der"),
+            Path("/flockvos/secrets/oidc_signing_key.der"),
+            Path(__file__).resolve().parent.parent.parent.parent / "secrets" / "oidc_signing_key.der",
+        ])
+        for cand in candidates:
+            if cand.is_file():
+                raw = cand.read_bytes()
+                if raw:
+                    return raw
+        raise InvalidParamsError(
+            "[1004] Node encryption key (/run/secrets/oidc_signing_key.der) not available."
+        )
+
+    async def _query_database_rows(self, sql: str, params: Optional[list[Any]] = None) -> list[dict[str, Any]]:
+        if self.db is not None and hasattr(self.db, "query"):
+            res = await self.db.query(sql, params or [])
+            return [r for r in (res or []) if isinstance(r, dict)]
+        cli = UdsClient(self.db_socket_path, timeout=30.0)
+        try:
+            rpc = await cli.call("query", {"query": sql, "params": params or []})
+        finally:
+            await cli.close()
+        if not isinstance(rpc, dict) or rpc.get("status") == "error":
+            raise DriverError(f"Database query failed: {rpc}")
+        data = rpc.get("data")
+        if not isinstance(data, list):
+            return []
+        return [r for r in data if isinstance(r, dict)]
+
+    async def _execute_database_rows(self, sql: str, params: Optional[list[Any]] = None) -> list[dict[str, Any]]:
+        if self.db is not None and hasattr(self.db, "execute_returning"):
+            res = await self.db.execute_returning(sql, params or [])
+            return [r for r in (res or []) if isinstance(r, dict)]
+        if self.db is not None and hasattr(self.db, "query"):
+            res = await self.db.query(sql, params or [])
+            return [r for r in (res or []) if isinstance(r, dict)]
+        cli = UdsClient(self.db_socket_path, timeout=30.0)
+        try:
+            rpc = await cli.call("execute_returning", {"query": sql, "params": params or []})
+        finally:
+            await cli.close()
+        if not isinstance(rpc, dict) or rpc.get("status") == "error":
+            raise DriverError(f"Database execute_returning failed: {rpc}")
+        data = rpc.get("data")
+        if not isinstance(data, list):
+            return []
+        return [r for r in data if isinstance(r, dict)]
+
+    async def _emit_license_audit(
+        self,
+        action: str,
+        pack_id: str,
+        payload: dict[str, Any],
+        actor_pid: str,
+    ) -> None:
+        try:
+            payload_json = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+            eff_actor = str(actor_pid or "system").strip() or "system"
+            await self._execute_database_rows(
+                "WITH prev AS ("
+                "  SELECT COALESCE(entry_hash, '') AS prev_hash "
+                "  FROM public.audit_ledger ORDER BY timestamp DESC, entry_id DESC LIMIT 1"
+                "), meta AS ("
+                "  SELECT "
+                "    'aud_lic_' || substr(md5($1::text || ':' || $2::text || ':' || clock_timestamp()::text), 1, 16) AS entry_id, "
+                "    EXTRACT(EPOCH FROM clock_timestamp())::double precision AS ts, "
+                "    COALESCE((SELECT prev_hash FROM prev), '') AS prev_hash"
+                ") "
+                "INSERT INTO public.audit_ledger (entry_id, timestamp, actor_principal_id, action, resource, payload, prev_hash, entry_hash) "
+                "SELECT "
+                "  m.entry_id, m.ts, $3::text, $1::text, $2::text, $4::jsonb, "
+                "  CASE WHEN btrim(m.prev_hash) <> '' THEN rpad(substr(btrim(m.prev_hash), 1, 64), 64, '0') ELSE NULL END, "
+                "  rpad(substr(encode(sha256(convert_to(m.entry_id || '|' || $3::text || '|' || $1::text || '|' || $2::text || '|' || ($4::jsonb)::text || '|' || btrim(m.prev_hash), 'UTF8')), 'hex'), 1, 64), 64, '0') "
+                "FROM meta m "
+                "RETURNING entry_id;",
+                [action, pack_id, eff_actor, payload_json],
+            )
+        except Exception as exc:
+            logger.warning("Failed emitting license audit '%s' for '%s': %s", action, pack_id, exc)
+
+    async def _post_license_server(
+        self,
+        url: str,
+        payload: dict[str, Any],
+        *,
+        timeout_sec: float = 15.0,
+    ) -> dict[str, Any]:
+        import urllib.parse
+        import aiohttp
+
+        clean_url = str(url or "").strip()
+        if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in clean_url):
+            raise SecurityCapabilityError("[2000] License server URL contains whitespace or control chars.")
+        parsed = urllib.parse.urlparse(clean_url)
+        if parsed.scheme.lower() != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+            raise SecurityCapabilityError("[2000] License server URL must use strict https:// without userinfo.")
+        if parsed.query or parsed.fragment:
+            raise SecurityCapabilityError("[2000] License server URL must not contain query parameters or fragments.")
+        hostname = parsed.hostname.strip().lower()
+        port = parsed.port if parsed.port is not None else 443
+        if port != 443:
+            raise SecurityCapabilityError("[2000] License server URL must use HTTPS port 443.")
+
+        _validate_public_host_literal_and_shape(hostname)
+        if self._license_http_fetcher is not None:
+            res = await self._license_http_fetcher(clean_url, payload, timeout_sec)
+            if not isinstance(res, dict):
+                raise InvalidParamsError("[1004] License server returned a non-object JSON response.")
+            return res
+
+        loop = asyncio.get_running_loop()
+        entries = await loop.run_in_executor(
+            None,
+            lambda: _resolve_pinned_entries(hostname, port, allow_internal_network=False),
+        )
+        resolver = PinnedPublicResolver()
+        resolver.pin(hostname, port, entries)
+        connector = aiohttp.TCPConnector(resolver=resolver, limit=2)
+        try:
+            async with aiohttp.ClientSession(
+                connector=connector,
+                trust_env=False,
+                headers={
+                    "User-Agent": f"FlockV-LicenseClient/{FLOCK_CORE_VERSION}",
+                    "Accept": "application/json",
+                },
+            ) as session:
+                async with session.post(
+                    clean_url,
+                    json=payload,
+                    allow_redirects=False,
+                    timeout=aiohttp.ClientTimeout(total=timeout_sec),
+                ) as resp:
+                    if resp.status in (301, 302, 303, 307, 308):
+                        raise SecurityCapabilityError(
+                            f"[2000] License server redirect HTTP {resp.status} rejected."
+                        )
+                    raw = await resp.content.read(65537)
+                    if len(raw) > 65536:
+                        raise DriverError("License server response exceeded 64 KiB cap.")
+                    if resp.status < 200 or resp.status >= 300:
+                        msg = raw[:240].decode("utf-8", errors="replace").strip()
+                        raise DriverError(f"License server returned HTTP {resp.status}: {msg}")
+                    parsed_body = json.loads(raw.decode("utf-8"))
+                    if not isinstance(parsed_body, dict):
+                        raise InvalidParamsError("[1004] License server returned a non-object JSON response.")
+                    return parsed_body
+        finally:
+            await connector.close()
+
+    async def _enforce_pack_license(self, seal_ctx: dict[str, Any], wf_class_path: str) -> None:
+        lic_cfg = seal_ctx.get("licensing")
+        if not isinstance(lic_cfg, dict) or lic_cfg.get("requires_license") is not True:
+            return
+        pack_id = str(seal_ctx.get("pack_id") or "").strip()
+        pub_id = str(seal_ctx.get("publisher_id") or "").strip()
+        if not pack_id:
+            return
+
+        now_mono = time.monotonic()
+        cached = self._license_cache.get(pack_id)
+        entry: Optional[dict[str, Any]] = None
+        if cached is not None and (now_mono - cached[0]) < 30.0:
+            entry = cached[1]
+        else:
+            rows = await self._query_database_rows(
+                "SELECT lease_token FROM public.pack_licenses WHERE pack_id = $1::text LIMIT 1;",
+                [pack_id],
+            )
+            rep_rows = await self._query_database_rows(
+                "SELECT DISTINCT cn.data->>'data_workflow' AS dw "
+                "FROM public.catalog_nodes cn "
+                "WHERE cn.kind = 'report' "
+                "  AND COALESCE(cn.data->>'data_workflow', '') <> '' "
+                "  AND (cn.pack_seal->>'pack_id' = $1::text OR cn.domain = $2::text);",
+                [pack_id, pack_id.split(".", 1)[0]],
+            )
+            report_wfs = {str(r.get("dw") or "").strip() for r in rep_rows if str(r.get("dw") or "").strip()}
+            if not rows or not str(rows[0].get("lease_token") or "").strip():
+                entry = {
+                    "state": "missing",
+                    "operational_allowed": False,
+                    "reason": "No license lease installed.",
+                    "report_wfs": report_wfs,
+                }
+            else:
+                try:
+                    inst_id = resolve_instance_id()
+                    ver = verify_license_lease(
+                        str(rows[0]["lease_token"]),
+                        expected_pack_id=pack_id,
+                        expected_publisher_id=pub_id,
+                        expected_instance_id=inst_id,
+                    )
+                    ent = ver["entitlement"]
+                    entry = {
+                        "state": str(ent["state"]),
+                        "operational_allowed": bool(ent["operational_allowed"]),
+                        "reason": f"effective_end={ent['effective_end']}, grace_ends_at={ent['grace_ends_at']}",
+                        "report_wfs": report_wfs,
+                    }
+                except Exception as exc:
+                    entry = {
+                        "state": "invalid",
+                        "operational_allowed": False,
+                        "reason": str(exc),
+                        "report_wfs": report_wfs,
+                    }
+            self._license_cache[pack_id] = (now_mono, entry)
+
+        if entry.get("operational_allowed"):
+            return
+
+        ro_wfs = set(lic_cfg.get("read_only_workflows") or [])
+        if wf_class_path in ro_wfs or wf_class_path in (entry.get("report_wfs") or set()):
+            return
+
+        raise CapabilityDeniedException(
+            f"[1003] Commercial pack '{pack_id}' license is {entry.get('state')} "
+            f"({entry.get('reason')}). Activate or renew a valid FLK1 license lease in Pack Manager."
+        )
+
+    @staticmethod
+    def _evaluate_pack_license_record(
+        pi_row: dict[str, Any],
+        lic_row: Optional[dict[str, Any]],
+        *,
+        inst_id: str,
+    ) -> dict[str, Any]:
+        manifest_raw = pi_row.get("manifest_json")
+        if isinstance(manifest_raw, str) and manifest_raw.strip().startswith("{"):
+            try:
+                manifest_raw = json.loads(manifest_raw)
+            except Exception:
+                manifest_raw = {}
+        lic_meta = (manifest_raw.get("licensing") if isinstance(manifest_raw, dict) else None) or {}
+        requires_license = bool(lic_meta.get("requires_license") is True)
+        server_url = str(lic_meta.get("license_server_url") or "").strip()
+        ro_wfs = list(lic_meta.get("read_only_workflows") or []) if isinstance(lic_meta.get("read_only_workflows"), list) else []
+        pack_id = str(pi_row.get("pack_id") or "").strip()
+        pub_id = str(pi_row.get("publisher_id") or "").strip()
+
+        base = {
+            "pack_id": pack_id,
+            "publisher_id": pub_id,
+            "pack_version": str(pi_row.get("pack_version") or "").strip(),
+            "requires_license": requires_license,
+            "license_server_url": server_url,
+            "read_only_workflows": ro_wfs,
+            "has_online_key": False,
+            "activation_mode": "",
+            "license_id": "",
+            "customer": "",
+            "tier": "",
+            "issued_at": "",
+            "expires_at": "",
+            "lease_valid_until": "",
+            "effective_end": "",
+            "grace_ends_at": "",
+            "grace_days": 0,
+            "grace_days_left": 0,
+            "days_until_renewal": 0,
+            "seats": None,
+            "features": [],
+            "last_refresh_at": "",
+            "last_refresh_error": "",
+            "operational_allowed": (not requires_license),
+            "state": "unlicensed" if not requires_license else "missing",
+            "status_reason": "" if not requires_license else "No license lease installed.",
+        }
+        if not lic_row:
+            return base
+
+        base["has_online_key"] = bool(lic_row.get("has_online_key"))
+        base["activation_mode"] = str(lic_row.get("activation_mode") or "")
+        base["license_id"] = str(lic_row.get("license_id") or "")
+        base["customer"] = str(lic_row.get("customer") or "")
+        base["tier"] = str(lic_row.get("tier") or "")
+        base["last_refresh_at"] = str(lic_row.get("last_refresh_at") or "")
+        base["last_refresh_error"] = str(lic_row.get("last_refresh_error") or "")
+        lease_token = str(lic_row.get("lease_token") or "").strip()
+        if not lease_token:
+            return base
+        if not inst_id:
+            base["state"] = "invalid"
+            base["operational_allowed"] = (not requires_license)
+            base["status_reason"] = "Node instance_id secret missing."
+            return base
+        try:
+            ver = verify_license_lease(
+                lease_token,
+                expected_pack_id=pack_id,
+                expected_publisher_id=pub_id,
+                expected_instance_id=inst_id,
+            )
+            p = ver["payload"]
+            ent = ver["entitlement"]
+            base.update({
+                "license_id": str(p.get("license_id") or ""),
+                "customer": str(p.get("customer") or ""),
+                "tier": str(p.get("tier") or ""),
+                "issued_at": str(p.get("issued_at") or ""),
+                "expires_at": str(ent["expires_at"]),
+                "lease_valid_until": str(ent["lease_valid_until"]),
+                "effective_end": str(ent["effective_end"]),
+                "grace_ends_at": str(ent["grace_ends_at"]),
+                "grace_days": int(ent["grace_days"]),
+                "grace_days_left": int(ent["grace_days_left"]),
+                "days_until_renewal": int(ent["days_until_renewal"]),
+                "seats": p.get("seats"),
+                "features": list(p.get("features") or []),
+                "state": str(ent["state"]),
+                "operational_allowed": bool(ent["operational_allowed"]) or (not requires_license),
+                "status_reason": "",
+            })
+        except Exception as exc:
+            base["state"] = "invalid"
+            base["operational_allowed"] = (not requires_license)
+            base["status_reason"] = str(exc)
+        return base
+
+    async def license_status(
+        self,
+        *,
+        pack_id: str = "",
+        _t1_authorized: bool = False,
+        _caller_principal: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        if not _t1_authorized:
+            raise CapabilityDeniedException(
+                "[1003] workflow.license_status may only be executed by locked system.license.status."
+            )
+        p_dict = _caller_principal if isinstance(_caller_principal, dict) else {}
+        p_role = str(p_dict.get("role_id") or p_dict.get("role") or "").strip().lower()
+        p_id = str(p_dict.get("principal_id") or "").strip()
+        if p_role != "admin" and p_id != "system":
+            raise CapabilityDeniedException("[1003] Only admin principals can inspect pack licenses.")
+
+        clean_pid = str(pack_id or "").strip()
+        inst_id = ""
+        inst_err = ""
+        try:
+            inst_id = resolve_instance_id()
+        except Exception as exc:
+            inst_err = str(exc)
+
+        if clean_pid:
+            pi_rows = await self._query_database_rows(
+                "SELECT pack_id, publisher_id, pack_version, manifest_json "
+                "FROM public.pack_installs WHERE pack_id = $1::text ORDER BY pack_id ASC;",
+                [clean_pid],
+            )
+            lic_rows = await self._query_database_rows(
+                "SELECT pack_id, license_id, customer, tier, lease_token, activation_mode, "
+                "       (COALESCE(license_key_enc, '') <> '') AS has_online_key, "
+                "       COALESCE(last_refresh_at::text, '') AS last_refresh_at, last_refresh_error "
+                "FROM public.pack_licenses WHERE pack_id = $1::text;",
+                [clean_pid],
+            )
+        else:
+            pi_rows = await self._query_database_rows(
+                "SELECT pack_id, publisher_id, pack_version, manifest_json "
+                "FROM public.pack_installs ORDER BY pack_id ASC;",
+                [],
+            )
+            lic_rows = await self._query_database_rows(
+                "SELECT pack_id, license_id, customer, tier, lease_token, activation_mode, "
+                "       (COALESCE(license_key_enc, '') <> '') AS has_online_key, "
+                "       COALESCE(last_refresh_at::text, '') AS last_refresh_at, last_refresh_error "
+                "FROM public.pack_licenses ORDER BY pack_id ASC;",
+                [],
+            )
+
+        lic_by_pack = {str(r.get("pack_id") or "").strip(): r for r in lic_rows}
+        items = [
+            self._evaluate_pack_license_record(
+                pi_r,
+                lic_by_pack.get(str(pi_r.get("pack_id") or "").strip()),
+                inst_id=inst_id,
+            )
+            for pi_r in pi_rows
+        ]
+        licensed_items = [x for x in items if x["requires_license"]]
+        counts = {
+            "total_installed": len(items),
+            "total_licensed": len(licensed_items),
+            "active_count": sum(1 for x in licensed_items if x["state"] == "active"),
+            "grace_amber_count": sum(1 for x in licensed_items if x["state"] == "grace_amber"),
+            "grace_red_count": sum(1 for x in licensed_items if x["state"] == "grace_red"),
+            "expired_count": sum(1 for x in licensed_items if x["state"] == "expired"),
+            "missing_count": sum(1 for x in licensed_items if x["state"] == "missing"),
+            "invalid_count": sum(1 for x in licensed_items if x["state"] == "invalid"),
+        }
+        needs_attn = (
+            counts["grace_amber_count"]
+            + counts["grace_red_count"]
+            + counts["expired_count"]
+            + counts["missing_count"]
+            + counts["invalid_count"]
+        )
+        counts["needs_attention_count"] = needs_attn
+        if counts["expired_count"] > 0:
+            worst = "expired"
+        elif counts["invalid_count"] > 0:
+            worst = "invalid"
+        elif counts["missing_count"] > 0:
+            worst = "missing"
+        elif counts["grace_red_count"] > 0:
+            worst = "grace_red"
+        elif counts["grace_amber_count"] > 0:
+            worst = "grace_amber"
+        elif counts["active_count"] > 0:
+            worst = "active"
+        else:
+            worst = "none"
+        counts["worst_state"] = worst
+
+        return {
+            "instance_id": inst_id,
+            "instance_id_error": inst_err,
+            "summary": counts,
+            "licenses": items,
+        }
+
+    async def license_activate(
+        self,
+        *,
+        pack_id: str,
+        mode: str,
+        lease_token: str = "",
+        license_key: str = "",
+        actor_principal_id: str = "",
+        _t1_authorized: bool = False,
+        _caller_principal: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        if not _t1_authorized:
+            raise CapabilityDeniedException(
+                "[1003] workflow.license_activate may only be executed by locked system.license.activate."
+            )
+        p_dict = _caller_principal if isinstance(_caller_principal, dict) else {}
+        p_role = str(p_dict.get("role_id") or p_dict.get("role") or "").strip().lower()
+        p_id = str(p_dict.get("principal_id") or "").strip()
+        if p_role != "admin" and p_id != "system":
+            raise CapabilityDeniedException("[1003] Only admin principals can activate pack licenses.")
+
+        clean_pid = str(pack_id or "").strip()
+        clean_mode = str(mode or "").strip().lower()
+        clean_lease = str(lease_token or "").strip()
+        clean_key = str(license_key or "").strip()
+        actor = str(actor_principal_id or p_id or "system").strip() or "system"
+        if not clean_pid:
+            raise InvalidParamsError("[1004] pack_id is required (zero-default policy).")
+        if clean_mode not in ("online", "offline"):
+            raise InvalidParamsError("[1004] mode must be explicitly 'online' or 'offline' (zero-default policy).")
+
+        pi_rows = await self._query_database_rows(
+            "SELECT pack_id, publisher_id, pack_version, manifest_json "
+            "FROM public.pack_installs WHERE pack_id = $1::text LIMIT 1;",
+            [clean_pid],
+        )
+        if not pi_rows:
+            raise InvalidParamsError(f"[1004] Sealed pack '{clean_pid}' is not installed.")
+        pi_row = pi_rows[0]
+        pub_id = str(pi_row.get("publisher_id") or "").strip()
+        manifest_raw = pi_row.get("manifest_json")
+        if isinstance(manifest_raw, str) and manifest_raw.strip().startswith("{"):
+            manifest_raw = json.loads(manifest_raw)
+        lic_meta = (manifest_raw.get("licensing") if isinstance(manifest_raw, dict) else None) or {}
+        if lic_meta.get("requires_license") is not True:
+            raise InvalidParamsError(f"[1004] Pack '{clean_pid}' does not declare licensing.requires_license=true.")
+
+        inst_id = resolve_instance_id()
+        key_enc: Optional[str] = None
+        last_refresh_at_sql = "NULL"
+
+        if clean_mode == "offline":
+            if not clean_lease:
+                raise InvalidParamsError("[1004] lease_token is required when mode='offline'.")
+            if clean_key:
+                raise InvalidParamsError("[1004] Do not pass license_key when mode='offline'.")
+            eff_lease = clean_lease
+        else:
+            if not clean_key:
+                raise InvalidParamsError("[1004] license_key is required when mode='online'.")
+            if clean_lease:
+                raise InvalidParamsError("[1004] Do not pass lease_token when mode='online'.")
+            server_url = str(lic_meta.get("license_server_url") or "").strip()
+            if not server_url:
+                raise InvalidParamsError(
+                    f"[1004] Pack '{clean_pid}' manifest does not configure licensing.license_server_url for online activation."
+                )
+            resp = await self._post_license_server(
+                server_url,
+                {
+                    "pack_id": clean_pid,
+                    "publisher_id": pub_id,
+                    "instance_id": inst_id,
+                    "license_key": clean_key,
+                },
+            )
+            eff_lease = str(resp.get("lease_token") or "").strip()
+            if not eff_lease:
+                raise InvalidParamsError("[1004] License server response missing 'lease_token'.")
+            key_enc = encrypt_license_key(
+                clean_key,
+                pack_id=clean_pid,
+                master_key_bytes=self._load_license_master_key(),
+            )
+            last_refresh_at_sql = "now()"
+
+        ver = verify_license_lease(
+            eff_lease,
+            expected_pack_id=clean_pid,
+            expected_publisher_id=pub_id,
+            expected_instance_id=inst_id,
+        )
+        p = ver["payload"]
+        ent = ver["entitlement"]
+        if ent["state"] == "expired":
+            raise CapabilityDeniedException(
+                f"[1003] Cannot activate expired license lease '{p['license_id']}' (expired past grace at {ent['grace_ends_at']})."
+            )
+
+        await self._execute_database_rows(
+            f"INSERT INTO public.pack_licenses ("
+            f"  pack_id, publisher_id, key_id, license_id, instance_id, customer, tier, "
+            f"  lease_token, license_key_enc, issued_at, expires_at, lease_valid_until, "
+            f"  grace_days, seats, features, activation_mode, last_refresh_at, "
+            f"  last_refresh_error, updated_at, updated_by"
+            f") VALUES ("
+            f"  $1::text, $2::text, $3::text, $4::text, $5::text, $6::text, $7::text, "
+            f"  $8::text, $9::text, ($10::text)::timestamptz, ($11::text)::timestamptz, ($12::text)::timestamptz, "
+            f"  $13::integer, $14::integer, $15::jsonb, $16::text, {last_refresh_at_sql}, "
+            f"  '', now(), $17::text"
+            f") ON CONFLICT (pack_id) DO UPDATE SET "
+            f"  publisher_id = EXCLUDED.publisher_id, "
+            f"  key_id = EXCLUDED.key_id, "
+            f"  license_id = EXCLUDED.license_id, "
+            f"  instance_id = EXCLUDED.instance_id, "
+            f"  customer = EXCLUDED.customer, "
+            f"  tier = EXCLUDED.tier, "
+            f"  lease_token = EXCLUDED.lease_token, "
+            f"  license_key_enc = EXCLUDED.license_key_enc, "
+            f"  issued_at = EXCLUDED.issued_at, "
+            f"  expires_at = EXCLUDED.expires_at, "
+            f"  lease_valid_until = EXCLUDED.lease_valid_until, "
+            f"  grace_days = EXCLUDED.grace_days, "
+            f"  seats = EXCLUDED.seats, "
+            f"  features = EXCLUDED.features, "
+            f"  activation_mode = EXCLUDED.activation_mode, "
+            f"  last_refresh_at = EXCLUDED.last_refresh_at, "
+            f"  last_refresh_error = '', "
+            f"  updated_at = now(), "
+            f"  updated_by = EXCLUDED.updated_by "
+            f"RETURNING pack_id;",
+            [
+                clean_pid,
+                str(p["publisher_id"]),
+                str(p["key_id"]),
+                str(p["license_id"]),
+                str(p["instance_id"]),
+                str(p["customer"]),
+                str(p["tier"]),
+                eff_lease,
+                key_enc,
+                str(p["issued_at"]),
+                str(p["expires_at"]),
+                str(p["lease_valid_until"]),
+                int(p["grace_days"]),
+                int(p["seats"]) if p.get("seats") is not None else None,
+                json.dumps(list(p.get("features") or [])),
+                clean_mode,
+                actor,
+            ],
+        )
+        self._invalidate_license_cache(clean_pid)
+        await self._emit_license_audit(
+            "PACK_LICENSE_ACTIVATED",
+            clean_pid,
+            {
+                "pack_id": clean_pid,
+                "publisher_id": str(p["publisher_id"]),
+                "key_id": str(p["key_id"]),
+                "license_id": str(p["license_id"]),
+                "mode": clean_mode,
+                "customer": str(p["customer"]),
+                "tier": str(p["tier"]),
+                "expires_at": str(p["expires_at"]),
+                "lease_valid_until": str(p["lease_valid_until"]),
+                "grace_days": int(p["grace_days"]),
+                "state": str(ent["state"]),
+            },
+            actor,
+        )
+        return {
+            "status": "activated",
+            "pack_id": clean_pid,
+            "mode": clean_mode,
+            "license_id": str(p["license_id"]),
+            "customer": str(p["customer"]),
+            "tier": str(p["tier"]),
+            "state": str(ent["state"]),
+            "entitlement": ent,
+        }
+
+    async def license_refresh(
+        self,
+        *,
+        pack_id: str = "",
+        actor_principal_id: str = "",
+        _t1_authorized: bool = False,
+        _caller_principal: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        if not _t1_authorized:
+            raise CapabilityDeniedException(
+                "[1003] workflow.license_refresh may only be executed by locked system.license.refresh."
+            )
+        p_dict = _caller_principal if isinstance(_caller_principal, dict) else {}
+        p_role = str(p_dict.get("role_id") or p_dict.get("role") or "").strip().lower()
+        p_id = str(p_dict.get("principal_id") or "").strip()
+        if p_role != "admin" and p_id != "system":
+            raise CapabilityDeniedException("[1003] Only admin principals can refresh pack licenses.")
+
+        clean_pid = str(pack_id or "").strip()
+        actor = str(actor_principal_id or p_id or "system").strip() or "system"
+        if clean_pid:
+            rows = await self._query_database_rows(
+                "SELECT pl.pack_id, pl.publisher_id, pl.license_key_enc, pi.manifest_json "
+                "FROM public.pack_licenses pl "
+                "JOIN public.pack_installs pi ON pi.pack_id = pl.pack_id "
+                "WHERE pl.pack_id = $1::text "
+                "  AND pl.activation_mode = 'online' "
+                "  AND COALESCE(pl.license_key_enc, '') <> '' "
+                "ORDER BY pl.pack_id ASC;",
+                [clean_pid],
+            )
+        else:
+            rows = await self._query_database_rows(
+                "SELECT pl.pack_id, pl.publisher_id, pl.license_key_enc, pi.manifest_json "
+                "FROM public.pack_licenses pl "
+                "JOIN public.pack_installs pi ON pi.pack_id = pl.pack_id "
+                "WHERE pl.activation_mode = 'online' "
+                "  AND COALESCE(pl.license_key_enc, '') <> '' "
+                "ORDER BY pl.pack_id ASC;",
+                [],
+            )
+
+        if not rows:
+            return {
+                "status": "noop",
+                "checked": 0,
+                "refreshed": 0,
+                "failed": 0,
+                "network_calls": 0,
+                "results": [],
+            }
+
+        inst_id = resolve_instance_id()
+        master_key = self._load_license_master_key()
+        results: list[dict[str, Any]] = []
+        refreshed = 0
+        failed = 0
+        network_calls = 0
+
+        for row in rows:
+            r_pid = str(row.get("pack_id") or "").strip()
+            r_pub = str(row.get("publisher_id") or "").strip()
+            manifest_raw = row.get("manifest_json")
+            if isinstance(manifest_raw, str) and manifest_raw.strip().startswith("{"):
+                manifest_raw = json.loads(manifest_raw)
+            lic_meta = (manifest_raw.get("licensing") if isinstance(manifest_raw, dict) else None) or {}
+            server_url = str(lic_meta.get("license_server_url") or "").strip()
+            if not server_url:
+                failed += 1
+                err_txt = "Manifest missing licensing.license_server_url."
+                await self._execute_database_rows(
+                    "UPDATE public.pack_licenses SET last_refresh_error = $2::text, updated_at = now() "
+                    "WHERE pack_id = $1::text RETURNING pack_id;",
+                    [r_pid, err_txt],
+                )
+                results.append({"pack_id": r_pid, "status": "failed", "error": err_txt})
+                continue
+
+            try:
+                plain_key = decrypt_license_key(
+                    str(row.get("license_key_enc") or ""),
+                    pack_id=r_pid,
+                    master_key_bytes=master_key,
+                )
+                network_calls += 1
+                resp = await self._post_license_server(
+                    server_url,
+                    {
+                        "pack_id": r_pid,
+                        "publisher_id": r_pub,
+                        "instance_id": inst_id,
+                        "license_key": plain_key,
+                    },
+                )
+                new_lease = str(resp.get("lease_token") or "").strip()
+                if not new_lease:
+                    raise InvalidParamsError("[1004] License server response missing 'lease_token'.")
+                ver = verify_license_lease(
+                    new_lease,
+                    expected_pack_id=r_pid,
+                    expected_publisher_id=r_pub,
+                    expected_instance_id=inst_id,
+                )
+                p = ver["payload"]
+                ent = ver["entitlement"]
+                if ent["state"] == "expired":
+                    raise CapabilityDeniedException(
+                        f"[1003] Refreshed lease '{p['license_id']}' is already expired."
+                    )
+                await self._execute_database_rows(
+                    "UPDATE public.pack_licenses SET "
+                    "  key_id = $2::text, license_id = $3::text, customer = $4::text, tier = $5::text, "
+                    "  lease_token = $6::text, issued_at = ($7::text)::timestamptz, expires_at = ($8::text)::timestamptz, "
+                    "  lease_valid_until = ($9::text)::timestamptz, grace_days = $10::integer, "
+                    "  seats = $11::integer, features = $12::jsonb, last_refresh_at = now(), "
+                    "  last_refresh_error = '', updated_at = now(), updated_by = $13::text "
+                    "WHERE pack_id = $1::text RETURNING pack_id;",
+                    [
+                        r_pid,
+                        str(p["key_id"]),
+                        str(p["license_id"]),
+                        str(p["customer"]),
+                        str(p["tier"]),
+                        new_lease,
+                        str(p["issued_at"]),
+                        str(p["expires_at"]),
+                        str(p["lease_valid_until"]),
+                        int(p["grace_days"]),
+                        int(p["seats"]) if p.get("seats") is not None else None,
+                        json.dumps(list(p.get("features") or [])),
+                        actor,
+                    ],
+                )
+                self._invalidate_license_cache(r_pid)
+                await self._emit_license_audit(
+                    "PACK_LICENSE_REFRESHED",
+                    r_pid,
+                    {
+                        "pack_id": r_pid,
+                        "license_id": str(p["license_id"]),
+                        "expires_at": str(p["expires_at"]),
+                        "lease_valid_until": str(p["lease_valid_until"]),
+                        "state": str(ent["state"]),
+                    },
+                    actor,
+                )
+                refreshed += 1
+                results.append({"pack_id": r_pid, "status": "refreshed", "state": str(ent["state"]), "lease_valid_until": str(ent["lease_valid_until"])})
+            except Exception as exc:
+                failed += 1
+                err_txt = str(exc)[:300]
+                await self._execute_database_rows(
+                    "UPDATE public.pack_licenses SET last_refresh_error = $2::text, updated_at = now() "
+                    "WHERE pack_id = $1::text RETURNING pack_id;",
+                    [r_pid, err_txt],
+                )
+                results.append({"pack_id": r_pid, "status": "failed", "error": err_txt, "preserved_existing_lease": True})
+
+        return {
+            "status": "ok" if failed == 0 else "partial_failure",
+            "checked": len(rows),
+            "refreshed": refreshed,
+            "failed": failed,
+            "network_calls": network_calls,
+            "results": results,
+        }
 
     @staticmethod
     def _validate_registry_index_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -9795,6 +10678,110 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                 except Exception as gw_exc:
                     logger.debug("Failed syncing http:gateway_config:%s: %s", worker_cp, gw_exc)
         return grouped
+
+    async def _sync_pack_assets(self) -> int:
+        """
+        Reconcile persisted `public.pack_ui_assets` rows into air-gapped EKV keys
+        `http:pack_assets:<pack_id>:<filename>`. Sealed assets are cryptographically
+        verified against their cached ML-DSA-87 manifest before publishing; tampered
+        or stale keys are purged immediately.
+        """
+        if self.state is None or not hasattr(self.state, "set"):
+            return 0
+        try:
+            rows = await self._query_database_all(
+                "SELECT a.pack_id, a.filename, a.content, a.content_type, a.sha512, a.sha256, "
+                "       a.is_sealed, a.pack_version, pi.manifest_json "
+                "FROM public.pack_ui_assets a "
+                "LEFT JOIN public.pack_installs pi ON pi.pack_id = a.pack_id "
+                "ORDER BY a.pack_id ASC, a.filename ASC;",
+                [],
+            )
+        except Exception as exc:
+            logger.warning("Failed querying public.pack_ui_assets for EKV sync: %s", exc)
+            return 0
+
+        desired: dict[str, str] = {}
+        for row in rows:
+            pack_id = str(row.get("pack_id") or "").strip()
+            filename = str(row.get("filename") or "").strip()
+            content = row.get("content")
+            if (
+                not _PACK_ID_RE.fullmatch(pack_id)
+                or not _UI_ASSET_FILENAME_RE.fullmatch(filename)
+                or ".." in filename
+                or not isinstance(content, str)
+            ):
+                logger.warning("Skipping invalid pack_ui_assets row (%r, %r)", pack_id, filename)
+                continue
+            is_sealed = bool(row.get("is_sealed"))
+            content_type = str(row.get("content_type") or "").strip()
+            sha256_db = str(row.get("sha256") or "").strip()
+            sha256_actual = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            if sha256_db and not hmac.compare_digest(sha256_actual, sha256_db):
+                logger.critical(
+                    "Pack UI asset SHA-256 mismatch on '%s/%s'; refusing EKV publish.",
+                    pack_id,
+                    filename,
+                )
+                continue
+            if is_sealed:
+                raw_man = row.get("manifest_json")
+                if isinstance(raw_man, str):
+                    try:
+                        raw_man = json.loads(raw_man)
+                    except Exception:
+                        raw_man = None
+                if not isinstance(raw_man, dict):
+                    logger.critical(
+                        "Sealed pack UI asset '%s/%s' missing pack_installs manifest; refusing EKV publish.",
+                        pack_id,
+                        filename,
+                    )
+                    continue
+                try:
+                    ver_res = verify_manifest_signature(raw_man, use_cache=True)
+                    asset_digests = ver_res["manifest"].get("asset_digests")
+                    expected_ad = str((asset_digests or {}).get(filename) or "").strip() if isinstance(asset_digests, dict) else ""
+                    actual_ad = compute_ui_asset_digest(filename, content)
+                    if not expected_ad or not hmac.compare_digest(actual_ad, expected_ad):
+                        raise SealedPackIntegrityError(
+                            f"asset_digests mismatch on '{pack_id}/{filename}'"
+                        )
+                except Exception as seal_exc:
+                    logger.critical(
+                        "Sealed pack UI asset '%s/%s' failed integrity check (%s); purging from EKV.",
+                        pack_id,
+                        filename,
+                        seal_exc,
+                    )
+                    continue
+            key = f"http:pack_assets:{pack_id}:{filename}"
+            payload = {
+                "content": content,
+                "content_type": content_type,
+                "sha256": sha256_actual,
+                "sealed": is_sealed,
+                "pack_version": str(row.get("pack_version") or "").strip(),
+            }
+            desired[key] = json.dumps(payload, ensure_ascii=False)
+
+        for k, v in desired.items():
+            try:
+                await self.state.set(k, v)
+            except Exception as set_exc:
+                logger.warning("Failed setting EKV pack asset key '%s': %s", k, set_exc)
+
+        if hasattr(self.state, "keys") and hasattr(self.state, "del_key"):
+            try:
+                existing_keys = await self.state.keys("http:pack_assets:*")
+                for ek in existing_keys or []:
+                    ek_str = ek.decode("utf-8", errors="ignore") if isinstance(ek, bytes) else str(ek)
+                    if ek_str and ek_str not in desired:
+                        await self.state.del_key(ek_str)
+            except Exception as del_exc:
+                logger.warning("Failed pruning stale EKV pack asset keys: %s", del_exc)
+        return len(desired)
 
     async def _sync_workflow_subscriptions(self) -> None:
         """
@@ -12016,6 +13003,10 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                 await self._sync_http_endpoints()
             except Exception as ep_exc:
                 logger.warning("Pre-boot _sync_http_endpoints warning: %s", ep_exc)
+            try:
+                await self._sync_pack_assets()
+            except Exception as pa_exc:
+                logger.warning("Pre-boot _sync_pack_assets warning: %s", pa_exc)
 
             for row in rows:
                 if not self._running:

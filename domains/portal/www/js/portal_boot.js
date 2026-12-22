@@ -8,20 +8,20 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "./crypto_edge.js?v=1796500052";
-import { EventBus, WorkspaceManager } from "./workspace_manager.js?v=1796500052";
-import { registerAllPortalModules } from "./module_registry.js?v=1796500052";
-import { uiAlert, uiConfirm } from "./ui_chrome.js?v=1796500052";
+} from "./crypto_edge.js?v=1796500054";
+import { EventBus, WorkspaceManager } from "./workspace_manager.js?v=1796500054";
+import { registerAllPortalModules } from "./module_registry.js?v=1796500054";
+import { uiAlert, uiConfirm } from "./ui_chrome.js?v=1796500054";
 import {
   initGlobalShellSearch,
   initRoomStreamWebSocket,
   refreshPendingApprovals
-} from "./modules/core_rooms_admin.js?v=1796500052";
-import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500052";
+} from "./modules/core_rooms_admin.js?v=1796500054";
+import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500054";
 import {
   initTrackerReportModal,
   openTrackerReportModal
-} from "./modules/tracker_board.js?v=1796500052";
+} from "./modules/tracker_board.js?v=1796500054";
 
 const client = new EdgeClient();
 const bus = new EventBus();

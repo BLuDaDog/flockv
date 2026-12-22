@@ -2,7 +2,7 @@
 // Pure-DOM Installed Packs, Trusted Publishers, & Pack Registry tabs for ui.system.package_manager.
 // Zero innerHTML/outerHTML, zero inline event handlers, zero native dialogs, zero data: SVG URIs.
 
-import { createSvgIcon } from "../svg_icons.js?v=1796500052";
+import { createSvgIcon } from "../svg_icons.js?v=1796500054";
 
 function _el(tag, className, text) {
   const node = document.createElement(tag);
@@ -336,8 +336,290 @@ function _statusTone(status) {
   }
 }
 
+export function renderLicenseAlertBanner(bannerEl, licenseStatus, handleOpenPacks = null) {
+  if (!bannerEl) return;
+  const items = Array.isArray(licenseStatus?.licenses) ? licenseStatus.licenses : [];
+  const attn = items.filter(
+    (x) => x && x.requires_license === true && ["grace_amber", "grace_red", "expired", "missing", "invalid"].includes(String(x.state || ""))
+  );
+  bannerEl.classList?.remove?.("is-amber", "is-red");
+  if (attn.length === 0) {
+    bannerEl.style.display = "none";
+    bannerEl.replaceChildren?.();
+    return;
+  }
+  const hasRed = attn.some((x) => ["grace_red", "expired", "missing", "invalid"].includes(String(x.state || "")));
+  bannerEl.classList?.add?.(hasRed ? "is-red" : "is-amber");
+  bannerEl.style.display = "flex";
+
+  const msgWrap = _el("div", "ent-license-banner-msg");
+  const ico = createSvgIcon("alert-triangle", { size: 14 });
+  if (ico) msgWrap.appendChild(ico);
+
+  let text = "";
+  if (attn.length === 1) {
+    const item = attn[0];
+    const st = String(item.state || "");
+    if (st === "grace_amber") {
+      text = `License grace period: ${item.grace_days_left ?? 0} day${Number(item.grace_days_left) === 1 ? "" : "s"} left to renew ${item.pack_id}.`;
+    } else if (st === "grace_red") {
+      text = `Urgent: ${item.grace_days_left ?? 0} day${Number(item.grace_days_left) === 1 ? "" : "s"} left before ${item.pack_id} enters read-only mode.`;
+    } else if (st === "expired") {
+      text = `License expired: ${item.pack_id} operational workflows are locked (reports remain read-only).`;
+    } else if (st === "invalid") {
+      text = `Invalid license lease for ${item.pack_id}: operational workflows are locked.`;
+    } else {
+      text = `License required: activate a valid FLK1 lease for ${item.pack_id}.`;
+    }
+  } else {
+    text = `${attn.length} commercial packs require license attention (${hasRed ? "action required" : "renewal due soon"}).`;
+  }
+  msgWrap.appendChild(_el("span", "", text));
+
+  const actionBtn = _iconBtn("key", "Manage License", {
+    className: "btn btn-sm btn-ghost ent-license-banner-btn",
+    handleClick: () => {
+      if (typeof handleOpenPacks === "function") handleOpenPacks();
+    },
+  });
+  bannerEl.replaceChildren(msgWrap, actionBtn);
+}
+
+export function openLicenseActivateModal({
+  packId = "",
+  packVersion = "",
+  publisherId = "",
+  licenseServerUrl = "",
+  instanceId = "",
+  currentState = "missing",
+  handleSubmit = null,
+} = {}) {
+  const cleanPackId = String(packId || "").trim();
+  const cleanServerUrl = String(licenseServerUrl || "").trim();
+  const hasOnline = Boolean(cleanServerUrl);
+
+  if (typeof globalThis !== "undefined" && typeof globalThis.__flockLicenseActivateModalOverride === "function") {
+    return Promise.resolve(globalThis.__flockLicenseActivateModalOverride({
+      packId: cleanPackId,
+      licenseServerUrl: cleanServerUrl,
+      instanceId,
+      currentState,
+    }));
+  }
+  if (typeof document === "undefined" || !document.body) {
+    return Promise.resolve({ submitted: false });
+  }
+
+  return new Promise((resolve) => {
+    const existing = document.getElementById("pkg-license-activate-backdrop");
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+
+    const backdrop = _el("div", "flock-dialog-backdrop");
+    backdrop.id = "pkg-license-activate-backdrop";
+
+    const dialog = _el("div", "flock-dialog card");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.style.cssText = "max-width:520px;width:94%;";
+
+    const hdr = _el("div", "flock-dialog-hdr");
+    const titleWrap = _el("div", "flock-dialog-title");
+    titleWrap.style.cssText = "display:flex;align-items:center;gap:6px;";
+    const tIco = createSvgIcon("key", { size: 15 });
+    if (tIco) titleWrap.appendChild(tIco);
+    titleWrap.appendChild(_el("span", "", `Activate License — ${cleanPackId}`));
+    const xBtn = _el("button", "btn btn-ghost btn-sm", "×");
+    xBtn.type = "button";
+    xBtn.setAttribute("aria-label", "Close");
+    hdr.appendChild(titleWrap);
+    hdr.appendChild(xBtn);
+
+    const body = _el("div", "flock-dialog-body");
+    body.style.cssText = "display:flex;flex-direction:column;gap:10px;font-size:0.78rem;color:var(--text);";
+
+    const metaRow = _el("div");
+    metaRow.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+    if (packVersion) metaRow.appendChild(_pill(`v${packVersion}`, { bg: "var(--accent-subtle)", color: "var(--accent)", border: "var(--accent)" }));
+    if (publisherId) metaRow.appendChild(_pill(`publisher: ${publisherId}`, { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)" }));
+    metaRow.appendChild(_pill(`state: ${currentState}`, { bg: "var(--bg-subtle)", color: "var(--text)", border: "var(--border)" }));
+    body.appendChild(metaRow);
+
+    const instBox = _el("div");
+    instBox.style.cssText = "padding:8px 10px;background:var(--bg-canvas);border:1px solid var(--border);border-radius:6px;display:flex;flex-direction:column;gap:3px;";
+    instBox.appendChild(_el("span", "", "Node Instance ID (provide to publisher when requesting an offline lease):"));
+    const instCode = _el("code", "pkg-lic-modal-inst", instanceId || "(instance_id secret unavailable)");
+    instCode.style.cssText = "font-size:0.75rem;font-weight:700;color:var(--text);word-break:break-all;";
+    instBox.appendChild(instCode);
+    body.appendChild(instBox);
+
+    const modeWrap = _el("div");
+    modeWrap.style.cssText = "display:flex;flex-direction:column;gap:4px;";
+    const modeLbl = _el("label", "", "Activation Mode");
+    modeLbl.htmlFor = "pkg-lic-mode-sel";
+    modeLbl.style.cssText = "font-size:0.73rem;color:var(--muted);font-weight:600;";
+    const modeSel = _el("select", "inp pkg-lic-mode-sel");
+    modeSel.id = "pkg-lic-mode-sel";
+    const optOffline = _el("option", "", "Offline Lease Token (FLK1... air-gapped)");
+    optOffline.value = "offline";
+    modeSel.appendChild(optOffline);
+    if (hasOnline) {
+      const optOnline = _el("option", "", "Online License Key (HTTPS auto-refresh)");
+      optOnline.value = "online";
+      modeSel.appendChild(optOnline);
+    }
+    modeWrap.appendChild(modeLbl);
+    modeWrap.appendChild(modeSel);
+    if (!hasOnline) {
+      const agNote = _el("div", "", "This pack manifest has no license_server_url configured; offline FLK1 lease mode only.");
+      agNote.style.cssText = "font-size:0.7rem;color:var(--muted);";
+      modeWrap.appendChild(agNote);
+    }
+    body.appendChild(modeWrap);
+
+    const leaseWrap = _el("div");
+    leaseWrap.style.cssText = "display:flex;flex-direction:column;gap:4px;";
+    const leaseLbl = _el("label", "", "Signed Lease Token (FLK1.<payload>.<signature>)");
+    leaseLbl.htmlFor = "pkg-lic-lease-inp";
+    leaseLbl.style.cssText = "font-size:0.73rem;color:var(--muted);font-weight:600;";
+    const leaseInp = _el("textarea", "inp pkg-lic-lease-inp");
+    leaseInp.id = "pkg-lic-lease-inp";
+    leaseInp.rows = 4;
+    leaseInp.placeholder = "FLK1....";
+    leaseInp.style.cssText = "width:100%;font-family:monospace;font-size:0.72rem;resize:vertical;";
+    leaseWrap.appendChild(leaseLbl);
+    leaseWrap.appendChild(leaseInp);
+    body.appendChild(leaseWrap);
+
+    const keyWrap = _el("div");
+    keyWrap.style.cssText = "display:none;flex-direction:column;gap:4px;";
+    const keyLbl = _el("label", "", `Online License Key (posted over HTTPS to ${cleanServerUrl || "publisher"})`);
+    keyLbl.htmlFor = "pkg-lic-key-inp";
+    keyLbl.style.cssText = "font-size:0.73rem;color:var(--muted);font-weight:600;";
+    const keyInp = _el("input", "inp pkg-lic-key-inp");
+    keyInp.id = "pkg-lic-key-inp";
+    keyInp.type = "password";
+    keyInp.autocomplete = "off";
+    keyInp.placeholder = "Enter license key...";
+    keyInp.style.cssText = "width:100%;font-family:monospace;font-size:0.75rem;";
+    keyWrap.appendChild(keyLbl);
+    keyWrap.appendChild(keyInp);
+    body.appendChild(keyWrap);
+
+    const errBox = _el("div", "pkg-lic-modal-err");
+    errBox.style.cssText = "display:none;padding:7px 9px;background:var(--status-danger-bg);border:1px solid var(--status-danger-border);border-radius:6px;color:var(--status-danger);font-size:0.72rem;";
+    body.appendChild(errBox);
+
+    const ftr = _el("div", "flock-dialog-ftr");
+    const cancelBtn = _el("button", "btn btn-ghost btn-sm", "Cancel");
+    cancelBtn.type = "button";
+    const submitBtn = _el("button", "btn btn-sm pkg-lic-submit-btn", "Activate License");
+    submitBtn.type = "button";
+    ftr.appendChild(cancelBtn);
+    ftr.appendChild(submitBtn);
+
+    dialog.appendChild(hdr);
+    dialog.appendChild(body);
+    dialog.appendChild(ftr);
+    backdrop.appendChild(dialog);
+    document.body.appendChild(backdrop);
+
+    const syncMode = () => {
+      const m = modeSel.value;
+      leaseWrap.style.display = m === "offline" ? "flex" : "none";
+      keyWrap.style.display = m === "online" ? "flex" : "none";
+      errBox.style.display = "none";
+      errBox.textContent = "";
+    };
+    syncMode();
+
+    let settled = false;
+    let busy = false;
+    const closeWith = (result) => {
+      if (settled) return;
+      settled = true;
+      if (typeof document.removeEventListener === "function") {
+        document.removeEventListener("keydown", handleKeydown, true);
+      }
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+      resolve(result);
+    };
+    const handleKeydown = (e) => {
+      if (e.key === "Escape" && !busy) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeWith({ submitted: false });
+      }
+    };
+    if (typeof document.addEventListener === "function") {
+      document.addEventListener("keydown", handleKeydown, true);
+    }
+    modeSel.addEventListener("change", syncMode);
+    backdrop.addEventListener("click", (e) => { if (e.target === backdrop && !busy) closeWith({ submitted: false }); });
+    xBtn.addEventListener("click", () => { if (!busy) closeWith({ submitted: false }); });
+    cancelBtn.addEventListener("click", () => { if (!busy) closeWith({ submitted: false }); });
+    submitBtn.addEventListener("click", async () => {
+      if (busy) return;
+      const mode = modeSel.value;
+      const leaseToken = mode === "offline" ? leaseInp.value.trim() : "";
+      const licenseKey = mode === "online" ? keyInp.value.trim() : "";
+      if (mode === "offline" && !leaseToken) {
+        errBox.textContent = "Paste a signed FLK1 lease token.";
+        errBox.style.display = "block";
+        return;
+      }
+      if (mode === "online" && !licenseKey) {
+        errBox.textContent = "Enter your online license key.";
+        errBox.style.display = "block";
+        return;
+      }
+      if (typeof handleSubmit !== "function") {
+        closeWith({ submitted: true, pack_id: cleanPackId, mode, lease_token: leaseToken, license_key: licenseKey });
+        return;
+      }
+      busy = true;
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Activating...";
+      errBox.style.display = "none";
+      try {
+        const out = await handleSubmit({
+          pack_id: cleanPackId,
+          mode,
+          lease_token: leaseToken,
+          license_key: licenseKey,
+        });
+        closeWith({ submitted: true, output: out });
+      } catch (err) {
+        errBox.textContent = err?.message || "License activation failed.";
+        errBox.style.display = "block";
+        busy = false;
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Activate License";
+      }
+    });
+    try { leaseInp.focus(); } catch (_) {}
+  });
+}
+
+function _licenseTone(state) {
+  switch (String(state || "").toLowerCase()) {
+    case "active":
+      return { bg: "var(--status-success-bg)", color: "var(--status-success)", border: "var(--status-success)", icon: "shield-check" };
+    case "grace_amber":
+      return { bg: "var(--status-warn-bg)", color: "var(--status-warn)", border: "var(--status-warn-border, var(--status-warn))", icon: "alert-triangle" };
+    case "grace_red":
+    case "expired":
+    case "missing":
+    case "invalid":
+      return { bg: "var(--status-danger-bg)", color: "var(--status-danger)", border: "var(--status-danger-border)", icon: "alert-triangle" };
+    default:
+      return { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)", icon: "info" };
+  }
+}
+
 export function renderInstalledTrustTab(host, {
   data = null,
+  licenseStatus = null,
+  licenseLoading = false,
   loading = false,
   error = "",
   onRefresh = null,
@@ -345,6 +627,9 @@ export function renderInstalledTrustTab(host, {
   onUninstallDomain = null,
   onQuickExportDomain = null,
   onCopyCommand = null,
+  handleRefreshLicenses = null,
+  handleActivateLicense = null,
+  handleCopyInstanceId = null,
 } = {}) {
   if (!host) return;
   const frag = document.createDocumentFragment();
@@ -371,6 +656,62 @@ export function renderInstalledTrustTab(host, {
   const trustStore = (data?.trust_store && typeof data.trust_store === "object") ? data.trust_store : {};
   const publishers = Array.isArray(trustStore.publishers) ? trustStore.publishers : [];
   const coreVer = String(data?.core_version || trustStore.core_version || "").trim();
+  const licItems = Array.isArray(licenseStatus?.licenses) ? licenseStatus.licenses : [];
+  const licByPackId = new Map(licItems.map((item) => [String(item?.pack_id || ""), item]));
+  const licSummary = (licenseStatus?.summary && typeof licenseStatus.summary === "object") ? licenseStatus.summary : null;
+  const nodeInstanceId = String(licenseStatus?.instance_id || "").trim();
+
+  // Section 0 — Node Instance ID & Commercial License Summary
+  const licRight = _el("div");
+  licRight.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+  if (licSummary) {
+    if (Number(licSummary.total_licensed || 0) === 0) {
+      licRight.appendChild(_pill("No licensed packs", { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)", icon: "shield-check" }));
+    } else {
+      if (Number(licSummary.active_count || 0) > 0) {
+        licRight.appendChild(_pill(`${licSummary.active_count} active`, _licenseTone("active")));
+      }
+      const graceCnt = Number(licSummary.grace_amber_count || 0) + Number(licSummary.grace_red_count || 0);
+      if (graceCnt > 0) {
+        licRight.appendChild(_pill(`${graceCnt} grace`, _licenseTone(Number(licSummary.grace_red_count || 0) > 0 ? "grace_red" : "grace_amber")));
+      }
+      const badCnt = Number(licSummary.expired_count || 0) + Number(licSummary.missing_count || 0) + Number(licSummary.invalid_count || 0);
+      if (badCnt > 0) {
+        licRight.appendChild(_pill(`${badCnt} action req.`, _licenseTone("expired")));
+      }
+    }
+  }
+  if (typeof handleRefreshLicenses === "function") {
+    licRight.appendChild(_iconBtn("refresh-cw", licenseLoading ? "Refreshing..." : "Refresh Licenses", {
+      className: "btn btn-sm btn-ghost pkg-refresh-licenses-btn",
+      disabled: licenseLoading,
+      title: "Renew online-keyed pack leases (zero outbound calls when none exist)",
+      handleClick: () => handleRefreshLicenses(),
+    }));
+  }
+  const instCard = _sectionCard(
+    "key",
+    "Node Licensing & Instance ID",
+    "Share this persistent instance_id with a commercial pack publisher to receive an instance-bound ML-DSA-87 FLK1 license lease.",
+    licRight
+  );
+  const instRow = _el("div", "pkg-instance-id-row");
+  instRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;background:var(--bg-canvas);border:1px solid var(--border);border-radius:6px;";
+  const instVal = _el("code", "pkg-instance-id-value", nodeInstanceId || (licenseStatus?.instance_id_error || "Unavailable"));
+  instVal.style.cssText = "font-size:0.76rem;font-weight:700;color:var(--text);word-break:break-all;";
+  instRow.appendChild(instVal);
+  if (nodeInstanceId) {
+    instRow.appendChild(_iconBtn("copy", "Copy Instance ID", {
+      className: "btn btn-sm btn-ghost pkg-copy-instance-id-btn",
+      title: nodeInstanceId,
+      handleClick: () => {
+        if (typeof handleCopyInstanceId === "function") handleCopyInstanceId(nodeInstanceId);
+        else if (typeof onCopyCommand === "function") onCopyCommand(nodeInstanceId, "Node Instance ID");
+      },
+    }));
+  }
+  instCard.appendChild(instRow);
+  wrap.appendChild(instCard);
 
   // Section A — Installed Sealed Packs
   const sealedRight = _pill(`${sealedPacks.length} installed`, {
@@ -413,6 +754,33 @@ export function renderInstalledTrustTab(host, {
           ? { bg: "var(--status-success-bg)", color: "var(--status-success)", border: "var(--status-success)", icon: "shield-check" }
           : { bg: "var(--status-error-bg)", color: "var(--status-error)", border: "var(--status-error)", icon: "alert-triangle" }
       ));
+      const pkUiCnt = Number(pk.ui_asset_count || 0);
+      if (pkUiCnt > 0) {
+        topLine.appendChild(_pill(`${pkUiCnt} UI asset${pkUiCnt === 1 ? "" : "s"}`, {
+          bg: "var(--bg-subtle)",
+          color: "var(--text)",
+          border: "var(--border)",
+          icon: "code",
+        }));
+      }
+      const licInfo = licByPackId.get(String(pk.pack_id || "")) || null;
+      const needsLic = pk.requires_license === true || licInfo?.requires_license === true;
+      if (needsLic) {
+        const licState = String(licInfo?.state || "missing");
+        let licLabel = "Unlicensed";
+        if (licState === "active") {
+          licLabel = `Licensed (${licInfo?.tier || "active"} · ${licInfo?.days_until_renewal ?? 0}d)`;
+        } else if (licState === "grace_amber") {
+          licLabel = `Grace (${licInfo?.grace_days_left ?? 0}d left)`;
+        } else if (licState === "grace_red") {
+          licLabel = `Grace Urgent (${licInfo?.grace_days_left ?? 0}d left)`;
+        } else if (licState === "expired") {
+          licLabel = "Expired (Read-Only)";
+        } else if (licState === "invalid") {
+          licLabel = "Invalid Lease";
+        }
+        topLine.appendChild(_pill(licLabel, _licenseTone(licState)));
+      }
       info.appendChild(topLine);
 
       const metaLine = _el("div");
@@ -422,10 +790,30 @@ export function renderInstalledTrustTab(host, {
       if (pk.manifest_digest) {
         metaLine.appendChild(_el("span", "", `Digest: ${String(pk.manifest_digest).slice(0, 16)}...`));
       }
+      if (needsLic && licInfo?.customer) {
+        metaLine.appendChild(_el("span", "", `Licensee: ${licInfo.customer}`));
+      }
+      if (needsLic && licInfo?.effective_end) {
+        metaLine.appendChild(_el("span", "", `Lease End: ${licInfo.effective_end}`));
+      }
       info.appendChild(metaLine);
+      if (needsLic && licInfo?.last_refresh_error) {
+        const rErr = _el("div", "pkg-lic-refresh-err", `Last refresh error: ${licInfo.last_refresh_error}`);
+        rErr.style.cssText = "font-size:0.69rem;color:var(--status-warn);";
+        info.appendChild(rErr);
+      }
 
       const actions = _el("div");
-      actions.style.cssText = "display:flex;align-items:center;gap:6px;";
+      actions.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+      if (needsLic && typeof handleActivateLicense === "function") {
+        const actBtn = _iconBtn("key", licInfo?.state === "active" ? "Renew / Update" : "Activate License", {
+          className: "btn btn-sm btn-ghost pkg-activate-license-btn",
+          title: `Activate or update FLK1 license lease for ${pk.pack_id}`,
+          handleClick: () => handleActivateLicense(pk, licInfo),
+        });
+        actBtn.dataset.packId = String(pk.pack_id || "");
+        actions.appendChild(actBtn);
+      }
       const uninstBtn = _iconBtn("trash", "Uninstall", {
         className: "btn btn-sm btn-danger pkg-uninstall-btn",
         style: "background:var(--status-error);color:#ffffff;border-color:var(--status-error);",
@@ -482,6 +870,13 @@ export function renderInstalledTrustTab(host, {
         tdDom.appendChild(document.createTextNode(" "));
         tdDom.appendChild(_pill(`${dom.worker_count} worker${Number(dom.worker_count) === 1 ? "" : "s"}`, {
           bg: "var(--status-info-bg)", color: "var(--status-info)", border: "var(--status-info)"
+        }));
+      }
+      const domUiCnt = Number(dom.ui_asset_count || 0);
+      if (domUiCnt > 0) {
+        tdDom.appendChild(document.createTextNode(" "));
+        tdDom.appendChild(_pill(`${domUiCnt} UI asset${domUiCnt === 1 ? "" : "s"}`, {
+          bg: "var(--bg-subtle)", color: "var(--text)", border: "var(--border)", icon: "code"
         }));
       }
       tr.appendChild(tdDom);
@@ -584,6 +979,29 @@ export function renderInstalledTrustTab(host, {
       nameEl.style.cssText = "font-size:0.78rem;font-weight:700;color:var(--text);";
       line1.appendChild(nameEl);
       line1.appendChild(_pill(String(pub.status || "unknown"), tone));
+      const keyUsage = String(pub.key_usage || "pack_seal").trim();
+      line1.appendChild(_pill(
+        keyUsage,
+        keyUsage === "license_lease"
+          ? { bg: "var(--accent-subtle)", color: "var(--accent)", border: "var(--accent)", icon: "key" }
+          : { bg: "var(--bg-subtle)", color: "var(--text)", border: "var(--border)", icon: "lock" }
+      ));
+      if (pub.source === "pinned") {
+        line1.appendChild(_pill("Pinned", {
+          bg: "var(--status-info-bg)",
+          color: "var(--status-info)",
+          border: "var(--status-info)",
+          icon: "shield",
+          title: "Pre-pinned publisher root shipped with FlockV Core",
+        }));
+      } else if (pub.source === "local_override") {
+        line1.appendChild(_pill("Local Override", {
+          bg: "var(--status-warn-bg)",
+          color: "var(--status-warn)",
+          border: "var(--status-warn)",
+          icon: "alert-triangle",
+        }));
+      }
       if (pub.suite) {
         line1.appendChild(_pill(pub.suite, { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)" }));
       }

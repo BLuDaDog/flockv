@@ -1929,6 +1929,17 @@ DECLARE
     v_profiles_arr jsonb;
     v_seed_skills_arr jsonb;
     v_auth_providers_arr jsonb;
+    v_ui_assets_obj jsonb := NULL;
+    v_ui_asset_names jsonb := '[]'::jsonb;
+    v_ui_asset_cnt int := 0;
+    v_ui_asset_total_bytes bigint := 0;
+    v_ui_asset_rec record;
+    v_ui_asset_bytes int;
+    v_ui_asset_ctype text;
+    v_core_14 constant text[] := ARRAY[
+        'cognition','database','docs','ekv','http','hypervisor','identity',
+        'inference','room','sdlc','system','tracker','web','workflow'
+    ]::text[];
 
     v_to_insert jsonb := '[]'::jsonb;
     v_to_update jsonb := '[]'::jsonb;
@@ -2073,6 +2084,44 @@ BEGIN
     v_auth_providers_arr := CASE WHEN jsonb_exists(p_bundle, 'auth_providers') THEN p_bundle->'auth_providers' ELSE '[]'::jsonb END;
     IF v_auth_providers_arr IS NULL OR jsonb_typeof(v_auth_providers_arr) <> 'array' THEN
         RAISE EXCEPTION '[1004] Invalid bundle.auth_providers (expected JSON array).';
+    END IF;
+    IF jsonb_exists(p_bundle, 'ui_assets') AND p_bundle->'ui_assets' <> 'null'::jsonb THEN
+        IF jsonb_typeof(p_bundle->'ui_assets') <> 'object' THEN
+            RAISE EXCEPTION '[1004] Invalid bundle.ui_assets (expected JSON object mapping filename -> UTF-8 string).';
+        END IF;
+        v_ui_assets_obj := p_bundle->'ui_assets';
+        SELECT COUNT(*)::int INTO v_ui_asset_cnt FROM jsonb_object_keys(v_ui_assets_obj);
+        IF v_ui_asset_cnt > 25 THEN
+            RAISE EXCEPTION '[1004] Pack ui_assets exceeds max file count (% > 25).', v_ui_asset_cnt;
+        END IF;
+        IF v_ui_asset_cnt > 0 THEN
+            IF v_scope_mode <> 'domains' OR COALESCE(array_length(v_domains, 1), 0) <> 1 THEN
+                RAISE EXCEPTION '[1004] Unsealed bundle ui_assets requires scope_mode = "domains" with exactly one domain.';
+            END IF;
+            IF v_domains[1] = ANY(v_core_14) THEN
+                RAISE EXCEPTION '[1005] Core-14 domain "%" cannot carry unsealed pack ui_assets.', v_domains[1];
+            END IF;
+            IF EXISTS (SELECT 1 FROM public.pack_installs WHERE pack_id = v_domains[1]) THEN
+                RAISE EXCEPTION '[1005] Pack "%" is sealed in pack_installs; refusing unsealed ui_assets overwrite.', v_domains[1];
+            END IF;
+            FOR v_ui_asset_rec IN SELECT key AS fn, value AS val FROM jsonb_each(v_ui_assets_obj) ORDER BY key ASC LOOP
+                IF v_ui_asset_rec.fn !~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.(js|css|svg)$' OR position('..' in v_ui_asset_rec.fn) > 0 THEN
+                    RAISE EXCEPTION '[1004] Invalid ui_assets filename "%" (expected flat .js/.css/.svg).', v_ui_asset_rec.fn;
+                END IF;
+                IF jsonb_typeof(v_ui_asset_rec.val) <> 'string' THEN
+                    RAISE EXCEPTION '[1004] ui_assets["%"] must be a UTF-8 string.', v_ui_asset_rec.fn;
+                END IF;
+                v_ui_asset_bytes := octet_length(convert_to(v_ui_asset_rec.val #>> '{}', 'UTF8'));
+                IF v_ui_asset_bytes > 524288 THEN
+                    RAISE EXCEPTION '[1004] ui_assets["%"] exceeds max file size (% > 524288 bytes).', v_ui_asset_rec.fn, v_ui_asset_bytes;
+                END IF;
+                v_ui_asset_total_bytes := v_ui_asset_total_bytes + v_ui_asset_bytes;
+                IF v_ui_asset_total_bytes > 2097152 THEN
+                    RAISE EXCEPTION '[1004] Pack ui_assets exceeds max total size (% > 2097152 bytes).', v_ui_asset_total_bytes;
+                END IF;
+                v_ui_asset_names := v_ui_asset_names || jsonb_build_array(v_ui_asset_rec.fn);
+            END LOOP;
+        END IF;
     END IF;
 
     SELECT class_path INTO v_inst_root
@@ -3016,7 +3065,7 @@ BEGIN
                 'to_keep_auth_providers', jsonb_array_length(v_to_keep_auth_providers),
                 'to_prune', jsonb_array_length(v_to_prune),
                 'blocked_prunes', jsonb_array_length(v_blocked_prunes)
-            ),
+            ) || CASE WHEN v_ui_asset_cnt > 0 THEN jsonb_build_object('ui_assets', v_ui_asset_cnt) ELSE '{}'::jsonb END,
             'to_insert', v_to_insert,
             'to_update', v_to_update,
             'to_seed_settings', v_to_seed_settings,
@@ -3037,7 +3086,7 @@ BEGIN
             'to_keep_auth_providers', v_to_keep_auth_providers,
             'to_prune', v_to_prune,
             'blocked_prunes', v_blocked_prunes
-        );
+        ) || CASE WHEN v_ui_asset_cnt > 0 THEN jsonb_build_object('ui_assets_to_upsert', v_ui_asset_names) ELSE '{}'::jsonb END;
     END IF;
 
     IF jsonb_array_length(v_blocked_prunes) > 0 THEN
@@ -3345,6 +3394,35 @@ BEGIN
         END LOOP;
     END IF;
 
+    -- Phase 4: Replace unsealed single-domain pack UI assets atomically
+    IF v_ui_asset_cnt > 0 THEN
+        DELETE FROM public.pack_ui_assets
+        WHERE pack_id = v_domains[1] AND NOT is_sealed;
+        FOR v_ui_asset_rec IN SELECT key AS fn, (value #>> '{}') AS txt FROM jsonb_each(v_ui_assets_obj) ORDER BY key ASC LOOP
+            v_ui_asset_ctype := CASE
+                WHEN lower(v_ui_asset_rec.fn) LIKE '%.js' THEN 'application/javascript; charset=utf-8'
+                WHEN lower(v_ui_asset_rec.fn) LIKE '%.css' THEN 'text/css; charset=utf-8'
+                ELSE 'image/svg+xml'
+            END;
+            INSERT INTO public.pack_ui_assets (
+                pack_id, filename, domain, content, content_type, sha512, sha256,
+                byte_size, is_sealed, pack_version, updated_at
+            ) VALUES (
+                v_domains[1],
+                v_ui_asset_rec.fn,
+                v_domains[1],
+                v_ui_asset_rec.txt,
+                v_ui_asset_ctype,
+                '',
+                encode(sha256(convert_to(v_ui_asset_rec.txt, 'UTF8')), 'hex'),
+                octet_length(convert_to(v_ui_asset_rec.txt, 'UTF8')),
+                false,
+                '',
+                EXTRACT(EPOCH FROM clock_timestamp())
+            );
+        END LOOP;
+    END IF;
+
     RETURN jsonb_build_object(
         'status', 'applied',
         'bundle_version', '2.0',
@@ -3371,7 +3449,7 @@ BEGIN
             'kept_auth_providers', jsonb_array_length(v_kept_auth_providers_out),
             'pruned', jsonb_array_length(v_pruned_out),
             'blocked_prunes', 0
-        ),
+        ) || CASE WHEN v_ui_asset_cnt > 0 THEN jsonb_build_object('ui_assets', v_ui_asset_cnt) ELSE '{}'::jsonb END,
         'inserted', v_inserted_out,
         'updated', v_updated_out,
         'seeded_settings', v_seeded_out,
@@ -3392,16 +3470,17 @@ BEGIN
         'kept_auth_providers', v_kept_auth_providers_out,
         'pruned', v_pruned_out,
         'blocked_prunes', '[]'::jsonb
-    );
+    ) || CASE WHEN v_ui_asset_cnt > 0 THEN jsonb_build_object('ui_assets_upserted', v_ui_asset_names) ELSE '{}'::jsonb END;
 END;
 $_$;
 
 
 --
--- Name: fn_package_import_sealed_pack(jsonb, jsonb, double precision); Type: FUNCTION; Schema: public; Owner: -
+-- Name: fn_package_import_sealed_pack(jsonb, jsonb, double precision, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE OR REPLACE FUNCTION public.fn_package_import_sealed_pack(p_pack_manifest jsonb, p_nodes jsonb, p_installed_at double precision) RETURNS jsonb
+DROP FUNCTION IF EXISTS public.fn_package_import_sealed_pack(jsonb, jsonb, double precision);
+CREATE OR REPLACE FUNCTION public.fn_package_import_sealed_pack(p_pack_manifest jsonb, p_nodes jsonb, p_installed_at double precision, p_ui_assets jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
     LANGUAGE plpgsql
     AS $_$
 DECLARE
@@ -3435,6 +3514,20 @@ DECLARE
     v_upserted jsonb := '[]'::jsonb;
     v_pruned jsonb := '[]'::jsonb;
     v_node_list jsonb;
+    v_ui_assets_obj jsonb := COALESCE(p_ui_assets, '{}'::jsonb);
+    v_ui_asset_keys text[] := '{}'::text[];
+    v_ui_asset_list jsonb := '[]'::jsonb;
+    v_ui_asset_cnt int := 0;
+    v_ui_asset_rec record;
+    v_ui_asset_txt text;
+    v_ui_asset_ctype text;
+    v_ui_asset_sha512 text;
+    v_ui_asset_sha256 text;
+    v_ui_asset_bytes int;
+    v_ui_asset_expected_sha512 text;
+    v_ui_asset_total bigint := 0;
+    v_manifest_asset_digests jsonb := COALESCE(p_pack_manifest->'asset_digests', '{}'::jsonb);
+    v_pack_domain text := split_part(v_pack_id, '.', 1);
 BEGIN
     IF v_pack_id = '' OR v_publisher_id = '' OR v_key_id = '' OR v_pack_version = '' OR v_pack_seq IS NULL OR v_pack_seq <= 0 OR v_manifest_digest = '' OR v_manifest_sig = '' THEN
         RAISE EXCEPTION '[1005] Invalid verified pack manifest passed to fn_package_import_sealed_pack.';
@@ -3707,6 +3800,93 @@ BEGIN
         extension_hooks = EXCLUDED.extension_hooks,
         installed_at = EXCLUDED.installed_at;
 
+    -- Persist verified UI assets atomically inside the same sealed install transaction
+    IF jsonb_typeof(v_ui_assets_obj) <> 'object' THEN
+        RAISE EXCEPTION '[1005] Invalid p_ui_assets passed to fn_package_import_sealed_pack.';
+    END IF;
+    IF p_pack_manifest ? 'asset_digests' AND jsonb_typeof(p_pack_manifest->'asset_digests') <> 'object' THEN
+        RAISE EXCEPTION '[1005] Invalid asset_digests in pack manifest.';
+    END IF;
+    IF (SELECT COUNT(*) FROM jsonb_object_keys(v_ui_assets_obj)) > 25 THEN
+        RAISE EXCEPTION '[1005] Sealed pack ui_assets exceeds max file count (25).';
+    END IF;
+
+    SELECT COALESCE(array_agg(k ORDER BY k ASC), '{}'::text[])
+    INTO v_ui_asset_keys
+    FROM jsonb_object_keys(v_ui_assets_obj) AS k;
+
+    IF COALESCE(array_length(v_ui_asset_keys, 1), 0) > 0 THEN
+        IF v_pack_domain = ANY(v_core_domains) THEN
+            RAISE EXCEPTION '[1003] Core domain pack_id "%" cannot persist sealed UI assets.', v_pack_id;
+        END IF;
+        DELETE FROM public.pack_ui_assets
+        WHERE pack_id = v_pack_id
+          AND NOT (filename = ANY(v_ui_asset_keys));
+    ELSE
+        DELETE FROM public.pack_ui_assets
+        WHERE pack_id = v_pack_id;
+    END IF;
+
+    FOR v_ui_asset_rec IN SELECT key AS fn, value AS val FROM jsonb_each(v_ui_assets_obj) ORDER BY key ASC LOOP
+        IF v_ui_asset_rec.fn !~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.(js|css|svg)$' OR position('..' in v_ui_asset_rec.fn) > 0 THEN
+            RAISE EXCEPTION '[1005] Invalid sealed UI asset filename "%".', v_ui_asset_rec.fn;
+        END IF;
+        IF jsonb_typeof(v_ui_asset_rec.val) = 'object' THEN
+            v_ui_asset_txt := COALESCE(v_ui_asset_rec.val->>'content', '');
+            v_ui_asset_sha512 := btrim(COALESCE(v_ui_asset_rec.val->>'sha512', ''));
+        ELSIF jsonb_typeof(v_ui_asset_rec.val) = 'string' THEN
+            v_ui_asset_txt := v_ui_asset_rec.val #>> '{}';
+            v_ui_asset_sha512 := btrim(COALESCE(v_manifest_asset_digests->>v_ui_asset_rec.fn, ''));
+        ELSE
+            RAISE EXCEPTION '[1005] Invalid sealed UI asset entry for "%".', v_ui_asset_rec.fn;
+        END IF;
+        v_ui_asset_expected_sha512 := btrim(COALESCE(v_manifest_asset_digests->>v_ui_asset_rec.fn, ''));
+        IF v_ui_asset_expected_sha512 = '' OR v_ui_asset_sha512 <> v_ui_asset_expected_sha512 THEN
+            RAISE EXCEPTION '[1005] Sealed UI asset digest missing or mismatched for "%".', v_ui_asset_rec.fn;
+        END IF;
+        v_ui_asset_bytes := octet_length(convert_to(v_ui_asset_txt, 'UTF8'));
+        IF v_ui_asset_bytes > 524288 THEN
+            RAISE EXCEPTION '[1005] Sealed UI asset "%" exceeds max size (512 KB).', v_ui_asset_rec.fn;
+        END IF;
+        v_ui_asset_total := v_ui_asset_total + v_ui_asset_bytes;
+        IF v_ui_asset_total > 2097152 THEN
+            RAISE EXCEPTION '[1005] Sealed pack ui_assets exceeds total limit (2 MB).';
+        END IF;
+        v_ui_asset_sha256 := encode(sha256(convert_to(v_ui_asset_txt, 'UTF8')), 'hex');
+        IF jsonb_typeof(v_ui_asset_rec.val) = 'object' AND COALESCE(v_ui_asset_rec.val->>'sha256', '') <> '' AND (v_ui_asset_rec.val->>'sha256') <> v_ui_asset_sha256 THEN
+            RAISE EXCEPTION '[1005] Sealed UI asset SHA-256 mismatch for "%".', v_ui_asset_rec.fn;
+        END IF;
+        v_ui_asset_ctype := CASE
+            WHEN lower(v_ui_asset_rec.fn) LIKE '%.js' THEN 'application/javascript; charset=utf-8'
+            WHEN lower(v_ui_asset_rec.fn) LIKE '%.css' THEN 'text/css; charset=utf-8'
+            ELSE 'image/svg+xml'
+        END;
+        INSERT INTO public.pack_ui_assets (
+            pack_id, filename, domain, content, content_type, sha512, sha256,
+            byte_size, is_sealed, pack_version, updated_at
+        ) VALUES (
+            v_pack_id, v_ui_asset_rec.fn, v_pack_domain, v_ui_asset_txt, v_ui_asset_ctype,
+            v_ui_asset_sha512, v_ui_asset_sha256, v_ui_asset_bytes, true, v_pack_version,
+            COALESCE(p_installed_at, EXTRACT(EPOCH FROM clock_timestamp()))
+        )
+        ON CONFLICT (pack_id, filename) DO UPDATE SET
+            domain = EXCLUDED.domain,
+            content = EXCLUDED.content,
+            content_type = EXCLUDED.content_type,
+            sha512 = EXCLUDED.sha512,
+            sha256 = EXCLUDED.sha256,
+            byte_size = EXCLUDED.byte_size,
+            is_sealed = true,
+            pack_version = EXCLUDED.pack_version,
+            updated_at = EXCLUDED.updated_at;
+        v_ui_asset_cnt := v_ui_asset_cnt + 1;
+        v_ui_asset_list := v_ui_asset_list || jsonb_build_array(v_ui_asset_rec.fn);
+    END LOOP;
+
+    IF (SELECT COUNT(*) FROM jsonb_object_keys(v_manifest_asset_digests)) <> v_ui_asset_cnt THEN
+        RAISE EXCEPTION '[1005] Sealed pack "%" ui_assets count (%) does not match manifest asset_digests.', v_pack_id, v_ui_asset_cnt;
+    END IF;
+
     RETURN jsonb_build_object(
         'status', 'applied',
         'sealed_pack', true,
@@ -3719,8 +3899,10 @@ BEGIN
         'counts', jsonb_build_object(
             'upserted', jsonb_array_length(v_upserted),
             'pruned', jsonb_array_length(v_pruned),
-            'blocked_prunes', 0
+            'blocked_prunes', 0,
+            'ui_assets', v_ui_asset_cnt
         ),
+        'ui_assets_list', v_ui_asset_list,
         'upserted', v_upserted,
         'pruned', v_pruned
     );
@@ -3750,6 +3932,7 @@ DECLARE
     v_workers text[] := ARRAY[]::text[];
     v_removed_records bigint := 0;
     v_removed_nodes integer := 0;
+    v_removed_ui_assets integer := 0;
     v_prev_hash text := '';
     v_entry_id text;
     v_ts double precision := EXTRACT(EPOCH FROM clock_timestamp());
@@ -3835,6 +4018,10 @@ BEGIN
     WHERE ce.target_class_path = ANY(v_cps)
       AND NOT public.fn_is_sealed_node(ce.source_class_path);
 
+    DELETE FROM public.pack_ui_assets
+    WHERE (domain = v_dom OR pack_id = v_dom) AND NOT is_sealed;
+    GET DIAGNOSTICS v_removed_ui_assets = ROW_COUNT;
+
     DELETE FROM public.catalog_nodes cn
     WHERE cn.domain = v_dom
       AND cn.pack_seal IS NULL;
@@ -3851,6 +4038,7 @@ BEGIN
         'domain', v_dom,
         'removed_nodes', v_removed_nodes,
         'removed_data_records', v_removed_records,
+        'removed_ui_assets', v_removed_ui_assets,
         'purge_data_records', COALESCE(p_purge_data_records, false),
         'running_workers', to_jsonb(v_workers)
     );
@@ -3880,6 +4068,7 @@ BEGIN
         'domain', v_dom,
         'removed_nodes', v_removed_nodes,
         'removed_data_records', v_removed_records,
+        'removed_ui_assets', v_removed_ui_assets,
         'running_workers', to_jsonb(v_workers),
         'running_workers_notice', v_workers_notice,
         'disk_files_notice', v_disk_notice
@@ -3902,6 +4091,8 @@ DECLARE
     v_rec record;
     v_deleted jsonb := '[]'::jsonb;
     v_deleted_records integer := 0;
+    v_deleted_ui_assets integer := 0;
+    v_deleted_licenses integer := 0;
     v_row_rc integer := 0;
     v_prev_hash text := '';
     v_entry_id text;
@@ -3950,6 +4141,12 @@ BEGIN
         END IF;
     END LOOP;
 
+    DELETE FROM public.pack_ui_assets WHERE pack_id = v_pack_id;
+    GET DIAGNOSTICS v_deleted_ui_assets = ROW_COUNT;
+
+    DELETE FROM public.pack_licenses WHERE pack_id = v_pack_id;
+    GET DIAGNOSTICS v_deleted_licenses = ROW_COUNT;
+
     DELETE FROM public.pack_installs WHERE pack_id = v_pack_id;
 
     SELECT COALESCE(entry_hash, '') INTO v_prev_hash
@@ -3967,6 +4164,8 @@ BEGIN
         'pack_seq', v_row.pack_seq,
         'deleted_count', jsonb_array_length(v_deleted),
         'deleted_records_count', v_deleted_records,
+        'deleted_ui_assets_count', v_deleted_ui_assets,
+        'deleted_license_count', v_deleted_licenses,
         'deleted_nodes', v_deleted
     );
     v_hash := encode(
@@ -3993,6 +4192,8 @@ BEGIN
         'pack_seq', v_row.pack_seq,
         'deleted_count', jsonb_array_length(v_deleted),
         'deleted_records_count', v_deleted_records,
+        'deleted_ui_assets_count', v_deleted_ui_assets,
+        'deleted_license_count', v_deleted_licenses,
         'deleted_nodes', v_deleted
     );
 END;
@@ -6678,6 +6879,60 @@ CREATE TABLE IF NOT EXISTS public.pack_installs (
 
 
 --
+-- Name: pack_licenses; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE IF NOT EXISTS public.pack_licenses (
+    pack_id text NOT NULL,
+    publisher_id text NOT NULL,
+    key_id text NOT NULL,
+    license_id text NOT NULL,
+    instance_id text NOT NULL,
+    customer text NOT NULL,
+    tier text NOT NULL,
+    lease_token text NOT NULL,
+    license_key_enc text,
+    issued_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    lease_valid_until timestamp with time zone NOT NULL,
+    grace_days integer NOT NULL,
+    seats integer,
+    features jsonb DEFAULT '[]'::jsonb NOT NULL,
+    activation_mode text NOT NULL,
+    last_refresh_at timestamp with time zone,
+    last_refresh_error text DEFAULT ''::text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by text DEFAULT 'system'::text NOT NULL,
+    CONSTRAINT pack_licenses_activation_mode_check CHECK ((activation_mode = ANY (ARRAY['online'::text, 'offline'::text]))),
+    CONSTRAINT pack_licenses_grace_days_check CHECK (((grace_days >= 0) AND (grace_days <= 90))),
+    CONSTRAINT pack_licenses_seats_check CHECK (((seats IS NULL) OR (seats > 0)))
+);
+
+
+--
+-- Name: pack_ui_assets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE IF NOT EXISTS public.pack_ui_assets (
+    pack_id text NOT NULL,
+    filename text NOT NULL,
+    domain text NOT NULL,
+    content text NOT NULL,
+    content_type text NOT NULL,
+    sha512 text NOT NULL,
+    sha256 text NOT NULL,
+    byte_size integer NOT NULL,
+    is_sealed boolean DEFAULT false NOT NULL,
+    pack_version text DEFAULT ''::text NOT NULL,
+    updated_at double precision DEFAULT EXTRACT(epoch FROM clock_timestamp()) NOT NULL,
+    CONSTRAINT pack_ui_assets_byte_size_check CHECK (((byte_size >= 0) AND (byte_size <= 524288))),
+    CONSTRAINT pack_ui_assets_filename_check CHECK ((filename ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.(js|css|svg)$'::text))
+);
+
+ALTER TABLE ONLY public.pack_ui_assets FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: pubkey_authorizations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7127,6 +7382,28 @@ END $flock_ddl$;
 
 
 --
+-- Name: pack_licenses pack_licenses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+DO $flock_ddl$ BEGIN
+    ALTER TABLE ONLY public.pack_licenses
+    ADD CONSTRAINT pack_licenses_pkey PRIMARY KEY (pack_id);
+EXCEPTION WHEN duplicate_object OR duplicate_table OR invalid_table_definition THEN NULL;
+END $flock_ddl$;
+
+
+--
+-- Name: pack_ui_assets pack_ui_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+DO $flock_ddl$ BEGIN
+    ALTER TABLE ONLY public.pack_ui_assets
+    ADD CONSTRAINT pack_ui_assets_pkey PRIMARY KEY (pack_id, filename);
+EXCEPTION WHEN duplicate_object OR duplicate_table OR invalid_table_definition THEN NULL;
+END $flock_ddl$;
+
+
+--
 -- Name: pubkey_authorizations pubkey_authorizations_npub_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7441,6 +7718,13 @@ CREATE INDEX IF NOT EXISTS idx_pack_installs_node_list_gin ON public.pack_instal
 
 
 --
+-- Name: idx_pack_ui_assets_domain; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX IF NOT EXISTS idx_pack_ui_assets_domain ON public.pack_ui_assets USING btree (domain);
+
+
+--
 -- Name: idx_room_favorites_principal_ts; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7697,6 +7981,46 @@ CREATE POLICY flock_app_insert ON public.catalog_nodes FOR INSERT TO flock_app W
 
 
 --
+-- Name: pack_ui_assets flock_app_pack_ui_assets_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+DROP POLICY IF EXISTS flock_app_pack_ui_assets_delete ON public.pack_ui_assets;
+CREATE POLICY flock_app_pack_ui_assets_delete ON public.pack_ui_assets FOR DELETE TO flock_app USING (((NOT is_sealed) AND (NOT (EXISTS ( SELECT 1
+   FROM public.pack_installs pi
+  WHERE (pi.pack_id = pack_ui_assets.pack_id)))) AND (domain <> ALL (ARRAY['cognition'::text, 'database'::text, 'docs'::text, 'ekv'::text, 'http'::text, 'hypervisor'::text, 'identity'::text, 'inference'::text, 'room'::text, 'sdlc'::text, 'system'::text, 'tracker'::text, 'web'::text, 'workflow'::text]))));
+
+
+--
+-- Name: pack_ui_assets flock_app_pack_ui_assets_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+DROP POLICY IF EXISTS flock_app_pack_ui_assets_insert ON public.pack_ui_assets;
+CREATE POLICY flock_app_pack_ui_assets_insert ON public.pack_ui_assets FOR INSERT TO flock_app WITH CHECK (((NOT is_sealed) AND (NOT (EXISTS ( SELECT 1
+   FROM public.pack_installs pi
+  WHERE (pi.pack_id = pack_ui_assets.pack_id)))) AND (domain <> ALL (ARRAY['cognition'::text, 'database'::text, 'docs'::text, 'ekv'::text, 'http'::text, 'hypervisor'::text, 'identity'::text, 'inference'::text, 'room'::text, 'sdlc'::text, 'system'::text, 'tracker'::text, 'web'::text, 'workflow'::text]))));
+
+
+--
+-- Name: pack_ui_assets flock_app_pack_ui_assets_select; Type: POLICY; Schema: public; Owner: -
+--
+
+DROP POLICY IF EXISTS flock_app_pack_ui_assets_select ON public.pack_ui_assets;
+CREATE POLICY flock_app_pack_ui_assets_select ON public.pack_ui_assets FOR SELECT TO flock_app USING (true);
+
+
+--
+-- Name: pack_ui_assets flock_app_pack_ui_assets_update; Type: POLICY; Schema: public; Owner: -
+--
+
+DROP POLICY IF EXISTS flock_app_pack_ui_assets_update ON public.pack_ui_assets;
+CREATE POLICY flock_app_pack_ui_assets_update ON public.pack_ui_assets FOR UPDATE TO flock_app USING (((NOT is_sealed) AND (NOT (EXISTS ( SELECT 1
+   FROM public.pack_installs pi
+  WHERE (pi.pack_id = pack_ui_assets.pack_id)))) AND (domain <> ALL (ARRAY['cognition'::text, 'database'::text, 'docs'::text, 'ekv'::text, 'http'::text, 'hypervisor'::text, 'identity'::text, 'inference'::text, 'room'::text, 'sdlc'::text, 'system'::text, 'tracker'::text, 'web'::text, 'workflow'::text])))) WITH CHECK (((NOT is_sealed) AND (NOT (EXISTS ( SELECT 1
+   FROM public.pack_installs pi
+  WHERE (pi.pack_id = pack_ui_assets.pack_id)))) AND (domain <> ALL (ARRAY['cognition'::text, 'database'::text, 'docs'::text, 'ekv'::text, 'http'::text, 'hypervisor'::text, 'identity'::text, 'inference'::text, 'room'::text, 'sdlc'::text, 'system'::text, 'tracker'::text, 'web'::text, 'workflow'::text]))));
+
+
+--
 -- Name: catalog_nodes flock_app_select; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -7727,6 +8051,20 @@ CREATE POLICY flock_pack_installer_all ON public.catalog_nodes TO flock_pack_ins
 DROP POLICY IF EXISTS flock_pack_installer_edges_all ON public.catalog_edges;
 CREATE POLICY flock_pack_installer_edges_all ON public.catalog_edges TO flock_pack_installer USING (true) WITH CHECK (true);
 
+
+--
+-- Name: pack_ui_assets flock_pack_installer_pack_ui_assets_all; Type: POLICY; Schema: public; Owner: -
+--
+
+DROP POLICY IF EXISTS flock_pack_installer_pack_ui_assets_all ON public.pack_ui_assets;
+CREATE POLICY flock_pack_installer_pack_ui_assets_all ON public.pack_ui_assets TO flock_pack_installer USING (true) WITH CHECK (true);
+
+
+--
+-- Name: pack_ui_assets; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.pack_ui_assets ENABLE ROW LEVEL SECURITY;
 
 --
 -- PostgreSQL database dump complete

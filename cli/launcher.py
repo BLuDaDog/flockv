@@ -943,10 +943,12 @@ DECLARE
         'catalog_edges',
         'catalog_revisions',
         'mode_overrides',
-        'pack_installs'
+        'pack_installs',
+        'pack_ui_assets',
+        'pack_licenses'
     ];
     v_inst_fns text[] := ARRAY[
-        'public.fn_package_import_sealed_pack(jsonb, jsonb, double precision)',
+        'public.fn_package_import_sealed_pack(jsonb, jsonb, double precision, jsonb)',
         'public.fn_package_uninstall_pack(text, text)',
         'public.fn_is_sealed_node(text)',
         'public.fn_is_installed_pack_node(text, text)',
@@ -1052,6 +1054,51 @@ BEGIN
 
         DROP POLICY IF EXISTS flock_pack_installer_all ON public.catalog_nodes;
         CREATE POLICY flock_pack_installer_all ON public.catalog_nodes
+            FOR ALL TO "{installer_user}" USING (true) WITH CHECK (true);
+    END IF;
+
+    IF to_regclass('public.pack_ui_assets') IS NOT NULL THEN
+        ALTER TABLE public.pack_ui_assets ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE public.pack_ui_assets FORCE ROW LEVEL SECURITY;
+
+        DROP POLICY IF EXISTS flock_app_pack_ui_assets_select ON public.pack_ui_assets;
+        CREATE POLICY flock_app_pack_ui_assets_select ON public.pack_ui_assets
+            FOR SELECT TO "{app_user}" USING (true);
+
+        DROP POLICY IF EXISTS flock_app_pack_ui_assets_insert ON public.pack_ui_assets;
+        CREATE POLICY flock_app_pack_ui_assets_insert ON public.pack_ui_assets
+            FOR INSERT TO "{app_user}"
+            WITH CHECK (
+                NOT is_sealed
+                AND NOT EXISTS (SELECT 1 FROM public.pack_installs pi WHERE pi.pack_id = pack_ui_assets.pack_id)
+                AND domain <> ALL(ARRAY['cognition','database','docs','ekv','http','hypervisor','identity','inference','room','sdlc','system','tracker','web','workflow']::text[])
+            );
+
+        DROP POLICY IF EXISTS flock_app_pack_ui_assets_update ON public.pack_ui_assets;
+        CREATE POLICY flock_app_pack_ui_assets_update ON public.pack_ui_assets
+            FOR UPDATE TO "{app_user}"
+            USING (
+                NOT is_sealed
+                AND NOT EXISTS (SELECT 1 FROM public.pack_installs pi WHERE pi.pack_id = pack_ui_assets.pack_id)
+                AND domain <> ALL(ARRAY['cognition','database','docs','ekv','http','hypervisor','identity','inference','room','sdlc','system','tracker','web','workflow']::text[])
+            )
+            WITH CHECK (
+                NOT is_sealed
+                AND NOT EXISTS (SELECT 1 FROM public.pack_installs pi WHERE pi.pack_id = pack_ui_assets.pack_id)
+                AND domain <> ALL(ARRAY['cognition','database','docs','ekv','http','hypervisor','identity','inference','room','sdlc','system','tracker','web','workflow']::text[])
+            );
+
+        DROP POLICY IF EXISTS flock_app_pack_ui_assets_delete ON public.pack_ui_assets;
+        CREATE POLICY flock_app_pack_ui_assets_delete ON public.pack_ui_assets
+            FOR DELETE TO "{app_user}"
+            USING (
+                NOT is_sealed
+                AND NOT EXISTS (SELECT 1 FROM public.pack_installs pi WHERE pi.pack_id = pack_ui_assets.pack_id)
+                AND domain <> ALL(ARRAY['cognition','database','docs','ekv','http','hypervisor','identity','inference','room','sdlc','system','tracker','web','workflow']::text[])
+            );
+
+        DROP POLICY IF EXISTS flock_pack_installer_pack_ui_assets_all ON public.pack_ui_assets;
+        CREATE POLICY flock_pack_installer_pack_ui_assets_all ON public.pack_ui_assets
             FOR ALL TO "{installer_user}" USING (true) WITH CHECK (true);
     END IF;
 
@@ -1206,6 +1253,54 @@ def ensure_pack_publishers_secret(base_dir: Path | None = None) -> Path:
             os.chmod(target, 0o600)
         except OSError:
             pass
+    return target
+
+
+def ensure_instance_id_secret(base_dir: Path | None = None) -> Path:
+    """Ensure persistent node instance_id ('flk_inst_<24-hex>') exists at secrets/instance_id (0600)."""
+    import re as _re
+
+    root = _resolve_runtime_root(base_dir)
+    secrets_dir = root / "secrets"
+    secrets_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(secrets_dir, 0o700)
+    except OSError:
+        pass
+    target = secrets_dir / "instance_id"
+    if target.is_dir():
+        raise SystemExit(f"[!] Invalid instance_id path is a directory: {target}")
+    pat = _re.compile(r"^flk_inst_[0-9a-f]{24}$")
+    if target.is_file():
+        existing = target.read_text(encoding="utf-8").strip()
+        if existing:
+            if not pat.fullmatch(existing):
+                raise SystemExit(
+                    f"[!] Invalid existing instance_id in {target} (expected flk_inst_<24-hex>)."
+                )
+            try:
+                os.chmod(target, 0o600)
+            except OSError:
+                pass
+            return target
+    inst_val = f"flk_inst_{_secrets_mod.token_hex(12)}"
+    tmp_path = secrets_dir / f".instance_id.tmp.{os.getpid()}"
+    try:
+        fd = os.open(str(tmp_path), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, (inst_val + "\n").encode("ascii"))
+        finally:
+            os.close(fd)
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, target)
+        os.chmod(target, 0o600)
+        print(f"  [+] Generated persistent node instance_id ({target}, mode 0600)")
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
     return target
 
 
@@ -1385,6 +1480,7 @@ def cmd_up(runtime_bin: str, manifests: list[dict], *, recreate: bool = False):
     _, rt_vals = ensure_postgres_runtime_secret(root)
     ensure_pack_ipc_token_secret(root)
     ensure_oidc_signing_key_secret(root)
+    ensure_instance_id_secret(root)
     ensure_ekv_sovereign_secret(root)
     ensure_inbound_secret_file(root)
     ensure_pack_publishers_secret(root)
@@ -1738,6 +1834,9 @@ if __name__ == "__main__":
     elif action == "pack":
         from sdk.pack_seal import cli_main as pack_cli_main
         pack_cli_main(sys.argv[2:])
+    elif action == "license":
+        from sdk.pack_seal import license_cli_main
+        license_cli_main(sys.argv[2:])
     else:
         oci = resolve_oci_runtime()
         manifests = load_manifests()
@@ -1753,4 +1852,4 @@ if __name__ == "__main__":
         elif action == "status":
             cmd_status(oci)
         else:
-            sys.exit("Usage: fos {up [--recreate]|down|status|tunnel [user@host] [--all]|release|deploy [--dry-run] [--no-pull]|pack {keygen,seal,verify}|auth break-glass [--principal P] [--ttl S]|pair-admin <CODE>}")
+            sys.exit("Usage: fos {up [--recreate]|down|status|tunnel [user@host] [--all]|release|deploy [--dry-run] [--no-pull]|pack {keygen,seal,export,verify,trust}|license {mint,verify,inspect,list}|auth break-glass [--principal P] [--ttl S]|pair-admin <CODE>}")

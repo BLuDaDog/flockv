@@ -146,6 +146,110 @@ if [ "$ACTION" = "release" ] || [ "$ACTION" = "deploy" ] || [ "$ACTION" = "pack"
     ROOT_MOUNT_MODE="rw"
 fi
 
+# Auto bind-mount external host parent dirs for './fos license' file flags (:rw for --ledger/--out, :ro for inputs)
+EXTRA_MOUNT_LINES=""
+if [ "$ACTION" = "license" ]; then
+    RW_DIRS=""
+    RO_DIRS=""
+    EXPECT_MODE=""
+    EXPECT_FLAG=""
+    _fos_add_dir() {
+        _mode="$1"
+        _raw="$2"
+        _flag="$3"
+        case "$_raw" in
+            @*) _raw="${_raw#@}" ;;
+        esac
+        case "$_flag" in
+            --lease)
+                case "$_raw" in
+                    FLK1.*) return 0 ;;
+                esac
+                ;;
+        esac
+        case "$_raw" in
+            /*) ;;
+            *) return 0 ;;
+        esac
+        _dir="$(dirname "$_raw")"
+        [ -z "$_dir" ] && return 0
+        if [ "$_dir" = "/" ]; then
+            return 0
+        fi
+        case "$_raw" in
+            "${FLOCK_HOST_ROOT}"/*)
+                if [ "$_mode" = "ro" ]; then
+                    return 0
+                fi
+                ;;
+        esac
+        if [ "$_mode" = "rw" ]; then
+            mkdir -p "$_dir" 2>/dev/null || true
+            case "
+${RW_DIRS}
+" in
+                *"
+${_dir}
+"*) ;;
+                *) RW_DIRS="${RW_DIRS}${RW_DIRS:+
+}${_dir}" ;;
+            esac
+        else
+            [ -d "$_dir" ] || return 0
+            case "
+${RO_DIRS}
+" in
+                *"
+${_dir}
+"*) ;;
+                *) RO_DIRS="${RO_DIRS}${RO_DIRS:+
+}${_dir}" ;;
+            esac
+        fi
+    }
+    for _arg in "$@"; do
+        if [ -n "$EXPECT_MODE" ]; then
+            _fos_add_dir "$EXPECT_MODE" "$_arg" "$EXPECT_FLAG"
+            EXPECT_MODE=""
+            EXPECT_FLAG=""
+            continue
+        fi
+        case "$_arg" in
+            --key|--pub-file|--trust-file|--in|--lease)
+                EXPECT_MODE="ro"
+                EXPECT_FLAG="$_arg"
+                ;;
+            --ledger|--out)
+                EXPECT_MODE="rw"
+                EXPECT_FLAG="$_arg"
+                ;;
+            --key=*) _fos_add_dir "ro" "${_arg#*=}" "--key" ;;
+            --pub-file=*) _fos_add_dir "ro" "${_arg#*=}" "--pub-file" ;;
+            --trust-file=*) _fos_add_dir "ro" "${_arg#*=}" "--trust-file" ;;
+            --in=*) _fos_add_dir "ro" "${_arg#*=}" "--in" ;;
+            --lease=*) _fos_add_dir "ro" "${_arg#*=}" "--lease" ;;
+            --ledger=*) _fos_add_dir "rw" "${_arg#*=}" "--ledger" ;;
+            --out=*) _fos_add_dir "rw" "${_arg#*=}" "--out" ;;
+        esac
+    done
+    # Deduplicate RO_DIRS against RW_DIRS so shared dirs mount once as :rw
+    _nl='
+'
+    _old_ifs="$IFS"
+    IFS="$_nl"
+    for _d in $RW_DIRS; do
+        [ -n "$_d" ] && EXTRA_MOUNT_LINES="${EXTRA_MOUNT_LINES}${EXTRA_MOUNT_LINES:+${_nl}}${_d}:${_d}:rw"
+    done
+    for _d in $RO_DIRS; do
+        [ -z "$_d" ] && continue
+        case "${_nl}${RW_DIRS}${_nl}" in
+            *"${_nl}${_d}${_nl}"*) continue ;;
+        esac
+        EXTRA_MOUNT_LINES="${EXTRA_MOUNT_LINES}${EXTRA_MOUNT_LINES:+${_nl}}${_d}:${_d}:ro"
+    done
+    IFS="$_old_ifs"
+fi
+
 # Run ephemeral bootstrap container using resolved host directory and pass instance configuration
 if [ "$ACTION" = "up" ] || [ "$ACTION" = "deploy" ]; then
     exec "$OCI" run --rm -i \
@@ -155,6 +259,43 @@ if [ "$ACTION" = "up" ] || [ "$ACTION" = "deploy" ]; then
         -v "${FLOCK_HOST_ROOT}/secrets:/flockvos/secrets:rw" \
         -v "${FLOCK_HOST_ROOT}/data:/flockvos/data:rw" \
         -v "${FLOCK_IPC_DIR}:${FLOCK_IPC_DIR}:rw" \
+        -e FLOCK_INSTANCE="${FLOCK_INSTANCE}" \
+        -e FLOCK_HOST_ROOT="${FLOCK_HOST_ROOT}" \
+        -e FLOCK_IPC_DIR="${FLOCK_IPC_DIR}" \
+        -e FLOCK_GAMESERVER_DIR="${FLOCK_GAMESERVER_DIR:-}" \
+        -e FLOCK_HF_CACHE_DIR="${FLOCK_HF_CACHE_DIR}" \
+        -e FLOCK_PORT_OFFSET="${FLOCK_PORT_OFFSET}" \
+        -e FLOCK_CONTAINER_RUNTIME="${FLOCK_CONTAINER_RUNTIME}" \
+        -e FLOCK_CORE_IMAGE="${FLOCK_CORE_IMAGE}" \
+        -e FLOCK_INFERENCE_MANAGE_CONTAINERS="${FLOCK_INFERENCE_MANAGE_CONTAINERS:-false}" \
+        -e FLOCK_CADDY_IMAGE="${FLOCK_CADDY_IMAGE:-}" \
+        -e FLOCK_CADDY_ACME_EMAIL="${FLOCK_CADDY_ACME_EMAIL:-}" \
+        -e FLOCK_CADDY_TLS_MODE="${FLOCK_CADDY_TLS_MODE:-}" \
+        -e PYTHONPATH=/flockvos \
+        -w /flockvos \
+        "${FLOCK_CORE_IMAGE}" \
+        python3 /flockvos/cli/launcher.py "$@"
+fi
+
+if [ -n "$EXTRA_MOUNT_LINES" ]; then
+    _nl='
+'
+    _v_args=""
+    _old_ifs="$IFS"
+    IFS="$_nl"
+    set -f
+    for _spec in $EXTRA_MOUNT_LINES; do
+        if [ -n "$_spec" ]; then
+            _v_args="${_v_args}${_v_args:+${_nl}}-v${_nl}${_spec}"
+        fi
+    done
+    # shellcheck disable=SC2086
+    exec "$OCI" run --rm -i \
+        -v /var/run/docker.sock:/var/run/docker.sock \
+        -v /usr/bin/docker:/usr/local/bin/docker:ro \
+        -v "${FLOCK_HOST_ROOT}:/flockvos:${ROOT_MOUNT_MODE}" \
+        -v "${FLOCK_IPC_DIR}:${FLOCK_IPC_DIR}:rw" \
+        $_v_args \
         -e FLOCK_INSTANCE="${FLOCK_INSTANCE}" \
         -e FLOCK_HOST_ROOT="${FLOCK_HOST_ROOT}" \
         -e FLOCK_IPC_DIR="${FLOCK_IPC_DIR}" \

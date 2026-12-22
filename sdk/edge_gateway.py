@@ -56,6 +56,7 @@ _FORBIDDEN_STATIC_SUFFIXES = (".pem", ".key", ".crt", ".env", ".py", ".bak", ".o
 SDK_WEB_ROOT = os.environ.get("FLOCK_SDK_WEB_DIR", "/app/flock-sdk")
 PACKS_DIR = str(os.environ.get("FLOCK_PACKS_DIR") or "").strip()
 _PACK_ID_ROUTE_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
+_PACK_FLAT_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.(js|css|svg)$")
 _PACK_ALLOWED_EXTS = frozenset({".js", ".css", ".svg"})
 _PACK_MIME_TYPES = {
     ".js": "application/javascript; charset=utf-8",
@@ -1442,16 +1443,59 @@ def _is_forbidden_static_path(rel_path: str) -> bool:
     return False
 
 
+async def _load_pack_asset_from_ekv(pack_id: str, filename: str) -> dict[str, Any] | None:
+    """Read a self-contained pack UI asset from air-gapped EKV (`http:pack_assets:<pack_id>:<filename>`)."""
+    key = f"http:pack_assets:{pack_id}:{filename}"
+    for attempt in range(2):
+        r: aioredis.Redis | None = None
+        try:
+            r = await get_redis()
+            raw = await r.get(key)
+            if not raw:
+                return None
+            parsed = json.loads(raw) if isinstance(raw, str) else raw
+            if isinstance(parsed, dict) and isinstance(parsed.get("content"), str):
+                return parsed
+            return None
+        except Exception as exc:
+            if _is_ekv_transient_error(exc):
+                logger.warning("EKV connection lost loading pack asset %s (attempt %d): %s", key, attempt + 1, exc)
+                await _reset_redis_client(r)
+                if attempt == 0:
+                    continue
+            else:
+                logger.warning("Failed loading pack asset %s from EKV: %s", key, exc)
+            return None
+    return None
+
+
+def _if_none_match_matches(header_val: str, etag: str) -> bool:
+    if not header_val:
+        return False
+    norm_etag = etag.strip()
+    if norm_etag.startswith("W/"):
+        norm_etag = norm_etag[2:].strip()
+    for part in header_val.split(","):
+        tok = part.strip()
+        if tok == "*":
+            return True
+        if tok.startswith("W/"):
+            tok = tok[2:].strip()
+        if tok == norm_etag:
+            return True
+    return False
+
+
 async def handle_pack_static(request: web.Request) -> web.StreamResponse:
     """
-    Strictly serve read-only frontend pack assets (`.js`, `.css`, `.svg`) from
-    `${FLOCK_PACKS_DIR}/<pack_id>/www/<rel>`. Never serves pack installers,
-    Python scripts, manifests, secrets, or dotfiles.
+    Strictly serve frontend pack assets (`.js`, `.css`, `.svg`):
+      1. First from air-gapped EKV (`http:pack_assets:<pack_id>:<filename>`) with ETag/304,
+         immutable cache-busting when `?v=` is present, nosniff, and strict CSP.
+      2. On EKV miss, fall back to read-only `${FLOCK_PACKS_DIR}/<pack_id>/www/<rel>`.
+    Never serves pack installers, Python scripts, manifests, secrets, HTML, or dotfiles.
     """
     if request.method.upper() not in ("GET", "HEAD"):
         raise web.HTTPMethodNotAllowed(request.method, ["GET", "HEAD"])
-    if not PACKS_DIR or not os.path.isdir(PACKS_DIR):
-        raise web.HTTPNotFound()
 
     pack_id = str(request.match_info.get("pack_id") or "").strip()
     raw_rel = str(request.match_info.get("rel") or "").lstrip("/")
@@ -1477,6 +1521,32 @@ async def handle_pack_static(request: web.Request) -> web.StreamResponse:
     if ext not in _PACK_ALLOWED_EXTS:
         raise web.HTTPNotFound()
 
+    # 1. Air-gapped EKV-first delivery for flat self-contained pack UI assets
+    if "/" not in raw_rel and _PACK_FLAT_FILE_RE.fullmatch(raw_rel) and ".." not in raw_rel:
+        asset = await _load_pack_asset_from_ekv(pack_id, raw_rel)
+        if asset is not None:
+            content_bytes = asset["content"].encode("utf-8")
+            sha256_hex = str(asset.get("sha256") or "").strip() or hashlib.sha256(content_bytes).hexdigest()
+            etag = f'"{sha256_hex[:32]}"'
+            has_v = bool(str(request.query.get("v") or "").strip())
+            cache_ctrl = "public, max-age=31536000, immutable" if has_v else "no-cache"
+            headers = {
+                "Content-Type": _PACK_MIME_TYPES[ext],
+                "ETag": etag,
+                "Cache-Control": cache_ctrl,
+                "X-Content-Type-Options": "nosniff",
+                "X-Flock-Pack-Asset-Source": "ekv",
+            }
+            if _if_none_match_matches(request.headers.get("If-None-Match", ""), etag):
+                return web.Response(status=304, headers=headers)
+            if request.method.upper() == "HEAD":
+                return web.Response(status=200, body=b"", headers=headers)
+            return web.Response(status=200, body=content_bytes, headers=headers)
+
+    # 2. Read-only local disk fallback (seamless local dev)
+    if not PACKS_DIR or not os.path.isdir(PACKS_DIR):
+        raise web.HTTPNotFound()
+
     packs_root_real = os.path.realpath(PACKS_DIR)
     pack_www_root = os.path.realpath(os.path.join(packs_root_real, pack_id, "www"))
     if (
@@ -1499,6 +1569,8 @@ async def handle_pack_static(request: web.Request) -> web.StreamResponse:
         headers={
             "Content-Type": _PACK_MIME_TYPES[ext],
             "Cache-Control": "public, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+            "X-Flock-Pack-Asset-Source": "disk",
         },
     )
 
