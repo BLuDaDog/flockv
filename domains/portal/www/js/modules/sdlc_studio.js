@@ -3,8 +3,8 @@ import {
   renderSafeMarkdownHtml,
   showPortalToast,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500055";
-import { iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500055";
+} from "../crypto_edge.js?v=1796500056";
+import { iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500056";
 
 export const SDLC_STATUS_META = {
   queued: { label: "queued", color: "var(--status-info)" },

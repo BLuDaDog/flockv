@@ -15,7 +15,7 @@ import {
   unwrapClientOrThrow,
   unwrapEdgeMutation,
   unwrapEdgeResult
-} from "../crypto_edge.js?v=1796500055";
+} from "../crypto_edge.js?v=1796500056";
 import {
   buildGraphCallStep,
   buildRuntimeTableSelectSql,
@@ -25,21 +25,21 @@ import {
   schemaFromNode,
   schemaKey,
   schemaLabel
-} from "../graph_sql_snippets.js?v=1796500055";
-import { openLargeTextEditorModal } from "./wf_inspector_monitors.js?v=1796500055";
+} from "../graph_sql_snippets.js?v=1796500056";
+import { openLargeTextEditorModal } from "./wf_inspector_monitors.js?v=1796500056";
 import {
   buildInferenceTargetGroups,
   buildInferenceTargetOptionsHtml,
   isInferenceRoutingSetting
-} from "./cognition_workpools.js?v=1796500055";
+} from "./cognition_workpools.js?v=1796500056";
 import {
   attachUniversalExpandButton,
   createPackSealBadgeEl,
   isPackNodeSealed,
   uiConfirm,
   uiToast
-} from "../ui_chrome.js?v=1796500055";
-import { createSvgIcon, hydrateSvgIcons, iconSpanHtml, SVG_ICON_PATHS } from "../svg_icons.js?v=1796500055";
+} from "../ui_chrome.js?v=1796500056";
+import { createSvgIcon, hydrateSvgIcons, iconSpanHtml, SVG_ICON_PATHS } from "../svg_icons.js?v=1796500056";
 
 export { unwrapEdgeMutation, unwrapEdgeResult };
 

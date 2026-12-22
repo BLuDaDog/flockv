@@ -2,8 +2,8 @@
 // FlockV Enterprise Business Portal Shell & Catalog-Driven Capability Router
 // Pure DOM element construction with createElementNS SVGs.
 
-import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500055";
-import { createSvgIcon } from "./svg_icons.js?v=1796500055";
+import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500056";
+import { createSvgIcon } from "./svg_icons.js?v=1796500056";
 
 export const PAGE_DESCRIPTIONS = Object.freeze({
   rooms: "Real-time rooms, direct messages, persona turns, and collaborative artifacts.",
@@ -121,12 +121,52 @@ function titleCaseWord(slug) {
 const _SAFE_PORTAL_HOST_RE = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\[[0-9a-fA-F:]+\])$/;
 const _SAFE_ICON_NAME_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
+export function isLocalOrPrivateHostname(hostname) {
+  let h = String(hostname || "").trim().toLowerCase();
+  if (!h) return false;
+  if (h.startsWith("[") && h.endsWith("]")) {
+    h = h.slice(1, -1);
+  }
+  const zoneIdx = h.indexOf("%");
+  if (zoneIdx !== -1) {
+    h = h.slice(0, zoneIdx);
+  }
+  if (!h) return false;
+
+  if (h === "localhost") return true;
+  if (h.endsWith(".local") && h.length > 6 && !h.startsWith(".")) return true;
+
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(h)) {
+    const octs = h.split(".").map((part) => Number(part));
+    if (octs.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+    if (octs[0] === 127) return true;
+    if (octs[0] === 10) return true;
+    if (octs[0] === 192 && octs[1] === 168) return true;
+    if (octs[0] === 172 && octs[1] >= 16 && octs[1] <= 31) return true;
+    return false;
+  }
+
+  if (h.includes(":") && /^[0-9a-f:]+$/.test(h)) {
+    if (h === "::1") return true;
+    const expandedCheck = h.split(":");
+    if (expandedCheck.length === 8 && expandedCheck.slice(0, 7).every((g) => /^0{1,4}$/.test(g)) && /^0{0,3}1$/.test(expandedCheck[7])) {
+      return true;
+    }
+    if (/^f[cd][0-9a-f]{2}:/.test(h)) return true;
+    if (/^fe[89ab][0-9a-f]:/.test(h)) return true;
+    return false;
+  }
+
+  return false;
+}
+
 export function resolveAccessiblePortals(workerPortals = [], capabilities = [], locationObj = null) {
   const rows = Array.isArray(workerPortals) ? workerPortals : [];
   const caps = Array.isArray(capabilities) ? capabilities : [];
   const hasWildcard = caps.includes("*");
   const curHostRaw = String(locationObj?.hostname || "").trim();
   const curHost = curHostRaw && _SAFE_PORTAL_HOST_RE.test(curHostRaw) ? curHostRaw : "localhost";
+  const hostIsLocal = isLocalOrPrivateHostname(curHost);
 
   const out = [];
   for (const w of rows) {
@@ -153,6 +193,7 @@ export function resolveAccessiblePortals(workerPortals = [], capabilities = [], 
     if (!visible) continue;
 
     const zone = String(w.zone || "wan").trim().toLowerCase() === "lan" ? "lan" : "wan";
+    if (zone === "lan" && !hostIsLocal) continue;
     const pubHostRaw = String(w.public_host || "").trim();
     if (pubHostRaw && (/\s|[@/?#\\]/.test(pubHostRaw) || !_SAFE_PORTAL_HOST_RE.test(pubHostRaw))) {
       continue;
@@ -210,10 +251,18 @@ export function resolveAccessiblePortals(workerPortals = [], capabilities = [], 
       icon = "newspaper";
     }
 
+    const fullTitle = String(w.title || cp);
+    const explicitLabel = String(w.portal_label || "").trim();
+    const derivedLabel = fullTitle
+      .replace(/^FlockV\s+/i, "")
+      .replace(/\s+(?:Micro-UI\s+Gateway|Public\s+Portal|Reader|Gateway)$/i, "")
+      .trim();
+
     out.push({
       class_path: cp,
       domain,
-      title: String(w.title || cp),
+      title: fullTitle,
+      label: explicitLabel || derivedLabel || fullTitle,
       description: String(w.description || ""),
       zone,
       icon,
@@ -1177,7 +1226,7 @@ export class EnterpriseShellManager {
 
         const lbl = document.createElement("span");
         lbl.className = "ent-nav-label";
-        lbl.textContent = portal.title;
+        lbl.textContent = portal.label || portal.title;
         a.appendChild(lbl);
 
         const extIco = createSvgIcon("external-link", { size: 12 });

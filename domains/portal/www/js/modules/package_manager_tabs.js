@@ -2,7 +2,7 @@
 // Pure-DOM Installed Packs, Trusted Publishers, & Pack Registry tabs for ui.system.package_manager.
 // Zero innerHTML/outerHTML, zero inline event handlers, zero native dialogs, zero data: SVG URIs.
 
-import { createSvgIcon } from "../svg_icons.js?v=1796500055";
+import { createSvgIcon } from "../svg_icons.js?v=1796500056";
 
 function _el(tag, className, text) {
   const node = document.createElement(tag);

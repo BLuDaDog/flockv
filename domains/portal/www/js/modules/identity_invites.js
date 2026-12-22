@@ -2,9 +2,9 @@
 // Pure-DOM Enterprise OIDC Invites Manager (`ui.identity.invites`).
 // Zero innerHTML/outerHTML, zero inline event handlers, zero native dialogs, zero data: SVG URIs.
 
-import { showPortalToast, unwrapClientOrThrow } from "../crypto_edge.js?v=1796500055";
-import { createSvgIcon } from "../svg_icons.js?v=1796500055";
-import { uiConfirm } from "../ui_chrome.js?v=1796500055";
+import { showPortalToast, unwrapClientOrThrow } from "../crypto_edge.js?v=1796500056";
+import { createSvgIcon } from "../svg_icons.js?v=1796500056";
+import { uiConfirm } from "../ui_chrome.js?v=1796500056";
 
 function _el(tag, className, text) {
   const node = document.createElement(tag);
