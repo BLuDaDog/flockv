@@ -9750,6 +9750,26 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
         except Exception as exc:
             logger.warning("Failed emitting license audit '%s' for '%s': %s", action, pack_id, exc)
 
+    @staticmethod
+    async def _read_bounded_http_body(
+        content: Any,
+        *,
+        max_bytes: int = 65536,
+        chunk_size: int = 8192,
+    ) -> bytes:
+        """Read an aiohttp-like async stream to EOF using bounded chunks (never trusting a single read)."""
+        buf = bytearray()
+        while True:
+            remaining_plus_one = (max_bytes - len(buf)) + 1
+            to_read = min(chunk_size, remaining_plus_one) if remaining_plus_one > 0 else 1
+            chunk = await content.read(to_read)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if len(buf) > max_bytes:
+                raise DriverError(f"[1004] License server response exceeded {max_bytes} byte cap.")
+        return bytes(buf)
+
     async def _post_license_server(
         self,
         url: str,
@@ -9782,6 +9802,14 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                     raise InvalidParamsError(err_msg)
                 raise DriverError(f"License server error: {err_msg}")
             return obj
+
+        def _safe_body_snippet(raw_bytes: bytes) -> str:
+            text = raw_bytes[:240].decode("utf-8", errors="replace").strip()
+            secret_key = str(payload.get("license_key") or "").strip()
+            if secret_key:
+                text = text.replace(secret_key, "[REDACTED]")
+            text = re.sub(r"flk_live_[A-Za-z0-9_-]{8,}", "[REDACTED]", text)
+            return text
 
         _validate_public_host_literal_and_shape(hostname)
         if self._license_http_fetcher is not None:
@@ -9817,13 +9845,16 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                         raise SecurityCapabilityError(
                             f"[2000] License server redirect HTTP {resp.status} rejected."
                         )
-                    raw = await resp.content.read(65537)
-                    if len(raw) > 65536:
-                        raise DriverError("License server response exceeded 64 KiB cap.")
+                    raw = await self._read_bounded_http_body(resp.content, max_bytes=65536, chunk_size=8192)
                     if resp.status < 200 or resp.status >= 300:
-                        msg = raw[:240].decode("utf-8", errors="replace").strip()
-                        raise DriverError(f"License server returned HTTP {resp.status}: {msg}")
-                    parsed_body = json.loads(raw.decode("utf-8"))
+                        raise DriverError(f"License server returned HTTP {resp.status}: {_safe_body_snippet(raw)}")
+                    try:
+                        parsed_body = json.loads(raw.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                        raise DriverError(
+                            f"[1004] License server returned invalid JSON (HTTP {resp.status}, {len(raw)} bytes): "
+                            f"{exc}. Snippet: {_safe_body_snippet(raw)}"
+                        ) from exc
                     if not isinstance(parsed_body, dict):
                         raise InvalidParamsError("[1004] License server returned a non-object JSON response.")
                     return _raise_if_license_error(parsed_body)

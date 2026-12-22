@@ -17,7 +17,7 @@ import pytest
 
 from sdk import pack_seal
 from sdk.crypto_pqc import CTX_PACK_MANIFEST_V1, SUITE_MLDSA87, get_default_provider
-from sdk.exceptions import CapabilityDeniedException, InvalidParamsError, SealedPackIntegrityError
+from sdk.exceptions import CapabilityDeniedException, DriverError, InvalidParamsError, SealedPackIntegrityError
 from sdk.ipc.client import UdsClient
 from substrate.workflow.drivers.dag_engine_driver import DagEngineDriver
 
@@ -716,3 +716,77 @@ def test_live_pack_licensing_e2e_and_nav_order():
         )
         _write_in_place(trust_path, orig_trust_bytes)
         pack_seal.clear_manifest_verify_cache()
+
+
+def test_license_server_bounded_chunked_body_reader() -> None:
+    """v0.15.5: multi-chunk ~7 KB ML-DSA-87 FLK1 gateway envelope reassembles cleanly; >64 KiB fails closed."""
+    prov = get_default_provider()
+    lic_priv, _ = prov.generate_signing_keypair()
+    lease_tok = pack_seal.mint_license_lease(
+        license_id="lic_chunked_test",
+        pack_id="triage",
+        publisher_id="pub_triage",
+        key_id="lic-1",
+        instance_id="flk_inst_0123456789abcdef01234567",
+        customer="Chunked TLS Test Corp",
+        tier="enterprise",
+        expires_at=_utc(365),
+        lease_valid_until=_utc(7),
+        grace_days=14,
+        private_key_pkcs8_der=lic_priv,
+    )["lease_token"]
+
+    envelope = {
+        "status": "ok",
+        "http_status": 200,
+        "run_id": "run_chunked_test",
+        "result": {
+            "license_id": "lic_chunked_test",
+            "pack_id": "triage",
+            "lease_token": lease_tok,
+        },
+    }
+    payload_bytes = json.dumps(envelope).encode("utf-8")
+    assert len(payload_bytes) > 6000, f"Expected >6000-byte ML-DSA-87 envelope, got {len(payload_bytes)}"
+
+    class _ChunkedStream:
+        def __init__(self, data: bytes, max_chunk: int = 512) -> None:
+            self._data = data
+            self._pos = 0
+            self._max_chunk = max_chunk
+
+        async def read(self, n: int = -1) -> bytes:
+            if self._pos >= len(self._data):
+                return b""
+            limit = self._max_chunk if n < 0 else min(self._max_chunk, n)
+            chunk = self._data[self._pos : self._pos + limit]
+            self._pos += len(chunk)
+            return chunk
+
+    async def _run() -> None:
+        raw = await DagEngineDriver._read_bounded_http_body(
+            _ChunkedStream(payload_bytes, max_chunk=512),
+            max_bytes=65536,
+            chunk_size=8192,
+        )
+        assert raw == payload_bytes
+        parsed = json.loads(raw.decode("utf-8"))
+        assert DagEngineDriver._extract_lease_token_from_response(parsed) == lease_tok
+
+        # Exact cap boundary succeeds
+        exact = await DagEngineDriver._read_bounded_http_body(
+            _ChunkedStream(b"y" * 65536, max_chunk=512),
+            max_bytes=65536,
+            chunk_size=8192,
+        )
+        assert len(exact) == 65536
+
+        # Oversized stream (> 65536 bytes) fails closed
+        with pytest.raises(DriverError, match="1004|exceeded"):
+            await DagEngineDriver._read_bounded_http_body(
+                _ChunkedStream(b"x" * 65537, max_chunk=512),
+                max_bytes=65536,
+                chunk_size=8192,
+            )
+
+    asyncio.run(_run())
