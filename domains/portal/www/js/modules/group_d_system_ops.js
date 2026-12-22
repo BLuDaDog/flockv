@@ -10,9 +10,9 @@ import {
   sanitizeCssColor,
   showPortalToast,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500054";
-import { uiConfirm, uiToast } from "../ui_chrome.js?v=1796500054";
-import { iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500054";
+} from "../crypto_edge.js?v=1796500055";
+import { uiConfirm, uiToast } from "../ui_chrome.js?v=1796500055";
+import { iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500055";
 import {
   buildVirtualEngineSatellites,
   buildVirtualProfileSatellites,
@@ -24,7 +24,7 @@ import {
   isCloudCognitiveProfile,
   isTopologyWorkerActive,
   resolveInstancePrefix
-} from "./topology_classify.js?v=1796500054";
+} from "./topology_classify.js?v=1796500055";
 
 function readCssToken(name, fallbackHex) {
   try {

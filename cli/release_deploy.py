@@ -484,6 +484,15 @@ def _expand_mount_source_deploy(
     return exp
 
 
+def _optional_mount_file_exists_deploy(mount: dict[str, Any], expanded_host_src: str) -> bool:
+    """Return True iff an optional mount's regular file source exists on disk (never a directory)."""
+    raw_src = str(mount.get("source") or "")
+    if raw_src.startswith("${ROOT}/"):
+        check_path = CONTAINER_ROOT / raw_src[len("${ROOT}/"):]
+        return check_path.is_file()
+    return bool(expanded_host_src) and os.path.isfile(expanded_host_src)
+
+
 def _container_needs_s3_recreate(
     info: dict[str, Any],
     m: dict[str, Any],
@@ -535,9 +544,34 @@ def _container_needs_s3_recreate(
     eff_gs_dir = (gameserver_dir if gameserver_dir is not None else os.environ.get("FLOCK_GAMESERVER_DIR", "")).strip()
     eff_hf_dir = _require_env_value(hf_cache_dir, "FLOCK_HF_CACHE_DIR") if is_uds else (hf_cache_dir or "")
 
+    expected_optional_present: set[str] = set()
     for mount in runtime.get("mounts", []):
         tgt = str(mount.get("target") or "")
         if not tgt:
+            continue
+        if mount.get("optional") is True:
+            exp_src = (
+                _expand_mount_source_deploy(
+                    mount,
+                    instance=eff_instance,
+                    host_root=eff_host_root,
+                    ipc_dir=ipc_dir,
+                    gameserver_dir=eff_gs_dir,
+                    hf_cache_dir=eff_hf_dir,
+                )
+                if is_uds
+                else ""
+            )
+            exists_now = _optional_mount_file_exists_deploy(mount, exp_src)
+            if not exists_now:
+                if tgt in existing_targets_to_src:
+                    return True
+                continue
+            expected_optional_present.add(tgt)
+            if tgt not in existing_targets_to_src:
+                return True
+            if is_uds and os.path.normpath(existing_targets_to_src[tgt]) != os.path.normpath(exp_src):
+                return True
             continue
         if tgt not in existing_targets_to_src:
             return True
@@ -576,6 +610,7 @@ def _container_needs_s3_recreate(
                 str(mnt.get("target") or "")
                 for mnt in runtime.get("mounts", [])
                 if str(mnt.get("target") or "").startswith("/run/secrets/")
+                and (mnt.get("optional") is not True or str(mnt.get("target") or "") in expected_optional_present)
             }
             for cur_tgt in existing_targets_to_src:
                 if cur_tgt.startswith("/run/secrets/") and cur_tgt not in expected_secret_targets:
@@ -722,6 +757,8 @@ def docker_recreate_from_manifest(
             gameserver_dir=eff_gs_dir,
             hf_cache_dir=eff_hf_dir,
         )
+        if mnt.get("optional") is True and not _optional_mount_file_exists_deploy(mnt, src_val):
+            continue
         binds.append(f"{src_val}:{mnt['target']}:{mnt.get('mode', 'rw')}")
 
     env_map: dict[str, str] = {

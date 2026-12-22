@@ -50,7 +50,7 @@ NODE_DIGEST_PREFIX = b"flockv-pack-node-v1\x00"
 MANIFEST_DIGEST_PREFIX = b"flockv-pack-manifest-v1\x00"
 ASSET_DIGEST_PREFIX = b"flockv-pack-asset-v1\x00"
 MANIFEST_VERSION = "1.0"
-FLOCK_CORE_VERSION = "0.13.0"
+FLOCK_CORE_VERSION = "0.15.0"
 
 MAX_PACK_UI_ASSET_FILES = 25
 MAX_PACK_UI_ASSET_BYTES = 512 * 1024
@@ -125,6 +125,7 @@ PROJECTION_FIELDS = (
 DEFAULT_PACK_PUBLISHERS_PATH = "/run/secrets/pack_publishers.json"
 PINNED_PUBLISHERS_PATH = Path(__file__).resolve().parent / "pinned_publishers.json"
 DEFAULT_INSTANCE_ID_PATH = "/run/secrets/instance_id"
+DEFAULT_LICENSE_LEASE_KEY_PATH = "/run/secrets/license_lease.priv.der"
 VALID_KEY_USAGES = frozenset({"pack_seal", "license_lease"})
 LEASE_PREFIX = "FLK1"
 GRACE_DAYS_MAX = 90
@@ -562,6 +563,78 @@ def resolve_instance_id(explicit_path: Optional[str | Path] = None) -> str:
     raise InvalidParamsError(
         "[1004] Node instance_id secret not found (expected /run/secrets/instance_id). Run './fos up' to provision it."
     )
+
+
+def resolve_license_lease_private_key(
+    *,
+    pack_id: str,
+    publisher_id: str,
+    key_id: str,
+    key_file_path: Optional[str | Path] = None,
+    trust_file_path: Optional[str | Path] = None,
+    include_pinned: Optional[bool] = None,
+    now_utc: Optional[datetime.datetime] = None,
+) -> bytes:
+    """
+    Strictly resolve and validate the optional license_lease ML-DSA-87 private key
+    (/run/secrets/license_lease.priv.der:ro). Verifies the file exists as a non-empty
+    regular file ([1004] if absent), derives its SPKI, confirms it matches an active
+    non-revoked key_usage='license_lease' entry in the trust store, and enforces
+    allowed_prefixes scoping for pack_id ([1003]).
+    """
+    clean_pid = str(pack_id or "").strip()
+    clean_pub = str(publisher_id or "").strip()
+    clean_kid = str(key_id or "").strip()
+    if not _PACK_ID_RE.fullmatch(clean_pid):
+        raise InvalidParamsError(f"[1004] Invalid pack_id '{clean_pid}'.")
+    if not _PUBLISHER_ID_RE.fullmatch(clean_pub) or not clean_kid:
+        raise InvalidParamsError("[1004] Valid publisher_id and key_id are required to resolve license_lease key.")
+
+    if key_file_path is not None and str(key_file_path).strip():
+        target = Path(str(key_file_path).strip())
+    else:
+        env_p = os.environ.get("FLOCK_LICENSE_LEASE_KEY_FILE", "").strip()
+        target = Path(env_p) if env_p else Path(DEFAULT_LICENSE_LEASE_KEY_PATH)
+
+    if not target.exists() or target.is_dir() or not target.is_file():
+        raise InvalidParamsError(
+            f"[1004] License-signing key not provisioned at '{target}' (distributor nodes must mount license_lease.priv.der:ro)."
+        )
+    priv_der = target.read_bytes()
+    if not priv_der:
+        raise InvalidParamsError(f"[1004] License-signing key file '{target}' is empty.")
+
+    try:
+        derived_spki = get_default_provider().derive_signing_public_spki(priv_der)
+    except Exception as exc:
+        raise SealedPackIntegrityError(f"[1005] Invalid ML-DSA-87 PKCS#8 DER license_lease key: {exc}") from exc
+
+    _, _, publishers = load_publisher_trust_store(trust_file_path, include_pinned=include_pinned)
+    matched_entry = next(
+        (
+            p
+            for p in publishers
+            if isinstance(p, dict)
+            and str(p.get("publisher_id") or "").strip() == clean_pub
+            and str(p.get("key_id") or "").strip() == clean_kid
+        ),
+        None,
+    )
+    if matched_entry is None:
+        raise CapabilityDeniedException(
+            f"[1003] Untrusted license publisher/key '{clean_pub}/{clean_kid}'."
+        )
+    trusted_spki = validate_publisher_entry(
+        matched_entry,
+        now_utc=now_utc,
+        expected_key_usage="license_lease",
+    )
+    if not hmac.compare_digest(derived_spki, trusted_spki):
+        raise CapabilityDeniedException(
+            f"[1003] Mounted license_lease private key does not match trusted public key '{clean_pub}/{clean_kid}'."
+        )
+    _enforce_pack_id_scope(matched_entry, clean_pid)
+    return priv_der
 
 
 def _load_trust_store_with_sources(

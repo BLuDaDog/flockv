@@ -2,8 +2,8 @@
 // FlockV Enterprise Business Portal Shell & Catalog-Driven Capability Router
 // Pure DOM element construction with createElementNS SVGs.
 
-import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500054";
-import { createSvgIcon } from "./svg_icons.js?v=1796500054";
+import { hasCapability, getClientErrorBuffer } from "./crypto_edge.js?v=1796500055";
+import { createSvgIcon } from "./svg_icons.js?v=1796500055";
 
 export const PAGE_DESCRIPTIONS = Object.freeze({
   rooms: "Real-time rooms, direct messages, persona turns, and collaborative artifacts.",
@@ -118,6 +118,111 @@ function titleCaseWord(slug) {
  * Groups enabled, capability-authorized `ui_modules` by `data.nav`, prunes empty pages/sections,
  * and auto-registers extension/commercial-pack modules without `data.nav` under Apps / Domain.
  */
+const _SAFE_PORTAL_HOST_RE = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\[[0-9a-fA-F:]+\])$/;
+const _SAFE_ICON_NAME_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+export function resolveAccessiblePortals(workerPortals = [], capabilities = [], locationObj = null) {
+  const rows = Array.isArray(workerPortals) ? workerPortals : [];
+  const caps = Array.isArray(capabilities) ? capabilities : [];
+  const hasWildcard = caps.includes("*");
+  const curHostRaw = String(locationObj?.hostname || "").trim();
+  const curHost = curHostRaw && _SAFE_PORTAL_HOST_RE.test(curHostRaw) ? curHostRaw : "localhost";
+
+  const out = [];
+  for (const w of rows) {
+    if (!w || typeof w !== "object") continue;
+    const cp = String(w.class_path || "").trim();
+    if (!cp || cp === "http.portal") continue;
+    const domain = String(w.domain || cp.split(".")[0] || "").trim().toLowerCase();
+    const allowed = Array.isArray(w.allowed_class_paths)
+      ? w.allowed_class_paths.map((x) => String(x || "").trim()).filter(Boolean)
+      : [];
+
+    let visible = hasWildcard;
+    if (!visible && allowed.length > 0) {
+      for (const pat of allowed) {
+        if (pat === "*" || hasCapability(caps, pat) || hasCapability(caps, `workflow.${pat}`)) {
+          visible = true;
+          break;
+        }
+      }
+      if (!visible && domain && hasCapability(caps, `${domain}.*`)) {
+        visible = true;
+      }
+    }
+    if (!visible) continue;
+
+    const zone = String(w.zone || "wan").trim().toLowerCase() === "lan" ? "lan" : "wan";
+    const pubHostRaw = String(w.public_host || "").trim();
+    if (pubHostRaw && (/\s|[@/?#\\]/.test(pubHostRaw) || !_SAFE_PORTAL_HOST_RE.test(pubHostRaw))) {
+      continue;
+    }
+    const tlsEnabled = w.tls_enabled === true;
+    const caddyEnabled = w.caddy_enabled === true;
+    const portOffset = Number.isFinite(Number(w.port_offset)) ? Number(w.port_offset) : 0;
+    const baseHttpPort = Number.isFinite(Number(w.port)) ? Number(w.port) : 0;
+    const baseTlsPort = Number.isFinite(Number(w.tls_port)) ? Number(w.tls_port) : 0;
+    const caddyHttpsPort = Number.isFinite(Number(w.caddy_https_port)) && Number(w.caddy_https_port) > 0
+      ? Number(w.caddy_https_port)
+      : 443;
+
+    let scheme = "https";
+    let host = curHost;
+    let effPort = 0;
+
+    if (zone === "wan" && caddyEnabled && pubHostRaw) {
+      scheme = "https";
+      host = pubHostRaw;
+      effPort = caddyHttpsPort + portOffset;
+    } else {
+      scheme = tlsEnabled ? "https" : "http";
+      const basePort = tlsEnabled ? baseTlsPort : baseHttpPort;
+      if (basePort <= 0) continue;
+      host = pubHostRaw || curHost;
+      effPort = basePort + portOffset;
+    }
+
+    if (!Number.isInteger(effPort) || effPort < 1 || effPort > 65535) continue;
+    const defaultPort = scheme === "https" ? 443 : 80;
+    const candidate = effPort === defaultPort
+      ? `${scheme}://${host}`
+      : `${scheme}://${host}:${effPort}`;
+
+    let safeUrl = "";
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") continue;
+      if (parsed.username || parsed.password) continue;
+      safeUrl = parsed.origin;
+    } catch (_) {
+      continue;
+    }
+
+    const explicitIcon = String(w.portal_icon || "").trim().toLowerCase();
+    let icon = "globe";
+    if (explicitIcon && _SAFE_ICON_NAME_RE.test(explicitIcon)) {
+      icon = explicitIcon;
+    } else if (domain === "household") {
+      icon = "home";
+    } else if (domain === "legislation") {
+      icon = "landmark";
+    } else if (domain === "news") {
+      icon = "newspaper";
+    }
+
+    out.push({
+      class_path: cp,
+      domain,
+      title: String(w.title || cp),
+      description: String(w.description || ""),
+      zone,
+      icon,
+      url: safeUrl,
+    });
+  }
+  return out;
+}
+
 export function buildNavigationTree(uiModules = [], capabilities = [], domains = []) {
   const mods = Array.isArray(uiModules) ? uiModules : [];
   const caps = Array.isArray(capabilities) ? capabilities : [];
@@ -1026,6 +1131,65 @@ export class EnterpriseShellManager {
 
       secEl.appendChild(itemsWrap);
       frag.appendChild(secEl);
+    }
+
+    const locObj = (typeof window !== "undefined" && window.location) ? window.location : null;
+    const portals = resolveAccessiblePortals(this.client?.workerPortals, this.client?.capabilities, locObj);
+    if (portals.length > 0) {
+      const pSecId = "portals";
+      const isPCollapsed = Boolean(this.collapsedSections && this.collapsedSections.has(pSecId));
+      const pSecEl = document.createElement("div");
+      pSecEl.className = `ent-nav-section ent-portals-section${isPCollapsed ? " is-collapsed" : ""}`;
+      pSecEl.dataset.section = pSecId;
+
+      const pHdr = document.createElement("button");
+      pHdr.type = "button";
+      pHdr.className = "ent-nav-section-hdr";
+      pHdr.setAttribute("aria-expanded", isPCollapsed ? "false" : "true");
+      const pTitle = document.createElement("span");
+      pTitle.textContent = "Portals";
+      pHdr.appendChild(pTitle);
+      const pChev = createSvgIcon(isPCollapsed ? "chevron-right" : "chevron-down", { size: 12 });
+      if (pChev) {
+        pChev.classList.add("ent-nav-section-chev");
+        pHdr.appendChild(pChev);
+      }
+      pHdr.addEventListener("click", () => {
+        this.toggleSectionCollapsed(pSecId);
+      });
+      pSecEl.appendChild(pHdr);
+
+      const pWrap = document.createElement("div");
+      pWrap.className = "ent-nav-section-items";
+      if (isPCollapsed) pWrap.style.display = "none";
+
+      for (const portal of portals) {
+        const a = document.createElement("a");
+        a.className = "ent-nav-item ent-portal-link";
+        a.href = portal.url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.dataset.portalClass = portal.class_path;
+        a.title = `${portal.title} (${portal.url})`;
+
+        const ico = createSvgIcon(portal.icon || "globe", { size: 16 });
+        if (ico) a.appendChild(ico);
+
+        const lbl = document.createElement("span");
+        lbl.className = "ent-nav-label";
+        lbl.textContent = portal.title;
+        a.appendChild(lbl);
+
+        const extIco = createSvgIcon("external-link", { size: 12 });
+        if (extIco) {
+          extIco.classList.add("ent-portal-ext-ico");
+          a.appendChild(extIco);
+        }
+        pWrap.appendChild(a);
+      }
+
+      pSecEl.appendChild(pWrap);
+      frag.appendChild(pSecEl);
     }
 
     this.navEl.replaceChildren(frag);

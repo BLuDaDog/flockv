@@ -125,6 +125,16 @@ def _expand_mount_source(mount: dict) -> str:
     return exp
 
 
+def _optional_mount_file_exists(mount: dict, expanded_host_src: str) -> bool:
+    """Return True iff an optional mount's regular file source exists locally (never a directory)."""
+    raw_src = str(mount.get("source") or "")
+    root = _resolve_runtime_root()
+    if raw_src.startswith("${ROOT}/"):
+        check_path = root / raw_src[len("${ROOT}/"):]
+        return check_path.is_file()
+    return bool(expanded_host_src) and os.path.isfile(expanded_host_src)
+
+
 def _resolve_ipc_probe_dir() -> str:
     if os.path.isdir(IPC_DIR):
         return IPC_DIR
@@ -245,9 +255,11 @@ def _build_run_command(runtime_bin: str, net_name: str, m: dict) -> tuple[list[s
     for env_k, env_v in env_map.items():
         cmd.extend(["-e", f"{env_k}={env_v}"])
 
-    # Dynamic mounts mapped to host root
+    # Dynamic mounts mapped to host root (optional mounts attach strictly when regular file exists)
     for mount in runtime.get("mounts", []):
         src = _expand_mount_source(mount)
+        if mount.get("optional") is True and not _optional_mount_file_exists(mount, src):
+            continue
         tgt = mount["target"]
         mode = mount.get("mode", "rw")
         cmd.extend(["-v", f"{src}:{tgt}:{mode}"])

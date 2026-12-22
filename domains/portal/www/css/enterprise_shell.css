@@ -557,6 +557,20 @@ html, body {
   color: var(--text);
 }
 
+.ent-portal-link {
+  text-decoration: none;
+}
+
+.ent-portal-ext-ico {
+  margin-left: auto;
+  opacity: 0.55;
+  flex-shrink: 0;
+}
+
+.ent-shell.sidebar-collapsed .ent-portal-ext-ico {
+  display: none;
+}
+
 .ent-nav-item.active {
   background: var(--accent-soft);
   color: var(--accent-text);

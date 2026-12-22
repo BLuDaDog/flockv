@@ -4,9 +4,9 @@
 // 2. ui.cognition.engine_editor (flock.cognitive_engine_editor)
 // Pure DOM construction (zero inline handlers, strict CSP compliant; DOM API only).
 
-import { showPortalToast, unwrapClientOrThrow } from "../crypto_edge.js?v=1796500054";
-import { uiConfirm, uiPrompt } from "../ui_chrome.js?v=1796500054";
-import { createSvgIcon } from "../svg_icons.js?v=1796500054";
+import { showPortalToast, unwrapClientOrThrow } from "../crypto_edge.js?v=1796500055";
+import { uiConfirm, uiPrompt } from "../ui_chrome.js?v=1796500055";
+import { createSvgIcon } from "../svg_icons.js?v=1796500055";
 
 export const LOCAL_INFERENCE_BACKENDS = Object.freeze(["vllm", "llama_cpp", "cpu_onnx"]);
 export const CLOUD_INFERENCE_BACKENDS = Object.freeze(["openai_api", "anthropic_api", "gemini_api"]);

@@ -13,15 +13,15 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500054";
-import { createTreeNavigator } from "../tree_navigator.js?v=1796500054";
+} from "../crypto_edge.js?v=1796500055";
+import { createTreeNavigator } from "../tree_navigator.js?v=1796500055";
 import {
   attachFileDropZone,
   formatByteSize,
   readDroppedFile,
   saveStagedToRoom,
   showUploadToast
-} from "./file_drop_utils.js?v=1796500054";
+} from "./file_drop_utils.js?v=1796500055";
 import {
   clearArtifactCaches,
   fetchArtifact,
@@ -30,16 +30,16 @@ import {
   markArtifactDeleted,
   primeImageUrl,
   toRenderableMediaUrl
-} from "./artifact_cache.js?v=1796500054";
-import { formatTrackerTicketCardHtml } from "./tracker_board.js?v=1796500054";
-import { openLicenseActivateModal, openUninstallDomainModal, renderInstalledTrustTab, renderRegistryTab } from "./package_manager_tabs.js?v=1796500054";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500054";
+} from "./artifact_cache.js?v=1796500055";
+import { formatTrackerTicketCardHtml } from "./tracker_board.js?v=1796500055";
+import { openLicenseActivateModal, openUninstallDomainModal, renderInstalledTrustTab, renderRegistryTab } from "./package_manager_tabs.js?v=1796500055";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500055";
 import {
   renderChatMarkdownToFragment,
   uiConfirm,
   uiPrompt,
   uiToast
-} from "../ui_chrome.js?v=1796500054";
+} from "../ui_chrome.js?v=1796500055";
 
 const _seenWsMessageIds = new Set();
 
@@ -3991,7 +3991,7 @@ export function createUiControlPanelModule({ client, bus }) {
 
 // ui.system.class_explorer now lives in ./class_explorer.js (Graph & LCA Navigator + virtual-schema query builder).
 // Re-exported here so existing imports of createClassExplorerModule from core_rooms_admin.js keep working.
-export { createClassExplorerModule } from "./class_explorer.js?v=1796500054";
+export { createClassExplorerModule } from "./class_explorer.js?v=1796500055";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 6. ui.system.package_manager (Admin Package v2 Exporter & Scoped Sync Manager)

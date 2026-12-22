@@ -66,7 +66,9 @@ from sdk.pack_seal import (
     extract_bundle_nodes,
     inspect_publisher_trust_store,
     matches_extension_hook,
+    mint_license_lease,
     resolve_instance_id,
+    resolve_license_lease_private_key,
     resolve_pack_ipc_token,
     validate_manifest_licensing,
     validate_ui_assets,
@@ -567,7 +569,7 @@ class _FlockSandboxedNativeEnvironment(_JinjaSandboxedEnvironment, _JinjaNativeE
 
 
 _SENSITIVE_AUDIT_KEY_RE = re.compile(
-    r"(?:^|_)(?:pin|password|passwd|secret|token|api_key|apikey|authorization|cookie|set_cookie|nsec|private_key|credential|credentials|auth_header|endpoint_secret|pairing_pin|pairing_code|resolution_secret|signing_key|sig|invite_url|invite_link|invite_token|license_key|license_key_enc)$",
+    r"(?:^|_)(?:pin|password|passwd|secret|token|api_key|apikey|authorization|cookie|set_cookie|nsec|private_key|credential|credentials|auth_header|endpoint_secret|pairing_pin|pairing_code|resolution_secret|signing_key|sig|invite_url|invite_link|invite_token|license_key|license_key_enc|key_hash)$",
     re.IGNORECASE,
 )
 _SENSITIVE_AUDIT_VALUE_RE = re.compile(
@@ -2038,6 +2040,14 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                 for c in effective_caps
             )
 
+        if target_substrate == "workflow" and action_name == "sign_license_lease":
+            return (
+                (not is_direct_tool_call)
+                and (workflow_is_locked is True)
+                and str(workflow_tier or "").strip().lower() == "primitive"
+                and str(workflow_class_path or "").strip() == "distributor.license.refresh_lease"
+            )
+
         is_db_read = False
         is_db_write = False
         if target_substrate == "database":
@@ -3412,6 +3422,7 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                     "license_status": "Inspect node instance_id and commercial pack license states (T1-gated to system.license.status).",
                     "license_activate": "Activate a commercial pack license online or offline (T1-gated to system.license.activate).",
                     "license_refresh": "Renew online-keyed commercial pack leases over SSRF-pinned HTTPS (T1-gated to system.license.refresh).",
+                    "sign_license_lease": "Sign an ML-DSA-87 FLK1 license lease using optional /run/secrets/license_lease.priv.der:ro (T1-gated to the locked commercial lease-refresh workflow).",
                 },
                 "primitives": categorized_primitives,
                 "template_helpers": list(TEMPLATE_HELPERS_SCHEMA.keys()),
@@ -6094,6 +6105,30 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                 _t1_authorized=is_t1_lic,
                 _caller_principal=run_state.get("principal"),
             )
+        elif target_substrate == "workflow" and action_name == "sign_license_lease":
+            wf_cp_cur = str(run_state.get("class_path") or run_state.get("workflow_class_path") or "").strip()
+            wf_locked = run_state.get("workflow_is_locked") is True
+            wf_tier = str(run_state.get("workflow_tier") or "").strip().lower()
+            is_t1_sign = (not is_tool) and wf_locked and wf_tier == "primitive" and wf_cp_cur == "distributor.license.refresh_lease"
+            raw_seats = resolved_params.get("seats")
+            seats_val = int(raw_seats) if raw_seats not in (None, "") else None
+            raw_feats = resolved_params.get("features")
+            feats_val = list(raw_feats) if isinstance(raw_feats, list) else None
+            disp_res = await self.sign_license_lease(
+                license_id=str(resolved_params.get("license_id") or ""),
+                pack_id=str(resolved_params.get("pack_id") or ""),
+                publisher_id=str(resolved_params.get("publisher_id") or ""),
+                key_id=str(resolved_params.get("key_id") or ""),
+                instance_id=str(resolved_params.get("instance_id") or ""),
+                customer=str(resolved_params.get("customer") or ""),
+                tier=str(resolved_params.get("tier") or ""),
+                expires_at=str(resolved_params.get("expires_at") or ""),
+                lease_valid_until=str(resolved_params.get("lease_valid_until") or ""),
+                grace_days=resolved_params.get("grace_days"),
+                seats=seats_val,
+                features=feats_val,
+                _t1_authorized=is_t1_sign,
+            )
         elif target_substrate == "workflow" and action_name == "fetch_pack_registry":
             wf_cp_cur = str(run_state.get("class_path") or run_state.get("workflow_class_path") or "").strip()
             is_t1_reg = (not is_tool) and (wf_cp_cur in ("system.package.registry_index", "system.package.registry_fetch"))
@@ -6827,15 +6862,25 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
     async def _node_fail(self, run_id: str, run_state: dict[str, Any], step: dict[str, Any], nid: str) -> None:
         raw_msg = step.get("error") or step.get("error_message") or step.get("message") or f"Step '{nid}' failed."
         msg = str(self._interpolate_string(raw_msg, run_state["context"]) or raw_msg)
-        err_code = step.get("error_code")
-        if err_code is not None and str(err_code).strip() == "1003":
+        raw_code = step.get("error_code")
+        err_code = (
+            self._interpolate_string(raw_code, run_state["context"])
+            if isinstance(raw_code, str)
+            else raw_code
+        )
+        code_str = str(err_code).strip() if err_code is not None else ""
+        if code_str == "1003":
             exc = CapabilityDeniedException(msg)
             exc.code = 1003
             raise exc
+        if code_str == "1004":
+            exc = InvalidParamsError(msg)
+            exc.code = 1004
+            raise exc
         exc = TaskExecutionError(msg)
-        if err_code is not None:
+        if code_str:
             try:
-                exc.code = int(err_code)
+                exc.code = int(code_str)
             except (TypeError, ValueError):
                 pass
         raise exc
@@ -9728,12 +9773,22 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
         if port != 443:
             raise SecurityCapabilityError("[2000] License server URL must use HTTPS port 443.")
 
+        def _raise_if_license_error(obj: dict[str, Any]) -> dict[str, Any]:
+            if obj.get("status") == "error":
+                err_msg = str(obj.get("error") or "License server rejected request.")
+                if "[1003]" in err_msg:
+                    raise CapabilityDeniedException(err_msg)
+                if "[1004]" in err_msg:
+                    raise InvalidParamsError(err_msg)
+                raise DriverError(f"License server error: {err_msg}")
+            return obj
+
         _validate_public_host_literal_and_shape(hostname)
         if self._license_http_fetcher is not None:
             res = await self._license_http_fetcher(clean_url, payload, timeout_sec)
             if not isinstance(res, dict):
                 raise InvalidParamsError("[1004] License server returned a non-object JSON response.")
-            return res
+            return _raise_if_license_error(res)
 
         loop = asyncio.get_running_loop()
         entries = await loop.run_in_executor(
@@ -9771,7 +9826,7 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                     parsed_body = json.loads(raw.decode("utf-8"))
                     if not isinstance(parsed_body, dict):
                         raise InvalidParamsError("[1004] License server returned a non-object JSON response.")
-                    return parsed_body
+                    return _raise_if_license_error(parsed_body)
         finally:
             await connector.close()
 
@@ -10049,6 +10104,70 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
             "licenses": items,
         }
 
+    @staticmethod
+    def _extract_lease_token_from_response(resp: dict[str, Any]) -> str:
+        if not isinstance(resp, dict):
+            return ""
+        if str(resp.get("status") or "").strip().lower() == "error":
+            raise DriverError(str(resp.get("error") or "License server rejected request."))
+        tok = str(resp.get("lease_token") or "").strip()
+        if tok:
+            return tok
+        res_obj = resp.get("result")
+        if isinstance(res_obj, dict):
+            return str(res_obj.get("lease_token") or "").strip()
+        return ""
+
+    async def sign_license_lease(
+        self,
+        *,
+        license_id: str,
+        pack_id: str,
+        publisher_id: str,
+        key_id: str,
+        instance_id: str,
+        customer: str,
+        tier: str,
+        expires_at: str,
+        lease_valid_until: str,
+        grace_days: Any,
+        seats: Optional[int] = None,
+        features: Optional[list[str]] = None,
+        _t1_authorized: bool = False,
+    ) -> dict[str, Any]:
+        """T1-gated ML-DSA-87 FLK1 lease signer strictly restricted to the locked commercial lease-refresh workflow."""
+        if not _t1_authorized:
+            raise CapabilityDeniedException(
+                "[1003] workflow.sign_license_lease may only be executed by locked distributor.license.refresh_lease."
+            )
+        if grace_days is None or str(grace_days).strip() == "":
+            raise InvalidParamsError("[1004] grace_days is required to sign a license lease.")
+        try:
+            grace_int = int(grace_days)
+        except (TypeError, ValueError) as exc:
+            raise InvalidParamsError(f"[1004] Invalid grace_days '{grace_days}'.") from exc
+
+        priv_der = resolve_license_lease_private_key(
+            pack_id=pack_id,
+            publisher_id=publisher_id,
+            key_id=key_id,
+        )
+        return mint_license_lease(
+            license_id=license_id,
+            pack_id=pack_id,
+            publisher_id=publisher_id,
+            key_id=key_id,
+            instance_id=instance_id,
+            customer=customer,
+            tier=tier,
+            expires_at=expires_at,
+            lease_valid_until=lease_valid_until,
+            grace_days=grace_int,
+            seats=seats,
+            features=features,
+            private_key_pkcs8_der=priv_der,
+        )
+
     async def license_activate(
         self,
         *,
@@ -10120,12 +10239,13 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                 server_url,
                 {
                     "pack_id": clean_pid,
+                    "pack_version": str(pi_row.get("pack_version") or "").strip(),
                     "publisher_id": pub_id,
                     "instance_id": inst_id,
                     "license_key": clean_key,
                 },
             )
-            eff_lease = str(resp.get("lease_token") or "").strip()
+            eff_lease = self._extract_lease_token_from_response(resp)
             if not eff_lease:
                 raise InvalidParamsError("[1004] License server response missing 'lease_token'.")
             key_enc = encrypt_license_key(
@@ -10252,7 +10372,7 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
         actor = str(actor_principal_id or p_id or "system").strip() or "system"
         if clean_pid:
             rows = await self._query_database_rows(
-                "SELECT pl.pack_id, pl.publisher_id, pl.license_key_enc, pi.manifest_json "
+                "SELECT pl.pack_id, pl.publisher_id, pl.license_key_enc, pi.pack_version, pi.manifest_json "
                 "FROM public.pack_licenses pl "
                 "JOIN public.pack_installs pi ON pi.pack_id = pl.pack_id "
                 "WHERE pl.pack_id = $1::text "
@@ -10263,7 +10383,7 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
             )
         else:
             rows = await self._query_database_rows(
-                "SELECT pl.pack_id, pl.publisher_id, pl.license_key_enc, pi.manifest_json "
+                "SELECT pl.pack_id, pl.publisher_id, pl.license_key_enc, pi.pack_version, pi.manifest_json "
                 "FROM public.pack_licenses pl "
                 "JOIN public.pack_installs pi ON pi.pack_id = pl.pack_id "
                 "WHERE pl.activation_mode = 'online' "
@@ -10319,12 +10439,13 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                     server_url,
                     {
                         "pack_id": r_pid,
+                        "pack_version": str(row.get("pack_version") or "").strip(),
                         "publisher_id": r_pub,
                         "instance_id": inst_id,
                         "license_key": plain_key,
                     },
                 )
-                new_lease = str(resp.get("lease_token") or "").strip()
+                new_lease = self._extract_lease_token_from_response(resp)
                 if not new_lease:
                     raise InvalidParamsError("[1004] License server response missing 'lease_token'.")
                 ver = verify_license_lease(
@@ -12048,6 +12169,7 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
             elif isinstance(ep_data.get("static_context"), dict) and ep_data["static_context"]:
                 req_context = {**req_context, **ep_data["static_context"]}
 
+            public_ep_scoped_target = ""
             auth_mode = ep_data["auth_mode"]
             if auth_mode == "header_secret":
                 payload.pop("session_cookie", None)
@@ -12173,6 +12295,16 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                         "error": str(g_exc),
                     })
                     return
+                ep_dom = str(ep_row.get("domain") or "").strip() if ep_row else ""
+                tgt_dom = target.split(".", 1)[0] if "." in target else ""
+                if (
+                    ep_row is not None
+                    and ep_row.get("is_locked") is True
+                    and ep_target != "*"
+                    and bool(ep_dom)
+                    and ep_dom == tgt_dom
+                ):
+                    public_ep_scoped_target = target
             else:
                 try:
                     principal = await self._authenticate_ingress_caller(
@@ -12236,7 +12368,20 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                     "class_path": resolved_cp,
                 })
                 return
-            self._authorize_workflow_trigger(principal, dag_def, target_hint=resolved_cp)
+            auth_principal = principal
+            if (
+                public_ep_scoped_target
+                and public_ep_scoped_target == resolved_cp
+                and dag_def.get("is_locked") is True
+                and str(dag_def.get("default_role") or "").strip().lower() == "guest"
+            ):
+                base_caps = list(principal.get("capabilities") or [])
+                scoped_cap = f"workflow.{resolved_cp}"
+                if scoped_cap not in base_caps:
+                    auth_principal = dict(principal)
+                    auth_principal["capabilities"] = base_caps + [scoped_cap]
+            self._authorize_workflow_trigger(auth_principal, dag_def, target_hint=resolved_cp)
+            principal = auth_principal
         except Exception as auth_exc:
             await _reply({
                 "status": "error",
@@ -12285,9 +12430,13 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
             )
             if run_res.get("status") == "failed":
                 err_str = str(run_res.get("error") or "Workflow execution failed")
+                http_err_status = (
+                    429 if "[1010]" in err_str
+                    else (403 if "[1003]" in err_str else (400 if "[1004]" in err_str else 500))
+                )
                 await _reply({
                     "status": "error",
-                    "http_status": 429 if "[1010]" in err_str else 500,
+                    "http_status": http_err_status,
                     "request_id": request_id,
                     "run_id": run_res.get("run_id"),
                     "error": err_str,
@@ -12311,9 +12460,14 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
             await _reply(reply_payload)
         except Exception as exc:
             err_str = str(exc)
+            http_err_status = (
+                429 if (isinstance(exc, QuotaExceededError) or "[1010]" in err_str)
+                else (403 if (isinstance(exc, CapabilityDeniedException) or "[1003]" in err_str)
+                      else (400 if (isinstance(exc, InvalidParamsError) or "[1004]" in err_str) else 500))
+            )
             await _reply({
                 "status": "error",
-                "http_status": 429 if (isinstance(exc, QuotaExceededError) or "[1010]" in err_str) else 500,
+                "http_status": http_err_status,
                 "request_id": request_id,
                 "error": err_str,
             })

@@ -58,6 +58,12 @@
         "mode": "ro"
       },
       {
+        "source": "${ROOT}/secrets/license_lease.priv.der",
+        "target": "/run/secrets/license_lease.priv.der",
+        "mode": "ro",
+        "optional": true
+      },
+      {
         "source": "${ROOT}/secrets/gateways",
         "target": "/run/secrets/gateways",
         "mode": "rw"
@@ -68,7 +74,8 @@
       "FLOCK_EKV_SOVEREIGN_FILE": "/run/secrets/ekv_sovereign.env",
       "FLOCK_PACK_IPC_TOKEN_FILE": "/run/secrets/pack_ipc_token.env",
       "FLOCK_OIDC_SIGNING_KEY_FILE": "/run/secrets/oidc_signing_key.der",
-      "FLOCK_INSTANCE_ID_FILE": "/run/secrets/instance_id"
+      "FLOCK_INSTANCE_ID_FILE": "/run/secrets/instance_id",
+      "FLOCK_LICENSE_LEASE_KEY_FILE": "/run/secrets/license_lease.priv.der"
     }
   }
 }

@@ -2,8 +2,8 @@
 // FlockV Unified Hierarchy Navigator (Class View <-> System Category View)
 // Supports Browse Mode (selectable: false) and Tri-State Checkbox Mode (selectable: true)
 
-import { escapeHtml } from "./crypto_edge.js?v=1796500054";
-import { iconSpanHtml, hydrateSvgIcons } from "./svg_icons.js?v=1796500054";
+import { escapeHtml } from "./crypto_edge.js?v=1796500055";
+import { iconSpanHtml, hydrateSvgIcons } from "./svg_icons.js?v=1796500055";
 
 export const SYSTEM_CATEGORIES = {
   workflows: {

@@ -5187,6 +5187,92 @@
               }
             }
           },
+          "sign_license_lease": {
+            "arguments": [
+              "license_id",
+              "pack_id",
+              "publisher_id",
+              "key_id",
+              "instance_id",
+              "customer",
+              "tier",
+              "expires_at",
+              "lease_valid_until",
+              "grace_days",
+              "seats",
+              "features",
+              "_t1_authorized"
+            ],
+            "description": "Sign an ML-DSA-87 FLK1 license lease using optional /run/secrets/license_lease.priv.der:ro (T1-gated to the locked commercial lease-refresh workflow).",
+            "doc": "T1-gated ML-DSA-87 FLK1 lease signer strictly restricted to the locked commercial lease-refresh workflow.",
+            "parameters": {
+              "_t1_authorized": {
+                "default": false,
+                "required": false,
+                "type": "bool"
+              },
+              "customer": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              },
+              "expires_at": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              },
+              "features": {
+                "default": null,
+                "required": false,
+                "type": "Optional[list[str]]"
+              },
+              "grace_days": {
+                "default": null,
+                "required": true,
+                "type": "Any"
+              },
+              "instance_id": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              },
+              "key_id": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              },
+              "lease_valid_until": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              },
+              "license_id": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              },
+              "pack_id": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              },
+              "publisher_id": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              },
+              "seats": {
+                "default": null,
+                "required": false,
+                "type": "Optional[int]"
+              },
+              "tier": {
+                "default": null,
+                "required": true,
+                "type": "str"
+              }
+            }
+          },
           "trigger_run": {
             "arguments": [
               "tag_or_id",
@@ -5836,6 +5922,92 @@
                   "type": "bool"
                 },
                 "principal_id": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                }
+              }
+            },
+            "sign_license_lease": {
+              "arguments": [
+                "license_id",
+                "pack_id",
+                "publisher_id",
+                "key_id",
+                "instance_id",
+                "customer",
+                "tier",
+                "expires_at",
+                "lease_valid_until",
+                "grace_days",
+                "seats",
+                "features",
+                "_t1_authorized"
+              ],
+              "description": "Sign an ML-DSA-87 FLK1 license lease using optional /run/secrets/license_lease.priv.der:ro (T1-gated to the locked commercial lease-refresh workflow).",
+              "doc": "T1-gated ML-DSA-87 FLK1 lease signer strictly restricted to the locked commercial lease-refresh workflow.",
+              "parameters": {
+                "_t1_authorized": {
+                  "default": false,
+                  "required": false,
+                  "type": "bool"
+                },
+                "customer": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                },
+                "expires_at": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                },
+                "features": {
+                  "default": null,
+                  "required": false,
+                  "type": "Optional[list[str]]"
+                },
+                "grace_days": {
+                  "default": null,
+                  "required": true,
+                  "type": "Any"
+                },
+                "instance_id": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                },
+                "key_id": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                },
+                "lease_valid_until": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                },
+                "license_id": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                },
+                "pack_id": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                },
+                "publisher_id": {
+                  "default": null,
+                  "required": true,
+                  "type": "str"
+                },
+                "seats": {
+                  "default": null,
+                  "required": false,
+                  "type": "Optional[int]"
+                },
+                "tier": {
                   "default": null,
                   "required": true,
                   "type": "str"
@@ -11014,6 +11186,7 @@
             "environment": {
               "FLOCK_EKV_SOVEREIGN_FILE": "/run/secrets/ekv_sovereign.env",
               "FLOCK_INSTANCE_ID_FILE": "/run/secrets/instance_id",
+              "FLOCK_LICENSE_LEASE_KEY_FILE": "/run/secrets/license_lease.priv.der",
               "FLOCK_OIDC_SIGNING_KEY_FILE": "/run/secrets/oidc_signing_key.der",
               "FLOCK_PACK_IPC_TOKEN_FILE": "/run/secrets/pack_ipc_token.env",
               "FLOCK_STATE_URL": "redis://${FLOCK_INSTANCE}_ekv:6379/0"
@@ -11071,6 +11244,12 @@
                 "target": "/run/secrets/instance_id"
               },
               {
+                "mode": "ro",
+                "optional": true,
+                "source": "${ROOT}/secrets/license_lease.priv.der",
+                "target": "/run/secrets/license_lease.priv.der"
+              },
+              {
                 "mode": "rw",
                 "source": "${ROOT}/secrets/gateways",
                 "target": "/run/secrets/gateways"
@@ -11094,6 +11273,7 @@
           "environment": {
             "FLOCK_EKV_SOVEREIGN_FILE": "/run/secrets/ekv_sovereign.env",
             "FLOCK_INSTANCE_ID_FILE": "/run/secrets/instance_id",
+            "FLOCK_LICENSE_LEASE_KEY_FILE": "/run/secrets/license_lease.priv.der",
             "FLOCK_OIDC_SIGNING_KEY_FILE": "/run/secrets/oidc_signing_key.der",
             "FLOCK_PACK_IPC_TOKEN_FILE": "/run/secrets/pack_ipc_token.env",
             "FLOCK_STATE_URL": "redis://${FLOCK_INSTANCE}_ekv:6379/0"
@@ -11149,6 +11329,12 @@
               "mode": "ro",
               "source": "${ROOT}/secrets/instance_id",
               "target": "/run/secrets/instance_id"
+            },
+            {
+              "mode": "ro",
+              "optional": true,
+              "source": "${ROOT}/secrets/license_lease.priv.der",
+              "target": "/run/secrets/license_lease.priv.der"
             },
             {
               "mode": "rw",
@@ -36524,7 +36710,7 @@
             "id": "format_unconfigured",
             "mapping": {
               "configured": false,
-              "core_version": "0.13.0",
+              "core_version": "0.15.0",
               "final_url": "",
               "index_sha256": "",
               "installed_sealed": "{{ steps.check_config.output[0].installed_sealed }}",
@@ -36938,12 +37124,24 @@
             "type": "service_dispatch"
           },
           {
+            "action": "query",
+            "depends_on": [],
+            "id": "fetch_worker_portals",
+            "params": {
+              "params": [],
+              "query": "WITH inst AS (\n    SELECT COALESCE((data->>'port_offset')::int, 0) AS port_offset\n    FROM public.catalog_nodes WHERE kind = 'instance' LIMIT 1\n),\ncaddy AS (\n    SELECT\n        enabled AS caddy_enabled,\n        COALESCE((data->'runtime'->>'https_port')::int, 443) AS caddy_https_port\n    FROM public.catalog_nodes\n    WHERE class_path = 'http.caddy' AND kind = 'worker'\n    LIMIT 1\n)\nSELECT\n    w.class_path,\n    w.domain,\n    w.title,\n    w.description,\n    CASE WHEN w.data->>'extends' = 'http.lan' THEN 'lan' ELSE 'wan' END AS zone,\n    COALESCE(w.data->>'public_host', '') AS public_host,\n    COALESCE((w.data->>'port')::int, 0) AS port,\n    COALESCE((w.data->>'tls_port')::int, 0) AS tls_port,\n    COALESCE((w.data->'tls'->>'enabled')::boolean, false) AS tls_enabled,\n    COALESCE(inst.port_offset, 0) AS port_offset,\n    COALESCE(caddy.caddy_enabled, false) AS caddy_enabled,\n    COALESCE(caddy.caddy_https_port, 443) AS caddy_https_port,\n    COALESCE(w.data->>'portal_icon', '') AS portal_icon,\n    COALESCE(w.data->>'site_slug', w.domain) AS site_slug,\n    COALESCE(w.data->'allowed_class_paths', '[]'::jsonb) AS allowed_class_paths\nFROM public.catalog_nodes w\nCROSS JOIN inst\nLEFT JOIN caddy ON true\nWHERE w.kind = 'worker'\n  AND w.enabled = true\n  AND w.class_path <> 'http.portal'\n  AND w.data->>'extends' IN ('http.wan', 'http.lan')\n  AND COALESCE(btrim(w.data->>'www_path'), '') <> ''\nORDER BY\n    CASE WHEN w.data->>'extends' = 'http.lan' THEN 1 ELSE 2 END ASC,\n    w.title ASC,\n    w.class_path ASC;"
+            },
+            "substrate": "database",
+            "type": "service_dispatch"
+          },
+          {
             "depends_on": [
               "fetch_ui_modules",
               "fetch_domains",
               "fetch_caller_identity",
               "fetch_instance",
-              "fetch_portal_config"
+              "fetch_portal_config",
+              "fetch_worker_portals"
             ],
             "id": "format_bootstrap",
             "mapping": {
@@ -36956,7 +37154,8 @@
               "principal_id": "{{ run.principal.principal_id }}",
               "role": "{{ run.principal.role_id }}",
               "surface": "{{ run.surface }}",
-              "ui_modules": "{{ steps.fetch_ui_modules.output }}"
+              "ui_modules": "{{ steps.fetch_ui_modules.output }}",
+              "worker_portals": "{{ steps.fetch_worker_portals.output }}"
             },
             "output_key": "result",
             "type": "transform"

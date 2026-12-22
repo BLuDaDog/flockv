@@ -483,7 +483,7 @@ def test_live_http_portal_shells_and_assets() -> None:
                         assert "image/svg+xml" in resp.headers.get("Content-Type", "")
                         assert body.count("<path") == 4
                     if path in ("/enterprise.html", "/workspace.html"):
-                        assert "/favicon.svg?v=1796500054" in body
+                        assert "/favicon.svg?v=1796500055" in body
                     if path == "/enterprise.html":
                         assert "My Profile" in body
                         assert "CNSA 2.0 SSO" not in body

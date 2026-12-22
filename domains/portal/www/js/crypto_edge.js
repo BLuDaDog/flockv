@@ -578,6 +578,7 @@ export class EdgeClient {
     this.capabilities = [];
     this.uiModules = [];
     this.domains = [];
+    this.workerPortals = [];
     this.domainMap = {};
     this._inflightReads = new Map();
     this.authMode = "schnorr";
@@ -1003,6 +1004,7 @@ export class EdgeClient {
       this.capabilities = Array.isArray(boot.capabilities) ? boot.capabilities : [];
       this.uiModules = Array.isArray(boot.ui_modules) ? boot.ui_modules : [];
       this.domains = Array.isArray(boot.domains) ? boot.domains : [];
+      this.workerPortals = Array.isArray(boot.worker_portals) ? boot.worker_portals : [];
       this.domainMap = {};
       for (const domItem of this.domains) {
         const key = String(domItem?.domain || domItem?.class_path || "").split(".")[0].toLowerCase();
