@@ -10583,7 +10583,7 @@ test("Batch 17C: Table editor, Catalog Browser graph unmount/remount, inline Reg
     assert.deepEqual(savedUrls, ["https://raw.githubusercontent.com/BLuDaDog/flockv-community-packs/main/index.json"]);
 
     renderRegistryTab(regHost, {
-      data: { configured: true, packs: [], registry_url: savedUrls[0], core_version: "0.15.8" },
+      data: { configured: true, packs: [], registry_url: savedUrls[0], core_version: "0.15.9" },
       registryUrl: savedUrls[0],
       onSaveRegistryUrl: (u) => savedUrls.push(u),
     });

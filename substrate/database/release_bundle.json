@@ -22364,6 +22364,9 @@
           },
           {
             "action": "query",
+            "depends_on": [
+              "read_room_manifest"
+            ],
             "id": "query_personal_artifacts",
             "output_key": "personal_artifacts",
             "params": {
@@ -22377,13 +22380,16 @@
           },
           {
             "action": "query",
+            "depends_on": [
+              "read_room_manifest"
+            ],
             "id": "query_personal_quota",
             "output_key": "personal_quota",
             "params": {
               "params": [
                 "{{ run.principal.principal_id }}"
               ],
-              "query": "\n        SELECT (SELECT (data->>'storage_quota_bytes')::bigint FROM catalog_nodes WHERE kind IN ('persona', 'user') AND node_id = $1::text) AS quota_bytes,\n               COALESCE((SELECT sum(size_bytes)::bigint FROM artifacts WHERE owner_type = 'principal' AND owner_id = $1::text), 0)::bigint AS used_bytes;\n    "
+              "query": "\n        SELECT (SELECT (data->>'storage_quota_bytes')::bigint FROM catalog_nodes WHERE kind IN ('persona', 'user') AND node_id = $1::text LIMIT 1) AS quota_bytes,\n               COALESCE((SELECT sum(size_bytes)::bigint FROM artifacts WHERE owner_type = 'principal' AND owner_id = $1::text), 0)::bigint AS used_bytes;\n    "
             },
             "substrate": "database",
             "type": "service_dispatch"
@@ -22391,7 +22397,7 @@
           {
             "action": "query",
             "depends_on": [
-              "guard_room_list_access"
+              "read_room_manifest"
             ],
             "id": "query_room_artifacts",
             "output_key": "room_artifacts",
@@ -22407,6 +22413,9 @@
           },
           {
             "action": "query",
+            "depends_on": [
+              "read_room_manifest"
+            ],
             "id": "query_owned_macros",
             "output_key": "owned_macros",
             "params": {
@@ -22421,6 +22430,9 @@
           },
           {
             "action": "query",
+            "depends_on": [
+              "read_room_manifest"
+            ],
             "id": "query_class_catalog",
             "output_key": "class_catalog",
             "params": {
@@ -22432,6 +22444,9 @@
           },
           {
             "action": "query",
+            "depends_on": [
+              "read_room_manifest"
+            ],
             "id": "query_artifact_types",
             "output_key": "artifact_types",
             "params": {
@@ -22446,7 +22461,7 @@
               "guard_room_list_access"
             ],
             "id": "read_room_manifest",
-            "key": "room:{{ run.context.room_id }}:manifest",
+            "key": "room:{{ (run.context.room_id | string | trim) if (run.context.room_id is defined and run.context.room_id is not none) else '' }}:manifest",
             "on_error": "continue",
             "op": "hgetall",
             "output_key": "room_manifest",
@@ -22454,6 +22469,9 @@
           },
           {
             "action": "query",
+            "depends_on": [
+              "read_room_manifest"
+            ],
             "id": "query_entities",
             "output_key": "entities",
             "params": {
@@ -36710,7 +36728,7 @@
             "id": "format_unconfigured",
             "mapping": {
               "configured": false,
-              "core_version": "0.15.8",
+              "core_version": "0.15.9",
               "final_url": "",
               "index_sha256": "",
               "installed_sealed": "{{ steps.check_config.output[0].installed_sealed }}",
