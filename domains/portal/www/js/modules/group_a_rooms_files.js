@@ -12,14 +12,14 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500058";
+} from "../crypto_edge.js?v=1796500059";
 import {
   attachUniversalExpandButton,
   uiConfirm,
   uiPrompt,
   uiToast
-} from "../ui_chrome.js?v=1796500058";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500058";
+} from "../ui_chrome.js?v=1796500059";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500059";
 import {
   attachFileDropZone,
   classPathForStaged,
@@ -28,7 +28,7 @@ import {
   saveStagedFileArtifact,
   saveStagedToRoom,
   showUploadToast
-} from "./file_drop_utils.js?v=1796500058";
+} from "./file_drop_utils.js?v=1796500059";
 import {
   artifactNeedsHydration,
   fetchArtifact,
@@ -41,7 +41,7 @@ import {
   primeArtifact,
   primeImageUrl,
   toRenderableMediaUrl
-} from "./artifact_cache.js?v=1796500058";
+} from "./artifact_cache.js?v=1796500059";
 
 function formatBytes(bytes) {
   const b = Number(bytes || 0);
@@ -650,11 +650,12 @@ function parseDelimitedRows(text, delim = ",") {
     row.push(cell);
     rows.push(row);
   }
-  return rows.filter((r, idx) => idx < rows.length - 1 || r.some(c => c !== ""));
+  return rows;
 }
 
 export function parseTableData(rawContent, mimeType = "", fileName = "") {
-  const txt = String(rawContent ?? "").trim();
+  const raw = String(rawContent ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const txt = raw.trim();
   const mime = String(mimeType || "").toLowerCase();
   const name = String(fileName || "").toLowerCase();
   if (!txt) {
@@ -699,7 +700,7 @@ export function parseTableData(rawContent, mimeType = "", fileName = "") {
   const firstLine = txt.split(/\r?\n/, 1)[0] || "";
   const isTsv = mime === "text/tab-separated-values" || name.endsWith(".tsv") || (firstLine.includes("\t") && !firstLine.includes(","));
   const delim = isTsv ? "\t" : ",";
-  const parsedRows = parseDelimitedRows(txt, delim);
+  const parsedRows = parseDelimitedRows(raw, delim);
   if (!parsedRows.length) {
     return { headers: ["Column 1", "Column 2", "Column 3"], rows: [["", "", ""]], format: isTsv ? "tsv" : "csv" };
   }
@@ -1111,6 +1112,249 @@ function openDoodleEditorModal({ art, client, bus, roomId = "", scope = "room", 
     }
   });
   return modal;
+}
+
+export function mountTableSpreadsheetEditor(hostEl, initialState = {}, { editable = true, showSave = true, onSave = null } = {}) {
+  if (!hostEl || typeof document === "undefined") return null;
+  const format = String(initialState?.format || hostEl.dataset?.format || "csv").toLowerCase();
+  const normHeaders = Array.isArray(initialState?.headers) && initialState.headers.length > 0
+    ? initialState.headers.map(h => String(h ?? ""))
+    : ["Column 1"];
+  const normRows = Array.isArray(initialState?.rows) && initialState.rows.length > 0
+    ? initialState.rows.map(r => normHeaders.map((_, ci) => String(r?.[ci] ?? "")))
+    : [new Array(normHeaders.length).fill("")];
+
+  const state = { headers: normHeaders, rows: normRows, format };
+  let sortDir = "";
+  let hdrInputs = [];
+  let rowInputs = [];
+
+  const syncFromDom = () => {
+    if (hdrInputs.length === state.headers.length) {
+      hdrInputs.forEach((inp, ci) => {
+        if (inp) state.headers[ci] = String(inp.value ?? "");
+      });
+    }
+    if (rowInputs.length === state.rows.length) {
+      rowInputs.forEach((cols, ri) => {
+        if (!Array.isArray(state.rows[ri])) state.rows[ri] = new Array(state.headers.length).fill("");
+        cols.forEach((inp, ci) => {
+          if (inp && ci < state.headers.length) state.rows[ri][ci] = String(inp.value ?? "");
+        });
+      });
+    }
+  };
+
+  const getState = () => {
+    syncFromDom();
+    return {
+      format: state.format,
+      headers: state.headers.slice(),
+      rows: state.rows.map(r => state.headers.map((_, ci) => String(r?.[ci] ?? "")))
+    };
+  };
+
+  const mkBtn = (cls, label, handleClick) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = cls;
+    b.textContent = label;
+    if (typeof handleClick === "function" && typeof b.addEventListener === "function") {
+      b.addEventListener("click", handleClick);
+    }
+    return b;
+  };
+
+  const rebuildDom = () => {
+    hostEl.dataset = hostEl.dataset || {};
+    hostEl.dataset.format = state.format;
+    hostEl.dataset.sortDir = sortDir;
+
+    const toolbar = document.createElement("div");
+    toolbar.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;align-items:center;";
+
+    const badge = document.createElement("span");
+    badge.className = "tbl-dim-badge";
+    badge.style.cssText = "font-size:0.68rem;font-family:monospace;color:var(--status-info);padding:2px 6px;background:var(--status-info-bg);border-radius:4px;";
+    badge.textContent = `${state.format.toUpperCase()} • ${state.rows.length}×${state.headers.length}`;
+    toolbar.appendChild(badge);
+
+    if (editable) {
+      toolbar.appendChild(mkBtn("btn btn-xs btn-ghost tbl-add-row-btn", "+ Row", () => {
+        syncFromDom();
+        state.rows.push(new Array(state.headers.length).fill(""));
+        rebuildDom();
+      }));
+      toolbar.appendChild(mkBtn("btn btn-xs btn-ghost tbl-add-col-btn", "+ Column", () => {
+        syncFromDom();
+        state.headers.push(`Column ${state.headers.length + 1}`);
+        state.rows.forEach(r => r.push(""));
+        rebuildDom();
+      }));
+      const delRowBtn = mkBtn("btn btn-xs btn-ghost tbl-del-row-btn", "- Row", () => {
+        syncFromDom();
+        if (state.rows.length > 1) {
+          state.rows.pop();
+          rebuildDom();
+        }
+      });
+      if (state.rows.length <= 1) delRowBtn.disabled = true;
+      toolbar.appendChild(delRowBtn);
+
+      const delColBtn = mkBtn("btn btn-xs btn-ghost tbl-del-col-btn", "- Col", () => {
+        syncFromDom();
+        if (state.headers.length > 1) {
+          state.headers.pop();
+          state.rows.forEach(r => { r.length = state.headers.length; });
+          rebuildDom();
+        }
+      });
+      if (state.headers.length <= 1) delColBtn.disabled = true;
+      toolbar.appendChild(delColBtn);
+    }
+
+    const spacer = document.createElement("span");
+    spacer.style.flex = "1";
+    toolbar.appendChild(spacer);
+
+    if (showSave && editable) {
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "btn btn-xs tbl-save-btn";
+      saveBtn.style.cssText = "display:inline-flex;align-items:center;gap:4px;background:var(--status-success-bg);border:1px solid var(--status-success-border);color:var(--status-success);";
+      const ico = typeof createSvgIcon === "function" ? createSvgIcon("save", { size: 12 }) : null;
+      if (ico) saveBtn.appendChild(ico);
+      const lblSpan = document.createElement("span");
+      lblSpan.textContent = "Save Table";
+      saveBtn.appendChild(lblSpan);
+      if (typeof saveBtn.addEventListener === "function") {
+        saveBtn.addEventListener("click", () => {
+          const snapshot = getState();
+          if (typeof onSave === "function") onSave(snapshot, serializeTableData(snapshot), saveBtn);
+        });
+      }
+      toolbar.appendChild(saveBtn);
+    }
+
+    const scroller = document.createElement("div");
+    scroller.style.cssText = "max-height:280px;overflow:auto;border:1px solid var(--border);border-radius:4px;background:var(--bg-code);";
+
+    const table = document.createElement("table");
+    table.className = "artifact-spreadsheet-table";
+    table.style.cssText = "width:100%;border-collapse:collapse;";
+
+    const thead = document.createElement("thead");
+    const htr = document.createElement("tr");
+    const cornerTh = document.createElement("th");
+    cornerTh.style.cssText = "border:1px solid var(--border);padding:2px 5px;color:var(--muted);font-size:0.66rem;background:var(--bg-code);width:28px;";
+    cornerTh.textContent = "#";
+    htr.appendChild(cornerTh);
+
+    hdrInputs = [];
+    state.headers.forEach((hText, ci) => {
+      const th = document.createElement("th");
+      th.style.cssText = "background:var(--accent-soft);border:1px solid var(--border);padding:3px 4px;min-width:92px;";
+      const hWrap = document.createElement("div");
+      hWrap.style.cssText = "display:flex;align-items:center;gap:3px;";
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.className = "tbl-hdr-inp";
+      inp.dataset = inp.dataset || {};
+      inp.dataset.colIdx = String(ci);
+      inp.value = String(hText ?? "");
+      if (!editable) inp.readOnly = true;
+      inp.style.cssText = "width:100%;background:transparent;border:none;color:var(--accent-text);font-weight:700;font-size:0.73rem;outline:none;";
+      if (typeof inp.addEventListener === "function") {
+        inp.addEventListener("input", () => { state.headers[ci] = inp.value; });
+      }
+      hdrInputs.push(inp);
+      hWrap.appendChild(inp);
+
+      const sortBtn = mkBtn("btn btn-xs btn-ghost tbl-sort-btn", "↕", () => {
+        syncFromDom();
+        const asc = sortDir !== `asc_${ci}`;
+        state.rows.sort((a, b) => {
+          const av = String(a[ci] ?? "");
+          const bv = String(b[ci] ?? "");
+          const an = Number(av);
+          const bn = Number(bv);
+          if (av !== "" && bv !== "" && !Number.isNaN(an) && !Number.isNaN(bn)) {
+            return asc ? an - bn : bn - an;
+          }
+          return asc ? av.localeCompare(bv) : bv.localeCompare(av);
+        });
+        sortDir = asc ? `asc_${ci}` : `desc_${ci}`;
+        rebuildDom();
+      });
+      sortBtn.dataset = sortBtn.dataset || {};
+      sortBtn.dataset.colIdx = String(ci);
+      sortBtn.title = "Sort column";
+      sortBtn.style.cssText = "padding:0 3px;font-size:0.65rem;";
+      hWrap.appendChild(sortBtn);
+
+      th.appendChild(hWrap);
+      htr.appendChild(th);
+    });
+    thead.appendChild(htr);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    rowInputs = [];
+    state.rows.forEach((r, ri) => {
+      const tr = document.createElement("tr");
+      const numTd = document.createElement("td");
+      numTd.style.cssText = "border:1px solid var(--border);padding:2px 5px;color:var(--muted);font-family:monospace;font-size:0.67rem;text-align:right;background:var(--bg-code);";
+      numTd.textContent = String(ri + 1);
+      tr.appendChild(numTd);
+
+      const rInps = [];
+      state.headers.forEach((_, ci) => {
+        const td = document.createElement("td");
+        td.style.cssText = "border:1px solid var(--border);padding:2px;";
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "tbl-cell-inp";
+        inp.dataset = inp.dataset || {};
+        inp.dataset.r = String(ri);
+        inp.dataset.c = String(ci);
+        inp.value = String(r?.[ci] ?? "");
+        if (!editable) inp.readOnly = true;
+        inp.style.cssText = "width:100%;background:transparent;border:none;color:var(--text);font-size:0.74rem;padding:2px 4px;outline:none;";
+        if (typeof inp.addEventListener === "function") {
+          inp.addEventListener("input", () => {
+            if (!Array.isArray(state.rows[ri])) state.rows[ri] = new Array(state.headers.length).fill("");
+            state.rows[ri][ci] = inp.value;
+          });
+        }
+        rInps.push(inp);
+        td.appendChild(inp);
+        tr.appendChild(td);
+      });
+      rowInputs.push(rInps);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    scroller.appendChild(table);
+
+    if (typeof hostEl.replaceChildren === "function") {
+      hostEl.replaceChildren(toolbar, scroller);
+    } else if (typeof hostEl.appendChild === "function") {
+      hostEl.children = [];
+      hostEl.appendChild(toolbar);
+      hostEl.appendChild(scroller);
+    } else {
+      hostEl.children = [toolbar, scroller];
+    }
+  };
+
+  rebuildDom();
+  const ctrl = {
+    getState,
+    serialize: () => serializeTableData(getState()),
+    destroy: () => {}
+  };
+  hostEl._tableEditorCtrl = ctrl;
+  return ctrl;
 }
 
 function renderTableSpreadsheetHtml(art, { editable = true, showSave = true } = {}) {
@@ -1626,113 +1870,57 @@ function attachFunctionalViewerHandlers(container, { art, contract, client, bus,
 
   const tblWrap = container.querySelector(".table-editor-wrap");
   if (tblWrap) {
-    const format = tblWrap.dataset.format || "csv";
-    const readGridState = () => {
-      const headers = Array.from(tblWrap.querySelectorAll(".tbl-hdr-inp")).map(inp => inp.value);
-      const rowMap = new Map();
-      tblWrap.querySelectorAll(".tbl-cell-inp").forEach(inp => {
-        const r = Number(inp.dataset.r);
-        const c = Number(inp.dataset.c);
-        if (!rowMap.has(r)) rowMap.set(r, []);
-        rowMap.get(r)[c] = inp.value;
-      });
-      const rows = Array.from(rowMap.keys()).sort((a, b) => a - b).map(r => {
-        const arr = rowMap.get(r) || [];
-        return headers.map((_, ci) => String(arr[ci] ?? ""));
-      });
-      return { headers, rows, format };
-    };
-    const rerenderTable = (state) => {
-      const tempArt = { ...art, metadata: { ...parseArtifactMeta(art.metadata), content: serializeTableData(state) } };
-      tblWrap.outerHTML = renderTableSpreadsheetHtml(tempArt, { editable: contract?.editable !== false, showSave: true });
-      attachFunctionalViewerHandlers(container, { art: tempArt, contract, client, bus, roomId, scope, onUpdated });
-    };
-
-    tblWrap.querySelector(".tbl-add-row-btn")?.addEventListener("click", () => {
-      const st = readGridState();
-      st.rows.push(new Array(st.headers.length).fill(""));
-      rerenderTable(st);
-    });
-    tblWrap.querySelector(".tbl-add-col-btn")?.addEventListener("click", () => {
-      const st = readGridState();
-      st.headers.push(`Column ${st.headers.length + 1}`);
-      st.rows.forEach(r => r.push(""));
-      rerenderTable(st);
-    });
-    tblWrap.querySelector(".tbl-del-row-btn")?.addEventListener("click", () => {
-      const st = readGridState();
-      if (st.rows.length > 1) {
-        st.rows.pop();
-        rerenderTable(st);
-      }
-    });
-    tblWrap.querySelector(".tbl-del-col-btn")?.addEventListener("click", () => {
-      const st = readGridState();
-      if (st.headers.length > 1) {
-        st.headers.pop();
-        st.rows.forEach(r => r.pop());
-        rerenderTable(st);
-      }
-    });
-    tblWrap.querySelectorAll(".tbl-sort-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const ci = Number(btn.dataset.colIdx);
-        const st = readGridState();
-        const asc = tblWrap.dataset.sortDir !== `asc_${ci}`;
-        st.rows.sort((a, b) => {
-          const av = String(a[ci] ?? "");
-          const bv = String(b[ci] ?? "");
-          const an = Number(av), bn = Number(bv);
-          if (av !== "" && bv !== "" && !Number.isNaN(an) && !Number.isNaN(bn)) {
-            return asc ? an - bn : bn - an;
-          }
-          return asc ? av.localeCompare(bv) : bv.localeCompare(av);
-        });
-        rerenderTable(st);
-        const nextWrap = container.querySelector(".table-editor-wrap");
-        if (nextWrap) nextWrap.dataset.sortDir = asc ? `asc_${ci}` : `desc_${ci}`;
-      });
-    });
-
-    const saveTblBtn = tblWrap.querySelector(".tbl-save-btn");
-    saveTblBtn?.addEventListener("click", async () => {
-      const st = readGridState();
-      const serialized = serializeTableData(st);
-      const meta = parseArtifactMeta(art.metadata);
-      const isRoom = art.owner_type === "room" || (scope === "room" && Boolean(roomId));
-      const rId = isRoom ? (art.owner_id || roomId || "") : "";
-      const artKind = art.artifact_kind || "table";
-      const origTxt = saveTblBtn.innerHTML;
-      saveTblBtn.disabled = true;
-      saveTblBtn.innerHTML = "⏳ Saving...";
-      try {
-        const resp = await client.call("room/artifact/save", {
-          artifact_id: art.artifact_id || "",
-          owner_type: art.owner_type || (isRoom ? "room" : "principal"),
-          owner_id: art.owner_id || (isRoom ? rId : client.principalId),
-          ...(rId ? { room_id: rId } : {}),
-          class_path: art.class_path || "system.table",
-          name: art.name || "table.csv",
-          artifact_kind: artKind,
-          mime_type: art.mime_type || (format === "tsv" ? "text/tab-separated-values" : (format === "json" ? "application/json" : "text/csv")),
-          storage_uri: art.storage_uri || "",
-          tags: getTagsList(meta.tags).join(", "),
-          description: meta.description || "",
-          allow_copy: String(meta.allow_copy !== false),
-          macro_class_path: meta.macro_class_path || "",
-          content: serialized,
-          metadata: { ...meta, content: serialized, type: artKind }
-        });
-        unwrapClientOrThrow(client, resp);
-        if (art.artifact_id) invalidateArtifact(art.artifact_id);
-        saveTblBtn.innerHTML = "✓ Saved!";
-        if (typeof onUpdated === "function") await onUpdated();
-        bus?.emit("artifacts:updated", rId ? { room_id: rId } : undefined);
-        setTimeout(() => { saveTblBtn.innerHTML = origTxt; saveTblBtn.disabled = false; }, 1200);
-      } catch (err) {
-        saveTblBtn.disabled = false;
-        saveTblBtn.innerHTML = origTxt;
-        showPortalToast(err?.message || "Failed saving table", true);
+    const meta = parseArtifactMeta(art?.metadata);
+    const parsedInit = parseTableData(meta.content ?? "", art?.mime_type, art?.name);
+    mountTableSpreadsheetEditor(tblWrap, parsedInit, {
+      editable: contract?.editable !== false,
+      showSave: true,
+      onSave: async (st, serialized, saveTblBtn) => {
+        const format = st.format || "csv";
+        const isRoom = art.owner_type === "room" || (scope === "room" && Boolean(roomId));
+        const rId = isRoom ? (art.owner_id || roomId || "") : "";
+        const artKind = art.artifact_kind || "table";
+        const setBtnLabel = (txt) => {
+          if (!saveTblBtn) return;
+          saveTblBtn.textContent = txt;
+        };
+        const origLabel = saveTblBtn?.textContent || "Save Table";
+        if (saveTblBtn) saveTblBtn.disabled = true;
+        setBtnLabel("Saving...");
+        try {
+          const resp = await client.call("room/artifact/save", {
+            artifact_id: art.artifact_id || "",
+            owner_type: art.owner_type || (isRoom ? "room" : "principal"),
+            owner_id: art.owner_id || (isRoom ? rId : client.principalId),
+            ...(rId ? { room_id: rId } : {}),
+            class_path: art.class_path || "system.table",
+            name: art.name || "table.csv",
+            artifact_kind: artKind,
+            mime_type: art.mime_type || (format === "tsv" ? "text/tab-separated-values" : (format === "json" ? "application/json" : "text/csv")),
+            storage_uri: art.storage_uri || "",
+            tags: getTagsList(meta.tags).join(", "),
+            description: meta.description || "",
+            allow_copy: String(meta.allow_copy !== false),
+            macro_class_path: meta.macro_class_path || "",
+            content: serialized,
+            metadata: { ...meta, content: serialized, type: artKind }
+          });
+          unwrapClientOrThrow(client, resp);
+          if (art.artifact_id) invalidateArtifact(art.artifact_id);
+          setBtnLabel("Saved!");
+          if (typeof onUpdated === "function") await onUpdated();
+          bus?.emit("artifacts:updated", rId ? { room_id: rId } : undefined);
+          setTimeout(() => {
+            if (saveTblBtn) {
+              saveTblBtn.disabled = false;
+              setBtnLabel(origLabel);
+            }
+          }, 1200);
+        } catch (err) {
+          if (saveTblBtn) saveTblBtn.disabled = false;
+          setBtnLabel(origLabel);
+          showPortalToast(err?.message || "Failed saving table", true);
+        }
       }
     });
   }
@@ -2632,61 +2820,26 @@ export function openRichArtifactModal({
   let ingestMode = "create_new";
   let starterCanvasCtrl = null;
   let starterCanvasDataUrl = "";
-  let starterTableMounted = false;
+  let starterTableCtrl = null;
   let feedCtrl = null;
   let schedCtrl = null;
 
   function mountStarterTable() {
     const tblHost = modal.querySelector("#am-starter-table-wrap");
-    if (!tblHost) return;
-    if (!starterTableMounted) {
-      tblHost.innerHTML = `<label style="display:block;margin-bottom:4px;">Starter Spreadsheet Grid</label>` + renderTableSpreadsheetHtml(
-        { artifact_id: "", name: "table.csv", mime_type: "text/csv", metadata: {} },
-        { editable: true, showSave: false }
-      );
-      starterTableMounted = true;
-    }
-    const readSt = () => {
-      const wrap = tblHost.querySelector(".table-editor-wrap");
-      const headers = Array.from(wrap.querySelectorAll(".tbl-hdr-inp")).map(i => i.value);
-      const rowMap = new Map();
-      wrap.querySelectorAll(".tbl-cell-inp").forEach(inp => {
-        const r = Number(inp.dataset.r), c = Number(inp.dataset.c);
-        if (!rowMap.has(r)) rowMap.set(r, []);
-        rowMap.get(r)[c] = inp.value;
-      });
-      const rows = Array.from(rowMap.keys()).sort((a, b) => a - b).map(r => headers.map((_, ci) => String(rowMap.get(r)?.[ci] ?? "")));
-      return { headers, rows, format: "csv" };
-    };
-    const remount = (st) => {
-      const inner = tblHost.querySelector(".table-editor-wrap");
-      if (inner) {
-        inner.outerHTML = renderTableSpreadsheetHtml(
-          { artifact_id: "", name: "table.csv", mime_type: "text/csv", metadata: { content: serializeTableData(st) } },
-          { editable: true, showSave: false }
-        );
-        mountStarterTable();
-      }
-    };
-    tblHost.querySelector(".tbl-add-row-btn")?.addEventListener("click", () => {
-      const st = readSt();
-      st.rows.push(new Array(st.headers.length).fill(""));
-      remount(st);
-    });
-    tblHost.querySelector(".tbl-add-col-btn")?.addEventListener("click", () => {
-      const st = readSt();
-      st.headers.push(`Column ${st.headers.length + 1}`);
-      st.rows.forEach(r => r.push(""));
-      remount(st);
-    });
-    tblHost.querySelector(".tbl-del-row-btn")?.addEventListener("click", () => {
-      const st = readSt();
-      if (st.rows.length > 1) { st.rows.pop(); remount(st); }
-    });
-    tblHost.querySelector(".tbl-del-col-btn")?.addEventListener("click", () => {
-      const st = readSt();
-      if (st.headers.length > 1) { st.headers.pop(); st.rows.forEach(r => r.pop()); remount(st); }
-    });
+    if (!tblHost || starterTableCtrl) return;
+    const lbl = document.createElement("label");
+    lbl.style.cssText = "display:block;margin-bottom:4px;";
+    lbl.textContent = "Starter Spreadsheet Grid";
+    const wrap = document.createElement("div");
+    wrap.className = "table-editor-wrap";
+    wrap.dataset.format = "csv";
+    wrap.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--bg-code);border:1px solid var(--border);border-radius:6px;";
+    tblHost.replaceChildren(lbl, wrap);
+    starterTableCtrl = mountTableSpreadsheetEditor(
+      wrap,
+      parseTableData("", "text/csv", "table.csv"),
+      { editable: true, showSave: false }
+    );
   }
 
   function mountStarterCanvas() {
@@ -3161,17 +3314,23 @@ export function openRichArtifactModal({
       resolvedKind = effectiveContract?.artifact_kind || "canvas";
       resolvedStorageUri = cUrl;
     } else if (!isEditing && ingestMode === "create_new" && effectiveViewer === "table") {
-      const tblWrapEl = modal.querySelector("#am-starter-table-wrap .table-editor-wrap");
-      if (tblWrapEl) {
-        const hdrs = Array.from(tblWrapEl.querySelectorAll(".tbl-hdr-inp")).map(i => i.value);
-        const rMap = new Map();
-        tblWrapEl.querySelectorAll(".tbl-cell-inp").forEach(inp => {
-          const r = Number(inp.dataset.r), c = Number(inp.dataset.c);
-          if (!rMap.has(r)) rMap.set(r, []);
-          rMap.get(r)[c] = inp.value;
-        });
-        const rRows = Array.from(rMap.keys()).sort((a, b) => a - b).map(r => hdrs.map((_, ci) => String(rMap.get(r)?.[ci] ?? "")));
-        content = serializeTableData({ headers: hdrs, rows: rRows, format: "csv" });
+      if (starterTableCtrl) {
+        content = starterTableCtrl.serialize();
+      } else {
+        const tblWrapEl = modal.querySelector("#am-starter-table-wrap .table-editor-wrap");
+        if (tblWrapEl?._tableEditorCtrl) {
+          content = tblWrapEl._tableEditorCtrl.serialize();
+        } else if (tblWrapEl) {
+          const hdrs = Array.from(tblWrapEl.querySelectorAll(".tbl-hdr-inp")).map(i => i.value);
+          const rMap = new Map();
+          tblWrapEl.querySelectorAll(".tbl-cell-inp").forEach(inp => {
+            const r = Number(inp.dataset.r), c = Number(inp.dataset.c);
+            if (!rMap.has(r)) rMap.set(r, []);
+            rMap.get(r)[c] = inp.value;
+          });
+          const rRows = Array.from(rMap.keys()).sort((a, b) => a - b).map(r => hdrs.map((_, ci) => String(rMap.get(r)?.[ci] ?? "")));
+          content = serializeTableData({ headers: hdrs, rows: rRows, format: "csv" });
+        }
       }
       resolvedMime = "text/csv";
       resolvedKind = effectiveContract?.artifact_kind || "table";

@@ -13,15 +13,15 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500058";
-import { createTreeNavigator } from "../tree_navigator.js?v=1796500058";
+} from "../crypto_edge.js?v=1796500059";
+import { createTreeNavigator } from "../tree_navigator.js?v=1796500059";
 import {
   attachFileDropZone,
   formatByteSize,
   readDroppedFile,
   saveStagedToRoom,
   showUploadToast
-} from "./file_drop_utils.js?v=1796500058";
+} from "./file_drop_utils.js?v=1796500059";
 import {
   clearArtifactCaches,
   fetchArtifact,
@@ -30,16 +30,16 @@ import {
   markArtifactDeleted,
   primeImageUrl,
   toRenderableMediaUrl
-} from "./artifact_cache.js?v=1796500058";
-import { formatTrackerTicketCardHtml } from "./tracker_board.js?v=1796500058";
-import { openLicenseActivateModal, openUninstallDomainModal, renderInstalledTrustTab, renderRegistryTab } from "./package_manager_tabs.js?v=1796500058";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500058";
+} from "./artifact_cache.js?v=1796500059";
+import { formatTrackerTicketCardHtml } from "./tracker_board.js?v=1796500059";
+import { openLicenseActivateModal, openUninstallDomainModal, renderInstalledTrustTab, renderRegistryTab } from "./package_manager_tabs.js?v=1796500059";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500059";
 import {
   renderChatMarkdownToFragment,
   uiConfirm,
   uiPrompt,
   uiToast
-} from "../ui_chrome.js?v=1796500058";
+} from "../ui_chrome.js?v=1796500059";
 
 const _seenWsMessageIds = new Set();
 
@@ -3991,7 +3991,7 @@ export function createUiControlPanelModule({ client, bus }) {
 
 // ui.system.class_explorer now lives in ./class_explorer.js (Graph & LCA Navigator + virtual-schema query builder).
 // Re-exported here so existing imports of createClassExplorerModule from core_rooms_admin.js keep working.
-export { createClassExplorerModule } from "./class_explorer.js?v=1796500058";
+export { createClassExplorerModule } from "./class_explorer.js?v=1796500059";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 6. ui.system.package_manager (Admin Package v2 Exporter & Scoped Sync Manager)
@@ -4102,6 +4102,8 @@ export function createPackageManagerModule({ client, bus }) {
   // Registry tab state
   let registryData = null;
   let registryLoading = false;
+  let registryUrlSaving = false;
+  let registryLastUrl = "";
   let registryError = "";
   let registrySearch = "";
   let registryTier = "all";
@@ -4533,6 +4535,8 @@ export function createPackageManagerModule({ client, bus }) {
     if (!host) return;
     renderRegistryTab(host, {
       data: registryData,
+      registryUrl: String(registryData?.registry_url ?? registryLastUrl ?? ""),
+      savingRegistryUrl: registryUrlSaving,
       loading: registryLoading,
       error: registryError,
       searchText: registrySearch,
@@ -4557,11 +4561,40 @@ export function createPackageManagerModule({ client, bus }) {
         bus?.switchToModuleTab?.("ui.system.class_explorer", "system_ops");
         setTimeout(() => bus?.emit("class_explorer:select", settingCp), 60);
       },
+      onSaveRegistryUrl: (val) => handleSaveRegistryUrl(val),
       onFetchAndPreview: (pk) => handleRegistryFetchAndPreview(pk),
       onUninstallPack: (pk) => handleUninstallPack(pk),
       onUninstallDomain: (dom) => handleUninstallDomain(dom),
       onManageInstalled: () => switchTab("installed")
     });
+  }
+
+  async function handleSaveRegistryUrl(nextUrl) {
+    if (registryUrlSaving) return;
+    const cleanUrl = String(nextUrl || "").trim();
+    if (cleanUrl && !/^https:\/\//i.test(cleanUrl)) {
+      showPortalToast("Pack registry URL must start with https:// (or leave blank for air-gap).", true);
+      return;
+    }
+    registryUrlSaving = true;
+    renderRegistryTabHost();
+    try {
+      const resp = await client.call("system/settings/set", {
+        class_path: "system.pack_registry_url",
+        value: cleanUrl
+      });
+      unwrapClientOrThrow(client, resp);
+      registryLastUrl = cleanUrl;
+      registryError = "";
+      showPortalToast(cleanUrl ? "Saved pack registry URL." : "Cleared pack registry URL (air-gapped mode).");
+    } catch (err) {
+      showPortalToast(err?.message || "Failed saving pack registry URL.", true);
+      registryUrlSaving = false;
+      renderRegistryTabHost();
+      return;
+    }
+    registryUrlSaving = false;
+    await loadRegistryIndex();
   }
 
   async function loadRegistryIndex() {
@@ -4573,8 +4606,16 @@ export function createPackageManagerModule({ client, bus }) {
     try {
       const resp = await client.call("system/package/registry_index", {});
       registryData = unwrapClientOrThrow(client, resp) || { configured: false, packs: [] };
+      registryLastUrl = String(registryData?.registry_url || "");
     } catch (err) {
       registryError = err?.message || "Failed loading pack registry index.";
+      if (!registryLastUrl) {
+        try {
+          const sResp = await client.call("system/settings/get", { class_path: "system.pack_registry_url" });
+          const sOut = unwrapClientOrThrow(client, sResp);
+          registryLastUrl = String(sOut?.value ?? sOut?.result?.value ?? "").trim();
+        } catch (_) {}
+      }
       showPortalToast(registryError, true);
     } finally {
       registryLoading = false;

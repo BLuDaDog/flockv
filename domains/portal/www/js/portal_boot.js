@@ -5,23 +5,24 @@ import {
   EdgeClient,
   FlockCrypto,
   recordClientError,
+  renderPairingCodeActions,
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "./crypto_edge.js?v=1796500058";
-import { EventBus, WorkspaceManager } from "./workspace_manager.js?v=1796500058";
-import { registerAllPortalModules } from "./module_registry.js?v=1796500058";
-import { uiAlert, uiConfirm } from "./ui_chrome.js?v=1796500058";
+} from "./crypto_edge.js?v=1796500059";
+import { EventBus, WorkspaceManager } from "./workspace_manager.js?v=1796500059";
+import { registerAllPortalModules } from "./module_registry.js?v=1796500059";
+import { uiAlert, uiConfirm } from "./ui_chrome.js?v=1796500059";
 import {
   initGlobalShellSearch,
   initRoomStreamWebSocket,
   refreshPendingApprovals
-} from "./modules/core_rooms_admin.js?v=1796500058";
-import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500058";
+} from "./modules/core_rooms_admin.js?v=1796500059";
+import { buildTokenQuotaMeterNode } from "./modules/group_c_identity_cognition.js?v=1796500059";
 import {
   initTrackerReportModal,
   openTrackerReportModal
-} from "./modules/tracker_board.js?v=1796500058";
+} from "./modules/tracker_board.js?v=1796500059";
 
 const client = new EdgeClient();
 const bus = new EventBus();
@@ -448,6 +449,14 @@ document.getElementById("gen-pin-btn").addEventListener("click", async () => {
     const reloadBtn = document.getElementById("reload-pair-btn");
     box.style.display = "block";
     box.textContent = out.pin;
+    let copySlot = document.getElementById("pin-copy-actions");
+    if (!copySlot && box.parentNode) {
+      copySlot = document.createElement("div");
+      copySlot.id = "pin-copy-actions";
+      copySlot.style.cssText = "display:none;margin-top:6px;justify-content:center;gap:6px;flex-wrap:wrap;";
+      box.parentNode.insertBefore(copySlot, box.nextSibling);
+    }
+    if (copySlot) renderPairingCodeActions(copySlot, out.pin);
     if (help) help.style.display = "block";
     if (reloadBtn) reloadBtn.style.display = "inline-flex";
   } catch (err) {

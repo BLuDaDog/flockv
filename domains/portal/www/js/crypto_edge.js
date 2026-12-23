@@ -1069,3 +1069,80 @@ export class EdgeClient {
     if (row.display_name) this.displayName = row.display_name;
   }
 }
+
+export async function copyTextWithFallback(text) {
+  const val = String(text ?? "");
+  if (!val) return false;
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(val);
+      return true;
+    }
+  } catch (_) {}
+  if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
+    return false;
+  }
+  const ta = document.createElement("textarea");
+  ta.value = val;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;top:-9999px;left:-9999px;opacity:0;";
+  document.body.appendChild(ta);
+  try {
+    ta.select?.();
+    return Boolean(typeof document.execCommand === "function" && document.execCommand("copy"));
+  } catch (_) {
+    return false;
+  } finally {
+    ta.remove?.();
+  }
+}
+
+export function renderPairingCodeActions(hostEl, pin, { copyFn = copyTextWithFallback, resetMs = 1500, notifyFn = showPortalToast } = {}) {
+  if (!hostEl || typeof document === "undefined") return null;
+  const cleanPin = String(pin || "").trim();
+  if (typeof hostEl.replaceChildren === "function") hostEl.replaceChildren();
+  else hostEl.children = [];
+  if (!cleanPin) {
+    if (hostEl.style) hostEl.style.display = "none";
+    return null;
+  }
+
+  const mkCopyBtn = (className, kind, label, copyValue) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = className;
+    btn.dataset.copyKind = kind;
+    btn.textContent = label;
+    let resetTimer = null;
+    btn.addEventListener("click", async () => {
+      let ok = false;
+      try {
+        ok = Boolean(await copyFn(copyValue));
+      } catch (_) {
+        ok = false;
+      }
+      if (!ok) {
+        if (typeof notifyFn === "function") notifyFn("Clipboard unavailable", true);
+        return;
+      }
+      if (resetTimer !== null && typeof clearTimeout === "function") {
+        clearTimeout(resetTimer);
+      }
+      btn.textContent = "Copied";
+      if (typeof setTimeout === "function") {
+        resetTimer = setTimeout(() => {
+          resetTimer = null;
+          btn.textContent = label;
+        }, resetMs);
+      }
+    });
+    return btn;
+  };
+
+  const codeBtn = mkCopyBtn("btn btn-sm btn-ghost pair-copy-code-btn", "code", "Copy Code", cleanPin);
+  const cliBtn = mkCopyBtn("btn btn-sm btn-ghost pair-copy-cli-btn", "cli", "Copy CLI Command", `./fos pair-admin ${cleanPin}`);
+  if (hostEl.style) hostEl.style.display = "flex";
+  hostEl.appendChild(codeBtn);
+  hostEl.appendChild(cliBtn);
+  return { codeBtn, cliBtn };
+}

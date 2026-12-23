@@ -116,12 +116,14 @@ PORTABLE_PROFILE_SETTINGS = [
     "web.digest_profile",
 ]
 
+DEFAULT_PACK_REGISTRY_URL = "https://raw.githubusercontent.com/BLuDaDog/flockv-community-packs/main/index.json"
+
 PORTABLE_STRING_SETTINGS: dict[str, str] = {
     "room.default_room": "sanctuary",
     "gameserver.engines_host_dir": "${FLOCK_HOST_ROOT}/data/gameserver",
     "identity.auth_mode": "schnorr",
     "identity.active_auth_provider": "identity.provider.oidc_default",
-    "system.pack_registry_url": "",
+    "system.pack_registry_url": DEFAULT_PACK_REGISTRY_URL,
 }
 
 KEPT_USERS = {
@@ -1545,8 +1547,8 @@ def cmd_release(argv: list[str]) -> None:
         if s_cp in PORTABLE_STRING_SETTINGS and isinstance(s_item.get("data"), dict):
             s_item["data"]["value"] = PORTABLE_STRING_SETTINGS[s_cp]
     reg_entries = [s for s in (bundle.get("settings") or []) if s.get("class_path") == "system.pack_registry_url"]
-    if reg_entries and (reg_entries[0].get("data") or {}).get("value") != "":
-        raise RuntimeError("release_bundle.json must scrub system.pack_registry_url to empty string for air-gap safety")
+    if reg_entries and (reg_entries[0].get("data") or {}).get("value") != DEFAULT_PACK_REGISTRY_URL:
+        raise RuntimeError(f"release_bundle.json must normalize system.pack_registry_url to {DEFAULT_PACK_REGISTRY_URL!r}")
     bundle_txt = json.dumps(bundle, indent=2, sort_keys=True) + "\n"
     bundle_path.write_text(bundle_txt, encoding="utf-8")
     print(

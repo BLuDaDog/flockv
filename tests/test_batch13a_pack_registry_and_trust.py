@@ -82,6 +82,11 @@ def _airgap_registry_url():
 
 
 def test_b13a_setting_workflows_ro_mounts_and_rbac() -> None:
+    # 0. Default sandbox community pack registry URL matches release_deploy constant
+    live_rows = _db_q("SELECT data->>'value' AS val FROM public.catalog_nodes WHERE class_path = 'system.pack_registry_url';")
+    assert len(live_rows) == 1
+    assert live_rows[0]["val"] == rd.DEFAULT_PACK_REGISTRY_URL
+
     # 1. Setting contract: empty allowed, unlocked (tested under air-gap isolation so live demo URL is preserved)
     with _airgap_registry_url():
         s_rows = _db_q(

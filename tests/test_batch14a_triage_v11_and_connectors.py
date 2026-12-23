@@ -235,6 +235,8 @@ def test_b14a_all_six_connectors_contracts_and_sql_prepare() -> None:
         "jira_cloud",
         "pagerduty_events",
         "datadog_logs",
+        "servicenow_incident",
+        "grafana_loki",
     }
     assert set(build_connectors.CONNECTORS.keys()) == expected
 

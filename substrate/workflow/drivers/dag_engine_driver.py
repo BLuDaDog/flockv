@@ -8132,6 +8132,16 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
 
         async def _execute_resume_continuation() -> dict[str, Any]:
             suspended_tool = leaf_state["context"].pop("suspended_tool", None)
+            rejected_action_label = str(
+                (ticket_row or {}).get("action")
+                or (suspended_tool or {}).get("name")
+                or awaiting_step
+                or leaf_state.get("class_path")
+                or "requested action"
+            ).strip()
+            rejected_room_id = self._extract_state_room_id(leaf_state) or str(
+                (ticket_row or {}).get("room_id") or ""
+            ).strip()
             if decision == "rejected":
                 on_reject = (
                     (step_def.get("on_reject") or (step_def.get("params") or {}).get("on_reject"))
@@ -8326,6 +8336,8 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                 await self._reverify_resumed_run_seal(parent_state)
 
                 if cur_state.get("status") == "failed":
+                    if not rejected_room_id:
+                        rejected_room_id = self._extract_state_room_id(parent_state)
                     parent_state.pop("waiting_on_child_run_id", None)
                     parent_state.pop("suspended_step_id", None)
                     parent_state.pop("awaiting_step", None)
@@ -8410,6 +8422,15 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                     or cur_state.get("tag") == "room_turn"
                 ):
                     room_turn_completed = True
+
+            if decision == "rejected" and leaf_state.get("status") == "failed" and rejected_room_id:
+                await self._post_approval_rejection_notice(
+                    room_id=rejected_room_id,
+                    action_label=rejected_action_label,
+                    approval_id=ticket_approval_id or requested_run_id,
+                    resolution_notes=notes_val,
+                    approver_id=verified_approver_id,
+                )
 
             target_return_state = self._active_runs.get(requested_run_id, cur_state)
             resumed_dag_def: Optional[dict[str, Any]] = None
@@ -12797,6 +12818,92 @@ class DagEngineDriver(AbstractWorkflowDriver, AbstractSubstrateDriver):
                         await client.close()
         except Exception as pub_exc:
             logger.warning("Scheduled artifact bus publish failed for '%s': %s", task_id, pub_exc)
+
+    @staticmethod
+    def _extract_state_room_id(state: Any) -> str:
+        if not isinstance(state, dict):
+            return ""
+        ctx = state.get("context") if isinstance(state.get("context"), dict) else {}
+        run_ctx = (ctx.get("run") or {}).get("context") if isinstance(ctx.get("run"), dict) else {}
+        if not isinstance(run_ctx, dict):
+            run_ctx = {}
+        return str(ctx.get("room_id") or run_ctx.get("room_id") or "").strip()
+
+    async def _post_approval_rejection_notice(
+        self,
+        *,
+        room_id: str,
+        action_label: str,
+        approval_id: str,
+        resolution_notes: str = "",
+        approver_id: str = "",
+    ) -> None:
+        clean_room = str(room_id or "").strip()
+        if not clean_room:
+            return
+        clean_action = str(action_label or "requested action").strip() or "requested action"
+        clean_ticket = str(approval_id or "unknown").strip() or "unknown"
+        clean_notes = str(resolution_notes or "").strip()
+        notice = f"Action rejected by administrator ({clean_action}, ticket {clean_ticket})."
+        if clean_notes:
+            notice += f" Reason: {clean_notes}"
+        meta = {
+            "source": "approval_rejection",
+            "approval_id": clean_ticket,
+            "action": clean_action,
+            "decision": "rejected",
+            "approver_id": str(approver_id or "").strip() or None,
+            "resolution_notes": clean_notes or None,
+        }
+        try:
+            rows = await self._execute_database_query(
+                "INSERT INTO public.messages (room_id, author_principal_id, role, content, metadata)"
+                " VALUES ($1::text, 'system', 'system', $2::text, $3::jsonb)"
+                " RETURNING message_id, created_at;",
+                [clean_room, notice, json.dumps(meta)],
+                action="execute_returning",
+            )
+            row = rows[0] if rows and isinstance(rows[0], dict) else {}
+            msg_row = {
+                "message_id": str(row.get("message_id") or ""),
+                "room_id": clean_room,
+                "author_principal_id": "system",
+                "role": "system",
+                "sender": "FlockV System",
+                "content": notice,
+                "metadata": meta,
+                "created_at": row.get("created_at") or time.time(),
+            }
+            payload_str = json.dumps(
+                {
+                    "type": "ROOM_MESSAGE",
+                    "room_id": clean_room,
+                    **msg_row,
+                    "message": msg_row,
+                },
+                default=str,
+            )
+            if self.bus is not None and hasattr(self.bus, "publish"):
+                pub_fn = self.bus.publish
+                if asyncio.iscoroutinefunction(pub_fn):
+                    await pub_fn(f"room:{clean_room}:stream", payload_str)
+                else:
+                    pub_fn(f"room:{clean_room}:stream", payload_str)
+            else:
+                bus_sock = self._resolve_substrate_socket("bus")
+                if os.path.exists(bus_sock):
+                    client = UdsClient(bus_sock)
+                    try:
+                        await client.call("publish", {"channel": f"room:{clean_room}:stream", "message": payload_str})
+                    finally:
+                        await client.close()
+        except Exception as notice_exc:
+            logger.warning(
+                "Failed posting approval rejection notice for '%s' in '%s': %s",
+                clean_ticket,
+                clean_room,
+                notice_exc,
+            )
 
     async def _post_scheduled_notice(
         self,

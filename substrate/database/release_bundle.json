@@ -36710,7 +36710,7 @@
             "id": "format_unconfigured",
             "mapping": {
               "configured": false,
-              "core_version": "0.15.6",
+              "core_version": "0.15.7",
               "final_url": "",
               "index_sha256": "",
               "installed_sealed": "{{ steps.check_config.output[0].installed_sealed }}",
@@ -45151,7 +45151,7 @@
       "data": {
         "allow_empty": true,
         "description": "HTTPS URL of static FlockV Pack Registry index.json (leave empty for air-gapped operation).",
-        "value": "",
+        "value": "https://raw.githubusercontent.com/BLuDaDog/flockv-community-packs/main/index.json",
         "value_type": "string"
       },
       "description": "HTTPS URL of a static FlockV Pack Registry index.json. Leave empty for air-gapped operation (zero outbound requests).",

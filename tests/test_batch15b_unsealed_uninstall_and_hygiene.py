@@ -251,16 +251,17 @@ def test_b15b_atomic_unsealed_uninstall_with_and_without_records():
 
 
 def test_b15b_release_scrub_and_no_aiohttp_redirect_warning(monkeypatch):
-    # 1. PORTABLE_STRING_SETTINGS includes system.pack_registry_url == ""
-    assert rd.PORTABLE_STRING_SETTINGS.get("system.pack_registry_url") == ""
+    # 1. PORTABLE_STRING_SETTINGS sets community default for system.pack_registry_url
+    expected_reg = rd.DEFAULT_PACK_REGISTRY_URL
+    assert rd.PORTABLE_STRING_SETTINGS.get("system.pack_registry_url") == expected_reg
 
-    # 2. release_bundle.json & init.sql carry empty system.pack_registry_url
+    # 2. release_bundle.json & init.sql carry default community system.pack_registry_url
     bundle = json.loads((REPO_ROOT / "substrate/database/release_bundle.json").read_text(encoding="utf-8"))
     reg_s = [s for s in bundle.get("settings", []) if s.get("class_path") == "system.pack_registry_url"]
-    assert len(reg_s) == 1 and reg_s[0]["data"]["value"] == ""
+    assert len(reg_s) == 1 and reg_s[0]["data"]["value"] == expected_reg
     init_txt = (REPO_ROOT / "substrate/database/schema/init.sql").read_text(encoding="utf-8")
     init_reg_lines = [ln for ln in init_txt.splitlines() if ln.startswith("system.pack_registry_url\t")]
-    assert len(init_reg_lines) == 1 and '"value": ""' in init_reg_lines[0]
+    assert len(init_reg_lines) == 1 and f'"value": "{expected_reg}"' in init_reg_lines[0]
 
     # 3. edge_gateway 302 redirects emit zero aiohttp HTTPException deprecation warnings
     async def _go():

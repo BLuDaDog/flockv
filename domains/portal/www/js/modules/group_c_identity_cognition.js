@@ -13,8 +13,8 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500058";
-import { buildInferenceTargetOptionsHtml } from "./cognition_workpools.js?v=1796500058";
+} from "../crypto_edge.js?v=1796500059";
+import { buildInferenceTargetOptionsHtml } from "./cognition_workpools.js?v=1796500059";
 import {
   LOCAL_INFERENCE_BACKENDS,
   CLOUD_INFERENCE_BACKENDS,
@@ -26,9 +26,9 @@ import {
   filterDiscoveredModelsForBackend,
   hostMatchesAllowedHosts,
   buildCognitiveEngineSavePayload
-} from "./cognition_engines.js?v=1796500058";
-import { attachUniversalExpandButton, uiConfirm, uiPrompt, uiToast } from "../ui_chrome.js?v=1796500058";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500058";
+} from "./cognition_engines.js?v=1796500059";
+import { attachUniversalExpandButton, uiConfirm, uiPrompt, uiToast } from "../ui_chrome.js?v=1796500059";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500059";
 
 export {
   LOCAL_INFERENCE_BACKENDS,

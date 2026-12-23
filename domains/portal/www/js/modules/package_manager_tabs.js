@@ -2,7 +2,7 @@
 // Pure-DOM Installed Packs, Trusted Publishers, & Pack Registry tabs for ui.system.package_manager.
 // Zero innerHTML/outerHTML, zero inline event handlers, zero native dialogs, zero data: SVG URIs.
 
-import { createSvgIcon } from "../svg_icons.js?v=1796500058";
+import { createSvgIcon } from "../svg_icons.js?v=1796500059";
 
 function _el(tag, className, text) {
   const node = document.createElement(tag);
@@ -1062,8 +1062,95 @@ export function renderInstalledTrustTab(host, {
   host.replaceChildren(frag);
 }
 
+function _buildRegistryUrlBar({ currentUrl = "", saving = false, onSave = null } = {}) {
+  const cleanCurrent = String(currentUrl || "").trim();
+  const interactive = typeof onSave === "function";
+  const bar = _el("div", "pkg-registry-url-bar");
+  bar.style.cssText = "padding:10px 12px;background:var(--bg-surface);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;gap:6px;";
+
+  const topRow = _el("div");
+  topRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
+  const lblWrap = _el("div");
+  lblWrap.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:0.75rem;color:var(--text);font-weight:600;";
+  const globeIco = createSvgIcon("globe", { size: 13 });
+  if (globeIco) lblWrap.appendChild(globeIco);
+  lblWrap.appendChild(_el("span", "", "Registry Index URL"));
+  const codeEl = _el("code", "", "system.pack_registry_url");
+  codeEl.style.cssText = "font-size:0.69rem;color:var(--muted);font-weight:400;";
+  lblWrap.appendChild(codeEl);
+  topRow.appendChild(lblWrap);
+  topRow.appendChild(_pill(
+    cleanCurrent ? "Configured" : "Air-Gapped",
+    cleanCurrent
+      ? { bg: "var(--status-success-bg)", color: "var(--status-success)", border: "var(--status-success)", icon: "shield-check" }
+      : { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)", icon: "shield-check" }
+  ));
+  bar.appendChild(topRow);
+
+  const inpRow = _el("div");
+  inpRow.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+  const urlInp = _el("input", "inp pkg-registry-url-input");
+  urlInp.type = "url";
+  urlInp.placeholder = "https://.../index.json (leave blank for air-gap)";
+  urlInp.value = cleanCurrent;
+  urlInp.disabled = Boolean(saving || !interactive);
+  urlInp.style.cssText = "flex:1 1 280px;height:28px;font-family:monospace;font-size:0.73rem;";
+
+  const errEl = _el("div", "pkg-registry-url-err");
+  errEl.style.cssText = "display:none;font-size:0.71rem;color:var(--status-error);";
+
+  const triggerSave = () => {
+    if (!interactive || saving) return;
+    const val = String(urlInp.value || "").trim();
+    if (val && !/^https:\/\//i.test(val)) {
+      errEl.textContent = "Registry URL must start with https:// (or leave blank for air-gapped mode).";
+      errEl.style.display = "block";
+      return;
+    }
+    errEl.textContent = "";
+    errEl.style.display = "none";
+    onSave(val);
+  };
+
+  urlInp.addEventListener("keydown", (e) => {
+    if (e && e.key === "Enter") {
+      if (typeof e.preventDefault === "function") e.preventDefault();
+      triggerSave();
+    }
+  });
+
+  const saveBtn = _iconBtn("save", saving ? "Saving..." : "Save", {
+    className: "btn btn-sm pkg-registry-url-save-btn",
+    disabled: Boolean(saving || !interactive),
+    title: "Save system.pack_registry_url and refresh registry index",
+    handleClick: triggerSave,
+  });
+
+  const clearBtn = _iconBtn("x", "Clear (Air-Gap)", {
+    className: "btn btn-sm btn-ghost pkg-registry-url-clear-btn",
+    disabled: Boolean(saving || !interactive || !cleanCurrent),
+    title: "Clear registry URL to disable outbound registry fetches",
+    handleClick: () => {
+      if (!interactive || saving) return;
+      errEl.textContent = "";
+      errEl.style.display = "none";
+      urlInp.value = "";
+      onSave("");
+    },
+  });
+
+  inpRow.appendChild(urlInp);
+  inpRow.appendChild(saveBtn);
+  inpRow.appendChild(clearBtn);
+  bar.appendChild(inpRow);
+  bar.appendChild(errEl);
+  return bar;
+}
+
 export function renderRegistryTab(host, {
   data = null,
+  registryUrl = "",
+  savingRegistryUrl = false,
   loading = false,
   error = "",
   searchText = "",
@@ -1073,6 +1160,7 @@ export function renderRegistryTab(host, {
   onTierChange = null,
   onRefresh = null,
   onOpenSettings = null,
+  onSaveRegistryUrl = null,
   onFetchAndPreview = null,
   onUninstallPack = null,
   onUninstallDomain = null,
@@ -1082,6 +1170,13 @@ export function renderRegistryTab(host, {
   const frag = document.createDocumentFragment();
   const wrap = _el("div", "pkg-registry-tab");
   wrap.style.cssText = "display:flex;flex-direction:column;gap:12px;padding:12px;";
+
+  const effRegistryUrl = String(registryUrl || data?.registry_url || "").trim();
+  wrap.appendChild(_buildRegistryUrlBar({
+    currentUrl: effRegistryUrl,
+    saving: savingRegistryUrl,
+    onSave: onSaveRegistryUrl,
+  }));
 
   if (error) {
     const errBox = _el("div", "pkg-error-banner");

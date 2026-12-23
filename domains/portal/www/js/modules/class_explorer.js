@@ -15,7 +15,7 @@ import {
   unwrapClientOrThrow,
   unwrapEdgeMutation,
   unwrapEdgeResult
-} from "../crypto_edge.js?v=1796500058";
+} from "../crypto_edge.js?v=1796500059";
 import {
   buildGraphCallStep,
   buildRuntimeTableSelectSql,
@@ -25,21 +25,21 @@ import {
   schemaFromNode,
   schemaKey,
   schemaLabel
-} from "../graph_sql_snippets.js?v=1796500058";
-import { openLargeTextEditorModal } from "./wf_inspector_monitors.js?v=1796500058";
+} from "../graph_sql_snippets.js?v=1796500059";
+import { openLargeTextEditorModal } from "./wf_inspector_monitors.js?v=1796500059";
 import {
   buildInferenceTargetGroups,
   buildInferenceTargetOptionsHtml,
   isInferenceRoutingSetting
-} from "./cognition_workpools.js?v=1796500058";
+} from "./cognition_workpools.js?v=1796500059";
 import {
   attachUniversalExpandButton,
   createPackSealBadgeEl,
   isPackNodeSealed,
   uiConfirm,
   uiToast
-} from "../ui_chrome.js?v=1796500058";
-import { createSvgIcon, hydrateSvgIcons, iconSpanHtml, SVG_ICON_PATHS } from "../svg_icons.js?v=1796500058";
+} from "../ui_chrome.js?v=1796500059";
+import { createSvgIcon, hydrateSvgIcons, iconSpanHtml, SVG_ICON_PATHS } from "../svg_icons.js?v=1796500059";
 
 export { unwrapEdgeMutation, unwrapEdgeResult };
 
@@ -1180,6 +1180,10 @@ export function createClassExplorerModule({ client, bus }) {
 
   // Cytoscape state & persistent preferences
   const savedPrefs = loadCyPrefs() || {};
+  let isMounted = false;
+  let mountGen = 0;
+  let cyRafId = null;
+  let activeLayout = null;
   let cyInstance = null;
   let currentLayout = savedPrefs.currentLayout || "cose";
   let showHierarchyEdges = savedPrefs.showHierarchyEdges !== undefined ? savedPrefs.showHierarchyEdges : true;
@@ -1187,6 +1191,58 @@ export function createClassExplorerModule({ client, bus }) {
   let selectedDomain = savedPrefs.selectedDomain || "all";
   let egoFilterActive = Boolean(savedPrefs.egoFilterActive);
   let activeKinds = savedPrefs.activeKinds ? new Set(savedPrefs.activeKinds) : null; // dynamically initialized on data load
+
+  function isCyAlive() {
+    return Boolean(
+      isMounted &&
+      cyInstance &&
+      (typeof cyInstance.destroyed !== "function" || !cyInstance.destroyed())
+    );
+  }
+
+  function hasFiniteCyViewport() {
+    if (!isCyAlive()) return false;
+    const c = typeof cyInstance.container === "function" ? cyInstance.container() : null;
+    if (c && typeof c.isConnected === "boolean" && !c.isConnected) return false;
+    const w = Number(typeof cyInstance.width === "function" ? cyInstance.width() : NaN);
+    const h = Number(typeof cyInstance.height === "function" ? cyInstance.height() : NaN);
+    return Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0;
+  }
+
+  function destroyCytoscape() {
+    if (cyRafId !== null && typeof cancelAnimationFrame === "function") {
+      try { cancelAnimationFrame(cyRafId); } catch (_) {}
+      cyRafId = null;
+    }
+    if (activeLayout) {
+      try { activeLayout.stop(); } catch (_) {}
+      activeLayout = null;
+    }
+    if (cyInstance) {
+      try {
+        if (typeof cyInstance.destroyed !== "function" || !cyInstance.destroyed()) {
+          cyInstance.destroy();
+        }
+      } catch (_) {}
+      cyInstance = null;
+    }
+  }
+
+  function safeCyFit(padding = 25) {
+    if (!hasFiniteCyViewport()) return;
+    try {
+      const eles = typeof cyInstance.elements === "function" ? cyInstance.elements() : null;
+      if (!eles || eles.length === 0) return;
+      cyInstance.resize();
+      cyInstance.fit(undefined, padding);
+    } catch (_) {}
+  }
+
+  function closeOpenModals() {
+    if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+    document.getElementById("cx-node-modal")?.remove?.();
+    document.getElementById("cx-edge-modal")?.remove?.();
+  }
 
   function persistCurrentPrefs() {
     saveCyPrefs({
@@ -1267,6 +1323,7 @@ export function createClassExplorerModule({ client, bus }) {
 
   async function refresh() {
     if (loading) return;
+    const gen = mountGen;
     loading = true;
     try {
       const [exResp, schResp] = await Promise.all([
@@ -1274,6 +1331,7 @@ export function createClassExplorerModule({ client, bus }) {
         client.call("system/database/schema", {}),
         loadInferenceCatalog()
       ]);
+      if (!isMounted || !container || gen !== mountGen) return;
       const ex = client.unwrapResult(exResp);
       const sch = client.unwrapResult(schResp);
       if (!ex || !Array.isArray(ex.classes)) throw new Error((exResp && exResp.error) || "system.class.explore returned no classes");
@@ -1304,9 +1362,12 @@ export function createClassExplorerModule({ client, bus }) {
       nodeCache.clear();
       loadError = null;
     } catch (err) {
-      loadError = err.message || String(err);
+      if (isMounted && gen === mountGen) {
+        loadError = err.message || String(err);
+      }
     } finally {
-      loading = false;
+      if (gen === mountGen) loading = false;
+      if (!isMounted || !container || gen !== mountGen) return;
       const pendingCp = bus.getState("pendingClassSelect");
       if (pendingCp) {
         const found = byPath.get(pendingCp) || classes.find(c => c.node_id === pendingCp || c.class_path === pendingCp);
@@ -1673,7 +1734,13 @@ export function createClassExplorerModule({ client, bus }) {
   }
 
   function runLayout(layoutName = currentLayout) {
-    if (!cyInstance) return;
+    if (!isCyAlive()) return;
+    if (activeLayout) {
+      try { activeLayout.stop(); } catch (_) {}
+      activeLayout = null;
+    }
+    const eles = typeof cyInstance.elements === "function" ? cyInstance.elements() : null;
+    if (!eles || eles.length === 0) return;
     const options = {
       name: layoutName,
       animate: true,
@@ -1681,6 +1748,11 @@ export function createClassExplorerModule({ client, bus }) {
       fit: true,
       padding: 30
     };
+    const w = Number(typeof cyInstance.width === "function" ? cyInstance.width() : NaN);
+    const h = Number(typeof cyInstance.height === "function" ? cyInstance.height() : NaN);
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+      options.boundingBox = { x1: 0, y1: 0, w: 640, h: 360 };
+    }
     if (layoutName === "breadthfirst") {
       options.directed = true;
       options.roots = instanceRoot ? [instanceRoot] : undefined;
@@ -1695,8 +1767,13 @@ export function createClassExplorerModule({ client, bus }) {
     } else if (layoutName === "concentric") {
       options.minNodeSpacing = 45;
     }
-    const layout = cyInstance.layout(options);
-    layout.run();
+    try {
+      activeLayout = cyInstance.layout(options);
+      activeLayout.run();
+    } catch (err) {
+      activeLayout = null;
+      console.warn("[ClassExplorer] Cytoscape layout skipped:", err?.message || err);
+    }
   }
 
   function buildCytoscapeStylesheet() {
@@ -1794,17 +1871,26 @@ export function createClassExplorerModule({ client, bus }) {
   }
 
   function mountCytoscape() {
+    destroyCytoscape();
+    if (!isMounted || !container) return;
     const cyEl = container?.querySelector("#cx-cy-canvas");
     if (!cyEl) return;
+    if (typeof cyEl.isConnected === "boolean" && !cyEl.isConnected) {
+      const gen = mountGen;
+      if (typeof requestAnimationFrame === "function") {
+        cyRafId = requestAnimationFrame(() => {
+          cyRafId = null;
+          if (isMounted && gen === mountGen && container && mode === "graph") {
+            mountCytoscape();
+          }
+        });
+      }
+      return;
+    }
     const cytoscape = getCytoscape();
     if (!cytoscape) {
       cyEl.innerHTML = `<div class="cx-err" style="margin:20px;">Cytoscape.js library is not loaded. Ensure /js/vendor/cytoscape.min.js is included.</div>`;
       return;
-    }
-
-    if (cyInstance) {
-      cyInstance.destroy();
-      cyInstance = null;
     }
 
     let egoSet = null;
@@ -1887,14 +1973,21 @@ export function createClassExplorerModule({ client, bus }) {
       }
     }
 
-    cyInstance = cytoscape({
-      container: cyEl,
-      elements,
-      style: buildCytoscapeStylesheet(),
-      layout: { name: "null" }
-    });
+    try {
+      cyInstance = cytoscape({
+        container: cyEl,
+        elements,
+        style: buildCytoscapeStylesheet(),
+        layout: { name: "null" }
+      });
+    } catch (err) {
+      cyInstance = null;
+      cyEl.textContent = `Graph view could not initialize: ${err?.message || String(err)}`;
+      return;
+    }
 
     cyInstance.on("tap", "node", (evt) => {
+      if (!isCyAlive()) return;
       const cp = evt.target.id();
       selection = { type: "node", class_path: cp };
       cyInstance.elements().removeClass("selected");
@@ -1906,6 +1999,7 @@ export function createClassExplorerModule({ client, bus }) {
     });
 
     cyInstance.on("tap", "edge", (evt) => {
+      if (!isCyAlive()) return;
       const ed = evt.target.data();
       selection = { type: "edge", data: ed };
       cyInstance.elements().removeClass("selected");
@@ -1921,14 +2015,16 @@ export function createClassExplorerModule({ client, bus }) {
       if (selEdge.length) selEdge.addClass("selected");
     }
 
-    runLayout(currentLayout);
+    if (elements.length > 0) {
+      runLayout(currentLayout);
+    }
 
-    if (typeof requestAnimationFrame !== "undefined") {
-      requestAnimationFrame(() => {
-        if (cyInstance) {
-          cyInstance.resize();
-          cyInstance.fit(undefined, 25);
-        }
+    if (typeof requestAnimationFrame === "function") {
+      const gen = mountGen;
+      cyRafId = requestAnimationFrame(() => {
+        cyRafId = null;
+        if (!isMounted || gen !== mountGen || !isCyAlive()) return;
+        safeCyFit(25);
       });
     }
   }
@@ -1986,7 +2082,7 @@ export function createClassExplorerModule({ client, bus }) {
         selection = null;
       }
       await refresh();
-      if (mode === "graph" && cyInstance) {
+      if (mode === "graph" && isCyAlive()) {
         mountCytoscape();
       }
       renderInspector();
@@ -2069,7 +2165,7 @@ export function createClassExplorerModule({ client, bus }) {
         nodeCache.delete(srcNode.class_path);
         nodeCache.delete(tgt);
         await refresh();
-        if (mode === "graph" && cyInstance) {
+        if (mode === "graph" && isCyAlive()) {
           mountCytoscape();
         }
         renderInspector();
@@ -2080,6 +2176,8 @@ export function createClassExplorerModule({ client, bus }) {
   }
 
   async function renderInspector() {
+    const gen = mountGen;
+    if (!isMounted || !container) return;
     const el = container?.querySelector("#cx-inspector-body");
     if (!el) return;
     currentSnippets = null;
@@ -2284,12 +2382,12 @@ export function createClassExplorerModule({ client, bus }) {
           }));
         }
       } catch (err) {
-        if (selection?.type === "settings_bulk" && selection.parent_cp === parentCp) {
+        if (isMounted && gen === mountGen && selection?.type === "settings_bulk" && selection.parent_cp === parentCp) {
           el.innerHTML = `<div class="cx-err">${escapeHtml(err.message || String(err))}</div>`;
         }
         return;
       }
-      if (!selection || selection.type !== "settings_bulk" || selection.parent_cp !== parentCp) return;
+      if (!isMounted || !container || gen !== mountGen || !selection || selection.type !== "settings_bulk" || selection.parent_cp !== parentCp) return;
 
       rows = rows.slice().sort((a, b) =>
         String(a.parent_class_path || a.domain || "").localeCompare(String(b.parent_class_path || b.domain || ""))
@@ -2523,10 +2621,10 @@ export function createClassExplorerModule({ client, bus }) {
     try {
       got = await loadNode(cp);
     } catch (err) {
-      if (selection && selection.class_path === cp) el.innerHTML = `<div class="cx-err">${escapeHtml(err.message)}</div>`;
+      if (isMounted && gen === mountGen && selection && selection.class_path === cp) el.innerHTML = `<div class="cx-err">${escapeHtml(err.message)}</div>`;
       return;
     }
-    if (!selection || selection.type !== "node" || selection.class_path !== cp) return;
+    if (!isMounted || !container || gen !== mountGen || !selection || selection.type !== "node" || selection.class_path !== cp) return;
     const node = got.node;
     const cachedNode = byPath.get(node.class_path);
     const effectivePackSeal = node.pack_seal || (cachedNode ? cachedNode.pack_seal : null);
@@ -2611,7 +2709,7 @@ export function createClassExplorerModule({ client, bus }) {
       } catch (msErr) {
         modeLoadError = msErr?.message || String(msErr);
       }
-      if (!selection || selection.type !== "node" || selection.class_path !== cp) return;
+      if (!isMounted || !container || gen !== mountGen || !selection || selection.type !== "node" || selection.class_path !== cp) return;
     }
     const modeInspectorHtml = isBaseSystemMode ? `<div id="cx-holistic-mode-host"></div>` : "";
 
@@ -3383,13 +3481,15 @@ export function createClassExplorerModule({ client, bus }) {
     if (mode === "tree") {
       const row = container ? Array.from(container.querySelectorAll("#cx-tree .cx-row:not(.cx-edge)")).find(r => r.dataset.cp === cp) : null;
       row?.scrollIntoView({ block: "center" });
-    } else if (mode === "graph" && cyInstance) {
-      const cyNode = cyInstance.$id(cp);
-      if (cyNode.length) {
-        cyInstance.nodes().removeClass("selected");
-        cyNode.addClass("selected");
-        cyInstance.center(cyNode);
-      }
+    } else if (mode === "graph" && isCyAlive() && hasFiniteCyViewport()) {
+      try {
+        const cyNode = cyInstance.$id(cp);
+        if (cyNode.length) {
+          cyInstance.nodes().removeClass("selected");
+          cyNode.addClass("selected");
+          cyInstance.center(cyNode);
+        }
+      } catch (_) {}
     }
   }
 
@@ -3538,13 +3638,17 @@ export function createClassExplorerModule({ client, bus }) {
         render();
       });
       container.querySelector("#cx-cy-zoom-in")?.addEventListener("click", () => {
-        if (cyInstance) cyInstance.zoom({ level: cyInstance.zoom() * 1.25, renderedPosition: { x: cyInstance.width() / 2, y: cyInstance.height() / 2 } });
+        if (hasFiniteCyViewport()) {
+          try { cyInstance.zoom({ level: cyInstance.zoom() * 1.25, renderedPosition: { x: cyInstance.width() / 2, y: cyInstance.height() / 2 } }); } catch (_) {}
+        }
       });
       container.querySelector("#cx-cy-zoom-out")?.addEventListener("click", () => {
-        if (cyInstance) cyInstance.zoom({ level: cyInstance.zoom() * 0.8, renderedPosition: { x: cyInstance.width() / 2, y: cyInstance.height() / 2 } });
+        if (hasFiniteCyViewport()) {
+          try { cyInstance.zoom({ level: cyInstance.zoom() * 0.8, renderedPosition: { x: cyInstance.width() / 2, y: cyInstance.height() / 2 } }); } catch (_) {}
+        }
       });
       container.querySelector("#cx-cy-fit")?.addEventListener("click", () => {
-        if (cyInstance) cyInstance.fit(undefined, 25);
+        safeCyFit(25);
       });
 
       // Domain Filter handler (auto-enables workflow when specific domain is chosen)
@@ -3588,10 +3692,7 @@ export function createClassExplorerModule({ client, bus }) {
       });
 
     } else {
-      if (cyInstance) {
-        cyInstance.destroy();
-        cyInstance = null;
-      }
+      destroyCytoscape();
       treeEl.addEventListener("click", (ev) => {
         const descBulkBtn = ev.target.closest(".cx-desc-bulk-btn");
         if (descBulkBtn) {
@@ -3735,27 +3836,31 @@ export function createClassExplorerModule({ client, bus }) {
 
   return {
     mount(el) {
+      closeOpenModals();
+      destroyCytoscape();
+      isMounted = true;
+      mountGen += 1;
       container = el;
-      render();
       refresh();
-      unsubs.push(bus.on("workflow:catalog:refresh", refresh));
-      unsubs.push(bus.on("identity:updated", refresh));
-      unsubs.push(bus.on("ui_modules:updated", refresh));
+      render();
+      unsubs.push(bus.on("workflow:catalog:refresh", () => { if (isMounted && container) refresh(); }));
+      unsubs.push(bus.on("identity:updated", () => { if (isMounted && container) refresh(); }));
+      unsubs.push(bus.on("ui_modules:updated", () => { if (isMounted && container) refresh(); }));
       unsubs.push(bus.on("cognition:workpools:updated", () => {
-        loadInferenceCatalog().then(() => { if (container && selection) renderInspector(); });
+        loadInferenceCatalog().then(() => { if (isMounted && container && selection) renderInspector(); });
       }));
       unsubs.push(bus.on("cognition:profiles:updated", () => {
-        loadInferenceCatalog().then(() => { if (container && selection) renderInspector(); });
+        loadInferenceCatalog().then(() => { if (isMounted && container && selection) renderInspector(); });
       }));
-      unsubs.push(bus.on("cognition:engines:updated", refresh));
-      unsubs.push(bus.on("pack:tampered", () => { if (container) render(); }));
+      unsubs.push(bus.on("cognition:engines:updated", () => { if (isMounted && container) refresh(); }));
+      unsubs.push(bus.on("pack:tampered", () => { if (isMounted && container) render(); }));
       unsubs.push(bus.on("portal:theme:changed", () => {
-        if (cyInstance) {
-          cyInstance.style(buildCytoscapeStylesheet()).update();
+        if (isCyAlive()) {
+          try { cyInstance.style(buildCytoscapeStylesheet()).update(); } catch (_) {}
         }
       }));
       unsubs.push(bus.on("class_explorer:select", (targetCp) => {
-        if (!targetCp) return;
+        if (!targetCp || !isMounted || !container) return;
         const cleanCp = String(targetCp).trim();
         const found = byPath.get(cleanCp) || classes.find(c => c.node_id === cleanCp || c.class_path === cleanCp);
         if (loading || !found) {
@@ -3768,14 +3873,17 @@ export function createClassExplorerModule({ client, bus }) {
       }));
     },
     unmount() {
+      isMounted = false;
+      mountGen += 1;
       while (unsubs.length) {
         const u = unsubs.pop();
         try { u(); } catch (_) { /* listener already gone */ }
       }
-      if (cyInstance) {
-        try { cyInstance.destroy(); } catch (_) {}
-        cyInstance = null;
-      }
+      destroyCytoscape();
+      closeOpenModals();
+      loading = false;
+      selection = null;
+      currentSnippets = null;
       container = null;
     }
   };
