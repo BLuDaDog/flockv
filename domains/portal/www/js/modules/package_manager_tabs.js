@@ -2,7 +2,7 @@
 // Pure-DOM Installed Packs, Trusted Publishers, & Pack Registry tabs for ui.system.package_manager.
 // Zero innerHTML/outerHTML, zero inline event handlers, zero native dialogs, zero data: SVG URIs.
 
-import { createSvgIcon } from "../svg_icons.js?v=1796500059";
+import { createSvgIcon } from "../svg_icons.js?v=1796500060";
 
 function _el(tag, className, text) {
   const node = document.createElement(tag);
@@ -250,7 +250,7 @@ export function openUninstallDomainModal({
     const okBtn = _el("button", "btn btn-sm btn-danger pkg-uninst-domain-submit-btn", "Uninstall Domain");
     okBtn.type = "button";
     okBtn.disabled = true;
-    okBtn.style.cssText = "background:var(--status-danger);color:#ffffff;border-color:var(--status-danger);opacity:0.55;cursor:not-allowed;";
+    okBtn.style.cssText = "background:var(--status-danger);color:var(--text-inverse);border-color:var(--status-danger);opacity:0.55;cursor:not-allowed;";
     ftr.appendChild(cancelBtn);
     ftr.appendChild(okBtn);
 
@@ -330,7 +330,7 @@ function _statusTone(status) {
       return { bg: "var(--status-warn-bg)", color: "var(--status-warn)", border: "var(--status-warn)", icon: "alert-triangle" };
     case "revoked":
     case "invalid":
-      return { bg: "var(--status-error-bg)", color: "var(--status-error)", border: "var(--status-error)", icon: "x" };
+      return { bg: "var(--status-danger-bg)", color: "var(--status-danger)", border: "var(--status-danger-border)", icon: "x" };
     default:
       return { bg: "var(--bg-subtle)", color: "var(--muted)", border: "var(--border)", icon: "info" };
   }
@@ -641,7 +641,7 @@ export function renderInstalledTrustTab(host, {
 
   if (error) {
     const errBox = _el("div", "pkg-error-banner");
-    errBox.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--status-error-bg);border:1px solid var(--status-error);border-radius:7px;color:var(--status-error);font-size:0.75rem;";
+    errBox.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--status-danger-bg);border:1px solid var(--status-danger-border);border-radius:7px;color:var(--status-danger);font-size:0.75rem;";
     errBox.appendChild(createSvgIcon("alert-triangle", { size: 14 }));
     errBox.appendChild(_el("span", "", error));
     wrap.appendChild(errBox);
@@ -755,7 +755,7 @@ export function renderInstalledTrustTab(host, {
           : `Drift ${pk.live_owned_count ?? 0}/${pk.expected_node_count ?? 0}`,
         integrityOk
           ? { bg: "var(--status-success-bg)", color: "var(--status-success)", border: "var(--status-success)", icon: "shield-check" }
-          : { bg: "var(--status-error-bg)", color: "var(--status-error)", border: "var(--status-error)", icon: "alert-triangle" }
+          : { bg: "var(--status-danger-bg)", color: "var(--status-danger)", border: "var(--status-danger-border)", icon: "alert-triangle" }
       ));
       const pkUiCnt = Number(pk.ui_asset_count || 0);
       if (pkUiCnt > 0) {
@@ -819,7 +819,6 @@ export function renderInstalledTrustTab(host, {
       }
       const uninstBtn = _iconBtn("trash", "Uninstall", {
         className: "btn btn-sm btn-danger pkg-uninstall-btn",
-        style: "background:var(--status-error);color:#ffffff;border-color:var(--status-error);",
         title: `Uninstall sealed pack ${pk.pack_id}`,
         handleClick: () => {
           if (typeof onUninstallPack === "function") onUninstallPack(pk);
@@ -910,7 +909,6 @@ export function renderInstalledTrustTab(host, {
       actRow.appendChild(expBtn);
       const uninstDomBtn = _iconBtn("trash", "Uninstall", {
         className: "btn btn-sm btn-danger pkg-uninstall-domain-btn",
-        style: "background:var(--status-error);color:#ffffff;border-color:var(--status-error);",
         title: `Uninstall unsealed domain '${dom.domain}'`,
         handleClick: () => {
           if (typeof onUninstallDomain === "function") onUninstallDomain(dom);
@@ -1031,7 +1029,7 @@ export function renderInstalledTrustTab(host, {
 
       if (pub.status_reason) {
         const rsn = _el("div", "", pub.status_reason);
-        rsn.style.cssText = "font-size:0.7rem;color:var(--status-error);";
+        rsn.style.cssText = "font-size:0.7rem;color:var(--status-danger);";
         left.appendChild(rsn);
       }
 
@@ -1097,7 +1095,7 @@ function _buildRegistryUrlBar({ currentUrl = "", saving = false, onSave = null }
   urlInp.style.cssText = "flex:1 1 280px;height:28px;font-family:monospace;font-size:0.73rem;";
 
   const errEl = _el("div", "pkg-registry-url-err");
-  errEl.style.cssText = "display:none;font-size:0.71rem;color:var(--status-error);";
+  errEl.style.cssText = "display:none;font-size:0.71rem;color:var(--status-danger);";
 
   const triggerSave = () => {
     if (!interactive || saving) return;
@@ -1180,7 +1178,7 @@ export function renderRegistryTab(host, {
 
   if (error) {
     const errBox = _el("div", "pkg-error-banner");
-    errBox.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--status-error-bg);border:1px solid var(--status-error);border-radius:7px;color:var(--status-error);font-size:0.75rem;";
+    errBox.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--status-danger-bg);border:1px solid var(--status-danger-border);border-radius:7px;color:var(--status-danger);font-size:0.75rem;";
     errBox.appendChild(createSvgIcon("alert-triangle", { size: 14 }));
     errBox.appendChild(_el("span", "", error));
     wrap.appendChild(errBox);
@@ -1387,7 +1385,6 @@ export function renderRegistryTab(host, {
       if (instStatus === "installed" && isSealed) {
         const uninstBtn = _iconBtn("trash", "Uninstall", {
           className: "btn btn-sm btn-danger pkg-registry-uninstall-btn",
-          style: "background:var(--status-error);color:#ffffff;border-color:var(--status-error);",
           disabled: Boolean(fetchingPackId),
           title: `Uninstall sealed pack ${pk.pack_id}`,
           handleClick: () => {
@@ -1420,7 +1417,6 @@ export function renderRegistryTab(host, {
         if (canUninstallDom) {
           const uninstDomBtn = _iconBtn("trash", "Uninstall", {
             className: "btn btn-sm btn-danger pkg-registry-uninstall-domain-btn",
-            style: "background:var(--status-error);color:#ffffff;border-color:var(--status-error);",
             disabled: Boolean(fetchingPackId),
             title: `Uninstall unsealed domain '${domSlug}'`,
             handleClick: () => {

@@ -4,7 +4,7 @@ import {
   formatDateTime,
   showPortalToast,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500059";
+} from "../crypto_edge.js?v=1796500060";
 import {
   buildEdgeSelectSql,
   buildRuntimeTableSelectSql,
@@ -12,10 +12,10 @@ import {
   projectionFor,
   schemaKey,
   schemaLabel
-} from "../graph_sql_snippets.js?v=1796500059";
-import { buildInferenceTargetOptionsHtml } from "./cognition_workpools.js?v=1796500059";
-import { uiConfirm, uiPrompt, uiToast } from "../ui_chrome.js?v=1796500059";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500059";
+} from "../graph_sql_snippets.js?v=1796500060";
+import { buildInferenceTargetOptionsHtml } from "./cognition_workpools.js?v=1796500060";
+import { uiConfirm, uiPrompt, uiToast } from "../ui_chrome.js?v=1796500060";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500060";
 
 let activeInspectorClient = null;
 

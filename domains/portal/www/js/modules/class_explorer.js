@@ -15,7 +15,7 @@ import {
   unwrapClientOrThrow,
   unwrapEdgeMutation,
   unwrapEdgeResult
-} from "../crypto_edge.js?v=1796500059";
+} from "../crypto_edge.js?v=1796500060";
 import {
   buildGraphCallStep,
   buildRuntimeTableSelectSql,
@@ -25,21 +25,21 @@ import {
   schemaFromNode,
   schemaKey,
   schemaLabel
-} from "../graph_sql_snippets.js?v=1796500059";
-import { openLargeTextEditorModal } from "./wf_inspector_monitors.js?v=1796500059";
+} from "../graph_sql_snippets.js?v=1796500060";
+import { openLargeTextEditorModal } from "./wf_inspector_monitors.js?v=1796500060";
 import {
   buildInferenceTargetGroups,
   buildInferenceTargetOptionsHtml,
   isInferenceRoutingSetting
-} from "./cognition_workpools.js?v=1796500059";
+} from "./cognition_workpools.js?v=1796500060";
 import {
   attachUniversalExpandButton,
   createPackSealBadgeEl,
   isPackNodeSealed,
   uiConfirm,
   uiToast
-} from "../ui_chrome.js?v=1796500059";
-import { createSvgIcon, hydrateSvgIcons, iconSpanHtml, SVG_ICON_PATHS } from "../svg_icons.js?v=1796500059";
+} from "../ui_chrome.js?v=1796500060";
+import { createSvgIcon, hydrateSvgIcons, iconSpanHtml, SVG_ICON_PATHS } from "../svg_icons.js?v=1796500060";
 
 export { unwrapEdgeMutation, unwrapEdgeResult };
 
@@ -1446,7 +1446,7 @@ export function createClassExplorerModule({ client, bus }) {
     const isContainer = c.kind === "domain" || c.kind === "class" || c.kind === "portal" || c.kind === "instance";
     const descCount = isContainer ? getDescendantSettings(c.class_path).length : 0;
     const bulkBtn = (isContainer && descCount > 0)
-      ? `<button type="button" class="pnl-btn cx-desc-bulk-btn" data-bulk-parent="${escapeHtml(c.class_path)}" style="margin-left:auto;font-size:0.61rem;padding:0 5px;color:var(--status-success);border-color:var(--status-success-border);display:inline-flex;align-items:center;gap:3px;" title="Edit all ${descCount} settings under ${escapeHtml(c.class_path)}">${iconSpanHtml("sliders", { size: 10 })} Settings (${descCount})</button>`
+      ? `<button type="button" class="pnl-btn cx-desc-bulk-btn" data-bulk-parent="${escapeHtml(c.class_path)}" style="margin-left:8px;flex:none;font-size:0.61rem;padding:0 5px;color:var(--status-success);border-color:var(--status-success-border);display:inline-flex;align-items:center;gap:3px;" title="Edit all ${descCount} settings under ${escapeHtml(c.class_path)}">${iconSpanHtml("sliders", { size: 10 })} Settings (${descCount})</button>`
       : "";
     const lock = c.is_locked ? `<span title="locked" style="opacity:0.7;color:var(--muted);display:inline-flex;align-items:center;">${iconSpanHtml("lock", { size: 11 })}</span>` : "";
     const off = c.enabled === false ? `<span class="cx-badge" style="border-color:var(--status-danger-border);color:var(--status-danger);">off</span>` : "";

@@ -688,7 +688,7 @@ it('group_a_rooms_files.js renders Active Players count/roster, Broadcast Game E
   assert.ok(coreSrc.includes('copyTextToClipboard'), 'core_rooms_admin.js must provide copyTextToClipboard');
   assert.ok(!coreSrc.includes('setInterval(refreshRooms'), 'core_rooms_admin.js must not poll rooms via setInterval');
   assert.ok(!coreSrc.includes('setInterval(loadHistory'), 'core_rooms_admin.js must not poll chat history via setInterval');
-  assert.ok(portalSrc.includes('v=1796500059'), 'Must use updated cache-buster v=1796500059');
+  assert.ok(portalSrc.includes('v=1796500060'), 'Must use updated cache-buster v=1796500060');
   assert.ok(portalSrc.includes('data-ra-filter'), 'group_a_rooms_files.js must render [data-ra-filter] category filter pills');
   assert.ok(portalSrc.includes('gs-server-port-input'), 'group_a_rooms_files.js must render inline .gs-server-port-input editor');
   assert.ok(!portalSrc.includes('gs-stop-server-btn') && !portalSrc.includes('gs-launch-server-btn'), 'group_a_rooms_files.js must remove duplicate bottom .gs-launch-server-btn/.gs-stop-server-btn controls');
@@ -1154,8 +1154,8 @@ it('TLS finalization: /run/tls mount, dual/single modes, static guard & topology
 
   const portalHtml = fs.readFileSync('domains/portal/www/index.html', 'utf-8');
   const opsJs = fs.readFileSync('domains/portal/www/js/modules/group_d_system_ops.js', 'utf-8');
-  assert.ok(portalHtml.includes('?v=1796500059'), 'index.html must bump cache-buster to ?v=1796500059');
-  assert.ok(opsJs.includes('?v=1796500059') && opsJs.includes('formatGatewayPortsLabel'), 'group_d_system_ops.js must import formatGatewayPortsLabel and bump ?v=1796500059');
+  assert.ok(portalHtml.includes('?v=1796500060'), 'index.html must bump cache-buster to ?v=1796500060');
+  assert.ok(opsJs.includes('?v=1796500060') && opsJs.includes('formatGatewayPortsLabel'), 'group_d_system_ops.js must import formatGatewayPortsLabel and bump ?v=1796500060');
 });
 
 it('System UI Launch composite workflow, idempotent boot runner, wan_portal cutover & stale edge_rooms cleanup', () => {
@@ -2205,7 +2205,11 @@ await itAsync('Batch B (#61 v8 & #68 Flattened system.* + gameserver.game Contra
   const tblArt = { artifact_id: 'art_tbl_1', name: 'scores.csv', mime_type: 'text/csv', class_path: 'system.table', metadata: { content: 'A,B\n1,2' } };
   const tblContract = filesMod.resolveArtifactContract(tblArt, catalogContracts);
   assert.strictEqual(tblContract.viewer, 'table');
-  assert.ok(filesMod.renderArtifactBodyPreview(tblArt, tblContract).includes('class="artifact-spreadsheet-table"'), '#68: table viewer must render interactive spreadsheet table');
+  assert.ok(
+    filesMod.renderArtifactBodyPreview(tblArt, tblContract).includes('class="table-editor-wrap"') &&
+    filesJs.includes('table.className = "artifact-spreadsheet-table"'),
+    '#68: table viewer must render pure-DOM interactive spreadsheet table host'
+  );
 
   const cnvArt = { artifact_id: 'art_cnv_1', name: 'sketch.png', class_path: 'system.canvas', artifact_kind: 'canvas', metadata: {} };
   const cnvContract = filesMod.resolveArtifactContract(cnvArt, catalogContracts);
@@ -2587,7 +2591,7 @@ it('Batch C2.5 (Robin/Persona Chat Egress, Atomic Ingress Dedup, Clean Action Re
   const inspJs = fs.readFileSync('domains/portal/www/js/modules/wf_inspector_monitors.js', 'utf-8');
   assert.ok(['"sadd"', '"srem"', '"smembers"', '"sismember"'].every(op => inspJs.includes(op)));
   const indexHtml = fs.readFileSync('domains/portal/www/index.html', 'utf-8');
-  assert.ok(indexHtml.includes('?v=1796500059') && !indexHtml.includes('?v=1796200000'));
+  assert.ok(indexHtml.includes('?v=1796500060') && !indexHtml.includes('?v=1796200000'));
 });
 
 it('Tracker #76: 24h stopped container visibility, stopped core substrate offline rendering & topology exclusion', () => {
@@ -4840,6 +4844,11 @@ await itAsync('Track 3: createRoomArtifactsModule hydrates selectedArtifact acro
     };
   };
 
+  const readTableStateText = (c) => {
+    const st = c.querySelector('.table-editor-wrap')?._tableEditorCtrl?.getState?.();
+    return st ? JSON.stringify(st) : '';
+  };
+
   // 1. Mount & click artifact -> hydrates full table content (Alpha / 99) instead of blank 2x3 CSV
   const c1 = makeRichContainer();
   const mod1 = createRoomArtifactsModule({ client: mockClient, bus: mockBus });
@@ -4850,8 +4859,9 @@ await itAsync('Track 3: createRoomArtifactsModule hydrates selectedArtifact acro
   item1.click();
   await new Promise(r => setTimeout(r, 30));
   assert.strictEqual(getCalls, 1, 'Initial select should fetch room/artifact/get once');
-  assert.ok(c1.innerHTML.includes('Alpha') && c1.innerHTML.includes('99'), 'Hydrated table cells must render');
-  assert.ok(!c1.innerHTML.includes('Column 1'), 'Must not fall back to blank 2x3 grid');
+  const st1 = readTableStateText(c1);
+  assert.ok(st1.includes('Alpha') && st1.includes('99'), 'Hydrated table cells must render');
+  assert.ok(!st1.includes('Column 1'), 'Must not fall back to blank 2x3 grid');
 
   // 2. Tab switch (unmount + remount with sticky selection) -> renders cached Alpha/99 immediately with 0 extra fetches
   mod1.unmount();
@@ -4860,13 +4870,15 @@ await itAsync('Track 3: createRoomArtifactsModule hydrates selectedArtifact acro
   mod2.mount(c2);
   await new Promise(r => setTimeout(r, 25));
   assert.strictEqual(getCalls, 1, 'Tab switch with unchanged updated_at must reuse warm cache');
-  assert.ok(c2.innerHTML.includes('Alpha') && c2.innerHTML.includes('99'), 'Tab switch must keep Alpha/99 rendered (never blank)');
+  const st2 = readTableStateText(c2);
+  assert.ok(st2.includes('Alpha') && st2.includes('99'), 'Tab switch must keep Alpha/99 rendered (never blank)');
 
   // 3. ROOM_MANIFEST_UPDATED with unchanged updated_at -> stays hydrated with 0 extra fetches
   mockBus.emit('ROOM_MANIFEST_UPDATED', { room_id: roomId });
   await new Promise(r => setTimeout(r, 20));
   assert.strictEqual(getCalls, 1, 'Unchanged updated_at manifest event must not trigger redundant get');
-  assert.ok(c2.innerHTML.includes('Alpha') && c2.innerHTML.includes('99'), 'Open table must stay rendered after unchanged manifest event');
+  const st3 = readTableStateText(c2);
+  assert.ok(st3.includes('Alpha') && st3.includes('99'), 'Open table must stay rendered after unchanged manifest event');
 
   // 4. Concurrent ROOM_MANIFEST_UPDATED + artifacts:updated + room:manifest_updated with bumped updated_at -> deduped single get + in-place live update
   currentUpdatedAt = 200;
@@ -4876,8 +4888,9 @@ await itAsync('Track 3: createRoomArtifactsModule hydrates selectedArtifact acro
   mockBus.emit('room:manifest_updated', { room_id: roomId });
   await new Promise(r => setTimeout(r, 40));
   assert.strictEqual(getCalls, 2, 'Concurrent events for bumped updated_at must deduplicate into one get call');
-  assert.ok(c2.innerHTML.includes('Beta') && c2.innerHTML.includes('88'), 'Open table must live-update in place to Beta/88');
-  assert.ok(!c2.innerHTML.includes('Column 1'), 'Updated table must never flash blank 2x3 grid');
+  const st4 = readTableStateText(c2);
+  assert.ok(st4.includes('Beta') && st4.includes('88'), 'Open table must live-update in place to Beta/88');
+  assert.ok(!st4.includes('Column 1'), 'Updated table must never flash blank 2x3 grid');
 
   mod2.unmount();
   artifactCache.clearArtifactCaches();

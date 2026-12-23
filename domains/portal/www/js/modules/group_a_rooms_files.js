@@ -12,14 +12,14 @@ import {
   showPortalToast,
   unwrapAvatarIcon,
   unwrapClientOrThrow
-} from "../crypto_edge.js?v=1796500059";
+} from "../crypto_edge.js?v=1796500060";
 import {
   attachUniversalExpandButton,
   uiConfirm,
   uiPrompt,
   uiToast
-} from "../ui_chrome.js?v=1796500059";
-import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500059";
+} from "../ui_chrome.js?v=1796500060";
+import { createSvgIcon, iconSpanHtml, hydrateSvgIcons } from "../svg_icons.js?v=1796500060";
 import {
   attachFileDropZone,
   classPathForStaged,
@@ -28,7 +28,7 @@ import {
   saveStagedFileArtifact,
   saveStagedToRoom,
   showUploadToast
-} from "./file_drop_utils.js?v=1796500059";
+} from "./file_drop_utils.js?v=1796500060";
 import {
   artifactNeedsHydration,
   fetchArtifact,
@@ -41,7 +41,7 @@ import {
   primeArtifact,
   primeImageUrl,
   toRenderableMediaUrl
-} from "./artifact_cache.js?v=1796500059";
+} from "./artifact_cache.js?v=1796500060";
 
 function formatBytes(bytes) {
   const b = Number(bytes || 0);
@@ -1114,6 +1114,14 @@ function openDoodleEditorModal({ art, client, bus, roomId = "", scope = "room", 
   return modal;
 }
 
+function setElementData(el, camelKey, attrName, value) {
+  const v = String(value ?? "");
+  if (el && typeof el.setAttribute === "function") el.setAttribute(`data-${attrName}`, v);
+  if (el && el.dataset) {
+    try { el.dataset[camelKey] = v; } catch (_) {}
+  }
+}
+
 export function mountTableSpreadsheetEditor(hostEl, initialState = {}, { editable = true, showSave = true, onSave = null } = {}) {
   if (!hostEl || typeof document === "undefined") return null;
   const format = String(initialState?.format || hostEl.dataset?.format || "csv").toLowerCase();
@@ -1166,62 +1174,24 @@ export function mountTableSpreadsheetEditor(hostEl, initialState = {}, { editabl
   };
 
   const rebuildDom = () => {
-    hostEl.dataset = hostEl.dataset || {};
-    hostEl.dataset.format = state.format;
-    hostEl.dataset.sortDir = sortDir;
+    setElementData(hostEl, "format", "format", state.format);
+    setElementData(hostEl, "sortDir", "sort-dir", sortDir);
 
     const toolbar = document.createElement("div");
-    toolbar.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;align-items:center;";
+    toolbar.className = "tbl-toolbar";
+    toolbar.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap;";
 
     const badge = document.createElement("span");
     badge.className = "tbl-dim-badge";
-    badge.style.cssText = "font-size:0.68rem;font-family:monospace;color:var(--status-info);padding:2px 6px;background:var(--status-info-bg);border-radius:4px;";
+    badge.style.cssText = "font-size:0.68rem;font-family:monospace;color:var(--status-info);padding:2px 6px;background:var(--status-info-bg);border:1px solid var(--status-info-border);border-radius:4px;white-space:nowrap;";
     badge.textContent = `${state.format.toUpperCase()} • ${state.rows.length}×${state.headers.length}`;
     toolbar.appendChild(badge);
-
-    if (editable) {
-      toolbar.appendChild(mkBtn("btn btn-xs btn-ghost tbl-add-row-btn", "+ Row", () => {
-        syncFromDom();
-        state.rows.push(new Array(state.headers.length).fill(""));
-        rebuildDom();
-      }));
-      toolbar.appendChild(mkBtn("btn btn-xs btn-ghost tbl-add-col-btn", "+ Column", () => {
-        syncFromDom();
-        state.headers.push(`Column ${state.headers.length + 1}`);
-        state.rows.forEach(r => r.push(""));
-        rebuildDom();
-      }));
-      const delRowBtn = mkBtn("btn btn-xs btn-ghost tbl-del-row-btn", "- Row", () => {
-        syncFromDom();
-        if (state.rows.length > 1) {
-          state.rows.pop();
-          rebuildDom();
-        }
-      });
-      if (state.rows.length <= 1) delRowBtn.disabled = true;
-      toolbar.appendChild(delRowBtn);
-
-      const delColBtn = mkBtn("btn btn-xs btn-ghost tbl-del-col-btn", "- Col", () => {
-        syncFromDom();
-        if (state.headers.length > 1) {
-          state.headers.pop();
-          state.rows.forEach(r => { r.length = state.headers.length; });
-          rebuildDom();
-        }
-      });
-      if (state.headers.length <= 1) delColBtn.disabled = true;
-      toolbar.appendChild(delColBtn);
-    }
-
-    const spacer = document.createElement("span");
-    spacer.style.flex = "1";
-    toolbar.appendChild(spacer);
 
     if (showSave && editable) {
       const saveBtn = document.createElement("button");
       saveBtn.type = "button";
       saveBtn.className = "btn btn-xs tbl-save-btn";
-      saveBtn.style.cssText = "display:inline-flex;align-items:center;gap:4px;background:var(--status-success-bg);border:1px solid var(--status-success-border);color:var(--status-success);";
+      saveBtn.style.cssText = "display:inline-flex;align-items:center;gap:4px;white-space:nowrap;background:var(--status-success-bg);border:1px solid var(--status-success-border);color:var(--status-success);";
       const ico = typeof createSvgIcon === "function" ? createSvgIcon("save", { size: 12 }) : null;
       if (ico) saveBtn.appendChild(ico);
       const lblSpan = document.createElement("span");
@@ -1237,6 +1207,7 @@ export function mountTableSpreadsheetEditor(hostEl, initialState = {}, { editabl
     }
 
     const scroller = document.createElement("div");
+    scroller.className = "tbl-scroller";
     scroller.style.cssText = "max-height:280px;overflow:auto;border:1px solid var(--border);border-radius:4px;background:var(--bg-code);";
 
     const table = document.createElement("table");
@@ -1246,24 +1217,23 @@ export function mountTableSpreadsheetEditor(hostEl, initialState = {}, { editabl
     const thead = document.createElement("thead");
     const htr = document.createElement("tr");
     const cornerTh = document.createElement("th");
-    cornerTh.style.cssText = "border:1px solid var(--border);padding:2px 5px;color:var(--muted);font-size:0.66rem;background:var(--bg-code);width:28px;";
+    cornerTh.className = "tbl-row-num-th";
     cornerTh.textContent = "#";
     htr.appendChild(cornerTh);
 
     hdrInputs = [];
     state.headers.forEach((hText, ci) => {
       const th = document.createElement("th");
-      th.style.cssText = "background:var(--accent-soft);border:1px solid var(--border);padding:3px 4px;min-width:92px;";
+      th.className = "tbl-col-th";
       const hWrap = document.createElement("div");
       hWrap.style.cssText = "display:flex;align-items:center;gap:3px;";
       const inp = document.createElement("input");
       inp.type = "text";
       inp.className = "tbl-hdr-inp";
-      inp.dataset = inp.dataset || {};
-      inp.dataset.colIdx = String(ci);
+      setElementData(inp, "colIdx", "col-idx", ci);
       inp.value = String(hText ?? "");
       if (!editable) inp.readOnly = true;
-      inp.style.cssText = "width:100%;background:transparent;border:none;color:var(--accent-text);font-weight:700;font-size:0.73rem;outline:none;";
+      inp.style.cssText = "width:100%;min-width:48px;background:transparent;border:none;color:var(--accent-text);font-weight:700;font-size:0.73rem;outline:none;";
       if (typeof inp.addEventListener === "function") {
         inp.addEventListener("input", () => { state.headers[ci] = inp.value; });
       }
@@ -1286,15 +1256,49 @@ export function mountTableSpreadsheetEditor(hostEl, initialState = {}, { editabl
         sortDir = asc ? `asc_${ci}` : `desc_${ci}`;
         rebuildDom();
       });
-      sortBtn.dataset = sortBtn.dataset || {};
-      sortBtn.dataset.colIdx = String(ci);
+      setElementData(sortBtn, "colIdx", "col-idx", ci);
       sortBtn.title = "Sort column";
-      sortBtn.style.cssText = "padding:0 3px;font-size:0.65rem;";
+      sortBtn.style.cssText = "padding:0 3px;font-size:0.65rem;flex:0 0 auto;";
       hWrap.appendChild(sortBtn);
+
+      if (editable) {
+        const delColBtn = mkBtn("tbl-inline-del-btn tbl-del-col-btn", "×", () => {
+          syncFromDom();
+          if (state.headers.length > 1) {
+            state.headers.splice(ci, 1);
+            state.rows.forEach(r => r.splice(ci, 1));
+            rebuildDom();
+          }
+        });
+        setElementData(delColBtn, "colIdx", "col-idx", ci);
+        delColBtn.title = "Delete column";
+        if (typeof delColBtn.setAttribute === "function") delColBtn.setAttribute("aria-label", "Delete column");
+        if (state.headers.length <= 1) {
+          delColBtn.disabled = true;
+          if (delColBtn.style) delColBtn.style.display = "none";
+        }
+        hWrap.appendChild(delColBtn);
+      }
 
       th.appendChild(hWrap);
       htr.appendChild(th);
     });
+
+    if (editable) {
+      const addColTh = document.createElement("th");
+      addColTh.className = "tbl-add-col-th";
+      const addColBtn = mkBtn("tbl-add-col-btn", "+", () => {
+        syncFromDom();
+        state.headers.push(`Column ${state.headers.length + 1}`);
+        state.rows.forEach(r => r.push(""));
+        rebuildDom();
+      });
+      addColBtn.title = "Add column";
+      if (typeof addColBtn.setAttribute === "function") addColBtn.setAttribute("aria-label", "Add column");
+      addColTh.appendChild(addColBtn);
+      htr.appendChild(addColTh);
+    }
+
     thead.appendChild(htr);
     table.appendChild(thead);
 
@@ -1302,9 +1306,33 @@ export function mountTableSpreadsheetEditor(hostEl, initialState = {}, { editabl
     rowInputs = [];
     state.rows.forEach((r, ri) => {
       const tr = document.createElement("tr");
+      tr.className = "tbl-data-row";
       const numTd = document.createElement("td");
-      numTd.style.cssText = "border:1px solid var(--border);padding:2px 5px;color:var(--muted);font-family:monospace;font-size:0.67rem;text-align:right;background:var(--bg-code);";
-      numTd.textContent = String(ri + 1);
+      numTd.className = "tbl-row-num-td";
+      const numInner = document.createElement("div");
+      numInner.className = "tbl-row-num-inner";
+      const numSpan = document.createElement("span");
+      numSpan.className = "tbl-row-idx";
+      numSpan.textContent = String(ri + 1);
+      numInner.appendChild(numSpan);
+      if (editable) {
+        const delRowBtn = mkBtn("tbl-inline-del-btn tbl-del-row-btn", "×", () => {
+          syncFromDom();
+          if (state.rows.length > 1) {
+            state.rows.splice(ri, 1);
+            rebuildDom();
+          }
+        });
+        setElementData(delRowBtn, "rowIdx", "row-idx", ri);
+        delRowBtn.title = "Delete row";
+        if (typeof delRowBtn.setAttribute === "function") delRowBtn.setAttribute("aria-label", "Delete row");
+        if (state.rows.length <= 1) {
+          delRowBtn.disabled = true;
+          if (delRowBtn.style) delRowBtn.style.display = "none";
+        }
+        numInner.appendChild(delRowBtn);
+      }
+      numTd.appendChild(numInner);
       tr.appendChild(numTd);
 
       const rInps = [];
@@ -1314,9 +1342,8 @@ export function mountTableSpreadsheetEditor(hostEl, initialState = {}, { editabl
         const inp = document.createElement("input");
         inp.type = "text";
         inp.className = "tbl-cell-inp";
-        inp.dataset = inp.dataset || {};
-        inp.dataset.r = String(ri);
-        inp.dataset.c = String(ci);
+        setElementData(inp, "r", "r", ri);
+        setElementData(inp, "c", "c", ci);
         inp.value = String(r?.[ci] ?? "");
         if (!editable) inp.readOnly = true;
         inp.style.cssText = "width:100%;background:transparent;border:none;color:var(--text);font-size:0.74rem;padding:2px 4px;outline:none;";
@@ -1330,11 +1357,26 @@ export function mountTableSpreadsheetEditor(hostEl, initialState = {}, { editabl
         td.appendChild(inp);
         tr.appendChild(td);
       });
+      if (editable) {
+        const spacerTd = document.createElement("td");
+        spacerTd.className = "tbl-add-col-spacer";
+        tr.appendChild(spacerTd);
+      }
       rowInputs.push(rInps);
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
     scroller.appendChild(table);
+
+    if (editable) {
+      const addRowBtn = mkBtn("tbl-add-row-btn", "+ Add row", () => {
+        syncFromDom();
+        state.rows.push(new Array(state.headers.length).fill(""));
+        rebuildDom();
+      });
+      addRowBtn.title = "Add row";
+      scroller.appendChild(addRowBtn);
+    }
 
     if (typeof hostEl.replaceChildren === "function") {
       hostEl.replaceChildren(toolbar, scroller);
@@ -1360,48 +1402,7 @@ export function mountTableSpreadsheetEditor(hostEl, initialState = {}, { editabl
 function renderTableSpreadsheetHtml(art, { editable = true, showSave = true } = {}) {
   const meta = parseArtifactMeta(art?.metadata);
   const parsed = parseTableData(meta.content ?? "", art?.mime_type, art?.name);
-  const hdrs = parsed.headers;
-  const rows = parsed.rows;
-  const thCells = hdrs.map((h, ci) => `
-    <th style="background:var(--accent-soft);border:1px solid var(--border);padding:3px 4px;min-width:92px;">
-      <div style="display:flex;align-items:center;gap:3px;">
-        <input type="text" class="tbl-hdr-inp" data-col-idx="${ci}" value="${escapeHtml(h)}" ${editable ? "" : "readonly"} style="width:100%;background:transparent;border:none;color:var(--accent-text);font-weight:700;font-size:0.73rem;outline:none;" />
-        <button type="button" class="btn btn-xs btn-ghost tbl-sort-btn" data-col-idx="${ci}" title="Sort column" style="padding:0 3px;font-size:0.65rem;">↕</button>
-      </div>
-    </th>
-  `).join("");
-  const bodyRows = rows.map((r, ri) => `
-    <tr>
-      <td style="border:1px solid var(--border);padding:2px 5px;color:var(--muted);font-family:monospace;font-size:0.67rem;text-align:right;background:var(--bg-code);">${ri + 1}</td>
-      ${hdrs.map((_, ci) => `
-        <td style="border:1px solid var(--border);padding:2px;">
-          <input type="text" class="tbl-cell-inp" data-r="${ri}" data-c="${ci}" value="${escapeHtml(r[ci] ?? "")}" ${editable ? "" : "readonly"} style="width:100%;background:transparent;border:none;color:var(--text);font-size:0.74rem;padding:2px 4px;outline:none;" />
-        </td>
-      `).join("")}
-    </tr>
-  `).join("");
-
-  return `
-    <div class="table-editor-wrap" data-art-id="${escapeHtml(art?.artifact_id || "")}" data-format="${escapeHtml(parsed.format)}" style="display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--bg-code);border:1px solid var(--border);border-radius:6px;">
-      <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;">
-        <span style="font-size:0.68rem;font-family:monospace;color:var(--status-info);padding:2px 6px;background:var(--status-info-bg);border-radius:4px;">${escapeHtml(parsed.format.toUpperCase())} • ${rows.length}×${hdrs.length}</span>
-        ${editable ? `
-          <button type="button" class="btn btn-xs btn-ghost tbl-add-row-btn">+ Row</button>
-          <button type="button" class="btn btn-xs btn-ghost tbl-add-col-btn">+ Column</button>
-          <button type="button" class="btn btn-xs btn-ghost tbl-del-row-btn">- Row</button>
-          <button type="button" class="btn btn-xs btn-ghost tbl-del-col-btn">- Col</button>
-        ` : ""}
-        <span style="flex:1;"></span>
-        ${showSave && editable ? `<button type="button" class="btn btn-xs tbl-save-btn" style="background:var(--status-success-bg);border:1px solid var(--status-success-border);color:var(--status-success);">💾 Save Table</button>` : ""}
-      </div>
-      <div style="max-height:280px;overflow:auto;border:1px solid var(--border);border-radius:4px;background:var(--bg-code);">
-        <table class="artifact-spreadsheet-table" style="width:100%;border-collapse:collapse;">
-          <thead><tr><th style="border:1px solid var(--border);padding:2px 5px;color:var(--muted);font-size:0.66rem;background:var(--bg-code);width:28px;">#</th>${thCells}</tr></thead>
-          <tbody>${bodyRows}</tbody>
-        </table>
-      </div>
-    </div>
-  `;
+  return `<div class="table-editor-wrap" data-art-id="${escapeHtml(art?.artifact_id || "")}" data-format="${escapeHtml(parsed.format)}" data-editable="${editable ? "1" : "0"}" data-show-save="${showSave ? "1" : "0"}" style="display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--bg-code);border:1px solid var(--border);border-radius:6px;"></div>`;
 }
 
 export function renderArtifactBodyPreview(art, contract = null) {
@@ -1868,8 +1869,10 @@ function attachFunctionalViewerHandlers(container, { art, contract, client, bus,
     });
   });
 
-  const tblWrap = container.querySelector(".table-editor-wrap");
-  if (tblWrap) {
+  const tblWraps = typeof container.querySelectorAll === "function"
+    ? Array.from(container.querySelectorAll(".table-editor-wrap"))
+    : (container.querySelector(".table-editor-wrap") ? [container.querySelector(".table-editor-wrap")] : []);
+  for (const tblWrap of tblWraps) {
     const meta = parseArtifactMeta(art?.metadata);
     const parsedInit = parseTableData(meta.content ?? "", art?.mime_type, art?.name);
     mountTableSpreadsheetEditor(tblWrap, parsedInit, {
@@ -2832,7 +2835,7 @@ export function openRichArtifactModal({
     lbl.textContent = "Starter Spreadsheet Grid";
     const wrap = document.createElement("div");
     wrap.className = "table-editor-wrap";
-    wrap.dataset.format = "csv";
+    setElementData(wrap, "format", "format", "csv");
     wrap.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--bg-code);border:1px solid var(--border);border-radius:6px;";
     tblHost.replaceChildren(lbl, wrap);
     starterTableCtrl = mountTableSpreadsheetEditor(

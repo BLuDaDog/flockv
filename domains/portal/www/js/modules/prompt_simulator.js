@@ -7,12 +7,12 @@ import {
   hasCapability,
   unwrapClientOrThrow,
   showPortalToast
-} from "../crypto_edge.js?v=1796500059";
+} from "../crypto_edge.js?v=1796500060";
 import {
   buildInferenceTargetGroups,
   isTextGenerationProfile
-} from "./cognition_workpools.js?v=1796500059";
-import { createSvgIcon } from "../svg_icons.js?v=1796500059";
+} from "./cognition_workpools.js?v=1796500060";
+import { createSvgIcon } from "../svg_icons.js?v=1796500060";
 
 const SECTION_COLORS = {
   persona_and_cadence: "#38bdf8",

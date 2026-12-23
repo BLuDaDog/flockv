@@ -12,8 +12,8 @@
 //   content, tags, description, allow_copy, macro_class_path } -> { artifact: {...} }
 //   (owner_type "principal" => personal storage of the caller; owner_type "room" => requires Participant+ in that room)
 
-import { unwrapClientOrThrow } from "../crypto_edge.js?v=1796500059";
-import { createSvgIcon } from "../svg_icons.js?v=1796500059";
+import { unwrapClientOrThrow } from "../crypto_edge.js?v=1796500060";
+import { createSvgIcon } from "../svg_icons.js?v=1796500060";
 
 // Mirrors `client_max_size` of the edge gateway (sdk/edge_gateway.py = 32 MiB). EdgeClient sends every payload twice:
 // once at the top level and once JSON-encoded inside nostr_event.content; each side stays under the 16 MiB UDS frame cap.

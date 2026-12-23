@@ -36710,7 +36710,7 @@
             "id": "format_unconfigured",
             "mapping": {
               "configured": false,
-              "core_version": "0.15.7",
+              "core_version": "0.15.8",
               "final_url": "",
               "index_sha256": "",
               "installed_sealed": "{{ steps.check_config.output[0].installed_sealed }}",
